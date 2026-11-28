@@ -625,7 +625,9 @@ test('AT-11 a cockpit terminal finds the tools setup installed off PATH', async 
   terminals.start({ beadId: 'b-1', cwd: ctx.config.trackerDir, mode: 'work' });
   const sep = process.platform === 'win32' ? ';' : ':';
   const key = Object.keys(envs[0]!).find((k) => k.toUpperCase() === 'PATH')!;
-  const dirs = envs[0]![key]!.split(sep);
+  // A checkout with vendor/ fetched puts the bundled bd first (ADR 0031); the configured tools follow.
+  const { PLUGIN_ROOT } = await import('../src/core/vendor.ts');
+  const dirs = envs[0]![key]!.split(sep).filter((d) => d !== join(PLUGIN_ROOT, 'vendor', 'bd'));
   assert.equal(dirs[0], join(ws, 'gb'));
   assert.equal(dirs[1], join(cfg, 'tools', 'gh', 'bin'));
   terminals.killAll();

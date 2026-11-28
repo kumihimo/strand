@@ -119,8 +119,8 @@ const CALL_TIMEOUT_MS = 2500;
 
 /** git's stdout on exit 0, undefined on any other exit code. Rejects when git cannot run or times out. */
 async function git(repoDir: string, args: string[]): Promise<string | undefined> {
-  const { run } = await import('../core/exec.ts');
-  const r = await run('git', args, { cwd: repoDir, timeoutMs: CALL_TIMEOUT_MS });
+  const { runTool } = await import('../core/vendor.ts');
+  const r = await runTool('git', args, { cwd: repoDir, timeoutMs: CALL_TIMEOUT_MS });
   return r.code === 0 ? r.stdout : undefined;
 }
 

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { run } from '../../core/exec.ts';
+import { runTool } from '../../core/vendor.ts';
 import { clearBinding, writeBinding } from '../../core/binding.ts';
 import { defaultSpecFormat, type SpecFormat } from '../../core/spec.ts';
 import { contextOf } from '../../core/facts.ts';
@@ -80,7 +80,7 @@ function pluginDir(ctx: Pick<Ctx, 'env' | 'err'>): string | undefined {
 /** owner/repo of the folder's `origin` remote, or undefined when there is none or it cannot be parsed. */
 export async function originOf(repoDir: string): Promise<{ owner: string; repo: string; host: string } | undefined> {
   try {
-    const r = await run('git', ['remote', 'get-url', 'origin'], { cwd: repoDir });
+    const r = await runTool('git', ['remote', 'get-url', 'origin'], { cwd: repoDir });
     if (r.code !== 0) return undefined;
     const { baseUrl, owner, repo } = parseRemote(r.stdout.trim());
     return { owner, repo, host: new URL(baseUrl).hostname.toLowerCase() };

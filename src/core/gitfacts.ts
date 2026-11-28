@@ -1,10 +1,10 @@
 // Merged detection from plain git. No forge calls. Every function takes the repo dir,
 // never throws, and answers "not merged" / "not open" on any git error.
-import { run } from './exec.ts';
+import { runTool } from './vendor.ts';
 
 async function git(repoDir: string, args: string[]): Promise<string | undefined> {
   try {
-    const r = await run('git', args, { cwd: repoDir, timeoutMs: 15000 });
+    const r = await runTool('git', args, { cwd: repoDir, timeoutMs: 15000 });
     return r.code === 0 ? r.stdout : undefined;
   } catch {
     return undefined;
