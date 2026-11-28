@@ -11,6 +11,7 @@ import {
   navigationAllowed,
   parseReady,
   permissionAllowed,
+  nodeStartError,
   serverCommand,
   serverEnv,
   userDataDir,
@@ -110,6 +111,26 @@ test('serverCommand runs the CLI with --ipc and no key, under STRAND_NODE or nod
   assert.deepEqual(serverCommand(root, {}), { cmd: 'node', args: [cli, 'cockpit', '--ipc'] });
   assert.deepEqual(serverCommand(root, { STRAND_NODE: '/usr/local/bin/node24' }), { cmd: '/usr/local/bin/node24', args: [cli, 'cockpit', '--ipc'] });
   assert.deepEqual(serverCommand(root, { STRAND_NODE: '' }), { cmd: 'node', args: [cli, 'cockpit', '--ipc'] });
+});
+
+test('AT-6 a packaged app runs its server under the Node it carries, unless STRAND_NODE says otherwise', () => {
+  const root = path.join(path.sep, 'opt', 'strand', 'resources', 'app');
+  const cli = path.join(root, 'src', 'cli', 'strand.ts');
+  assert.deepEqual(serverCommand(root, {}, { packaged: true, platform: 'linux' }), {
+    cmd: path.join(root, 'vendor', 'node', 'node'),
+    args: [cli, 'cockpit', '--ipc'],
+  });
+  assert.equal(serverCommand(root, {}, { packaged: true, platform: 'win32' }).cmd, path.join(root, 'vendor', 'node', 'node.exe'));
+  assert.equal(serverCommand(root, { STRAND_NODE: '/n' }, { packaged: true, platform: 'linux' }).cmd, '/n');
+  assert.equal(serverCommand(root, {}, { packaged: false, platform: 'linux' }).cmd, 'node', 'a checkout uses PATH');
+});
+
+test('nodeStartError says which Node could not start and what to do', () => {
+  assert.match(nodeStartError('node', 'ENOENT'), /Strand needs Node 24 on PATH\. Install Node 24, or set STRAND_NODE to its path\./);
+  const bundled = nodeStartError('/opt/strand/resources/app/vendor/node/node', 'ENOENT', true);
+  assert.match(bundled, /could not find the Node it carries at \/opt\/strand\/resources\/app\/vendor\/node\/node/);
+  assert.match(bundled, /Reinstall Strand, or set STRAND_NODE/);
+  assert.match(nodeStartError('/n', 'EACCES', false, 'permission denied'), /Strand could not start Node \(\/n\): permission denied/);
 });
 
 test('serverEnv drops what would make Node behave as Electron or carry Electron flags, and keeps the rest', () => {

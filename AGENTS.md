@@ -27,7 +27,8 @@ Design authority: [RFC 0001](docs/rfc/0001-sdlc-system.md) and [RFC 0003](docs/r
 src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tools) + pure logic
                  (facts, stage, snapshot, wip, naming, spec, criteria-hash) + approve, create-bead,
                  edit-bead, release, binding, sessions, archive, audit, migrate, migrate-prefix, repos (workspace
-                 repo list), folders (folder and repo-name comparison), links (the http(s)-only external link rule)
+                 repo list), folders (folder and repo-name comparison), links (the http(s)-only external link rule),
+                 vendor (the bundled node, bd and git, else PATH; runTool, ADR 0031)
 src/cli/         strand CLI: strand.ts dispatches to commands/<name>.ts -> main(args, ctx)
 src/hooks/       Claude Code hooks: one entry file per event; parse.ts (shell parser), gate.ts (PreToolUse),
                  track.ts (PostToolUse), prompt.ts, session.ts, stop.ts, common.ts, runtime.ts (runHook)
@@ -46,6 +47,10 @@ ui/src/          React app: views/, components/ (AppMenubar, AppSidebar, Termina
 commands/, skills/strand-work/, hooks/hooks.json, .claude-plugin/   the Claude Code plugin
 installer/       setup.ts (+ install.ps1 / install.sh wrappers)
 scripts/seed-demo.ts   demo workspace for trying the cockpit
+scripts/fetch-vendor.ts, after-pack.ts, hooks-rewrite.ts   bundled tools: fetch at packaging time, check them and
+                 point the packaged hooks.json at the bundled Node (electron-builder afterPack)
+vendor/          manifest.json (in git: version, URL and SHA256 of Node, bd and git per platform); the fetched
+                 tools beside it are git-ignored (ADR 0031)
 docs/            (git-ignored; the private docs repo) rfc/, adr/, architecture/, design/mockups/,
                  superpowers/plans/ (implementation plans), cutover-checklist.md
 ```
@@ -62,7 +67,8 @@ npm run build:ui    # ui -> dist/ui
 npm run cockpit     # node src/cli/strand.ts cockpit
 npm run dev:ui      # Vite dev server; proxies /api to a running cockpit (STRAND_COCKPIT_URL to override)
 npm run app         # the desktop app from this checkout (electron .)
-npm run package     # build the UI, then the unpacked desktop app in release/
+npm run package     # build the UI, fetch the pinned tools into vendor/, then the unpacked desktop app in release/
+node scripts/fetch-vendor.ts [linux-x64|win-x64]   # only the tools; a SHA256 mismatch stops it
 claude plugin validate .
 ```
 

@@ -73,9 +73,27 @@ export function permissionAllowed(permission: string): boolean {
   return permission === 'clipboard-sanitized-write';
 }
 
-/** The server child: the strand CLI in `--ipc` mode, under `STRAND_NODE` or `node` from PATH. No key, ever. */
-export function serverCommand(appRoot: string, env: NodeJS.ProcessEnv): { cmd: string; args: string[] } {
-  return { cmd: env.STRAND_NODE || 'node', args: [path.join(appRoot, 'src', 'cli', 'strand.ts'), 'cockpit', '--ipc'] };
+/**
+ * The server child: the strand CLI in `--ipc` mode, under `STRAND_NODE`, else in a packaged app the Node it
+ * carries (`vendor/node`, ADR 0031), else `node` from PATH. No key, ever.
+ */
+export function serverCommand(
+  appRoot: string,
+  env: NodeJS.ProcessEnv,
+  o: { packaged?: boolean; platform?: NodeJS.Platform } = {},
+): { cmd: string; args: string[] } {
+  const bundled = path.join(appRoot, 'vendor', 'node', (o.platform ?? process.platform) === 'win32' ? 'node.exe' : 'node');
+  return { cmd: env.STRAND_NODE || (o.packaged ? bundled : 'node'), args: [path.join(appRoot, 'src', 'cli', 'strand.ts'), 'cockpit', '--ipc'] };
+}
+
+/** The error page's reason when the server's Node did not start: the bundled one is missing, or PATH has none. */
+export function nodeStartError(cmd: string, code: string | undefined, bundled = false, message = ''): string {
+  if (code === 'ENOENT') {
+    return bundled
+      ? `Strand could not find the Node it carries at ${cmd}. Reinstall Strand, or set STRAND_NODE to a Node 24.`
+      : 'Strand needs Node 24 on PATH. Install Node 24, or set STRAND_NODE to its path.';
+  }
+  return `Strand could not start Node (${cmd}): ${message}`;
 }
 
 /** The child's env: Electron's own, minus the `ELECTRON_*` variables that would change how Node runs. */
