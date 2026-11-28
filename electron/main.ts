@@ -17,6 +17,7 @@ import {
   cookieDetails,
   errorPage,
   navigationAllowed,
+  nodeStartError,
   parseReady,
   permissionAllowed,
   serverCommand,
@@ -127,12 +128,14 @@ async function openCockpit(r: Ready): Promise<void> {
 }
 
 function startServer(): void {
-  const { cmd, args } = serverCommand(APP_ROOT, process.env);
+  const { cmd, args } = serverCommand(APP_ROOT, process.env, { packaged: app.isPackaged });
+  const bundled = app.isPackaged && !process.env.STRAND_NODE;
   let child: ChildProcess;
   try {
     child = spawn(cmd, args, { shell: false, env: serverEnv(process.env), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true });
   } catch (e) {
-    return showError(`Strand could not start Node: ${e instanceof Error ? e.message : String(e)}. Strand needs Node 24 on PATH, or STRAND_NODE set to it.`);
+    const err = e as NodeJS.ErrnoException;
+    return showError(nodeStartError(cmd, err.code, bundled, err.message ?? String(e)));
   }
   server = child;
   child.stdout?.on('data', (d: Buffer) => process.stdout.write(d));
@@ -147,11 +150,7 @@ function startServer(): void {
   }, READY_TIMEOUT_MS);
   child.on('error', (e: NodeJS.ErrnoException) => {
     clearTimeout(timer);
-    showError(
-      e.code === 'ENOENT'
-        ? 'Strand needs Node 24 on PATH. Install Node 24, or set STRAND_NODE to its path.'
-        : `Strand could not start Node: ${e.message}`,
-    );
+    showError(nodeStartError(cmd, e.code, bundled, e.message));
   });
   child.once('message', (m) => {
     clearTimeout(timer);
