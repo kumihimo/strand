@@ -9,3 +9,7 @@ release/
 
 # The private docs repo is cloned here by maintainers; it is not part of this repo.
 docs/
+
+# The tools the packaged app carries: fetched by scripts/fetch-vendor.ts; only the pins are in git.
+/vendor/*
+!/vendor/manifest.json
