@@ -285,3 +285,23 @@ test('no skill uses but commit -b; every bd command in skills and commands runs 
   }
   assert.match(read('skills/strand-work/SKILL.md'), /`-C "<tracker dir>"` straight after `bd`/);
 });
+
+const PRACTICE_SKILLS = ['engineering', 'writing', 'ux'];
+
+test('the practice skills ship with name and description front matter', () => {
+  for (const s of PRACTICE_SKILLS) {
+    const fm = frontMatter(read(`skills/${s}/SKILL.md`));
+    assert.equal(fm?.name, s, `skills/${s}/SKILL.md name`);
+    assert.ok(fm?.description, `skills/${s}/SKILL.md needs a description`);
+  }
+});
+
+test('build.md says when to load each practice skill', () => {
+  const s = read('skills/strand-work/build.md');
+  for (const p of PRACTICE_SKILLS) assert.ok(s.includes(`strand:${p}`), p);
+});
+
+test('the practice skills leave out the coursework-only parts', () => {
+  const banned = /START OF MY CODE|END OF MY CODE|marker|median sentence|per 1,000 words/i;
+  for (const s of PRACTICE_SKILLS) assert.doesNotMatch(read(`skills/${s}/SKILL.md`), banned, s);
+});

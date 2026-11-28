@@ -10,6 +10,14 @@ Goal: implement exactly the approved spec, test first.
 - One bead has one branch. Commit only to it. See `git-conventions.md` for stacking and renaming.
 - No bead id in a branch name, commit message, PR title or PR body.
 
+## Practices
+
+Load the practice skills that fit the work, before the first edit they cover:
+
+- `strand:engineering` for any code change: when to test first, commit shape, SOLID, Clean Code and DRY, file size, and where lint belongs.
+- `strand:ux` for any change to a user interface.
+- `strand:writing` for prose other people read: docs, RFCs, ADRs, code comments, commit messages and PR text.
+
 ## Tests
 
 Run tests only via the `Test command` documented in the repo's `CLAUDE.md` (ADR 0008). Never start your own test runner. If `CLAUDE.md` has no `Test command`, ask the engineer for one and stop until you have it. Do not guess one.
