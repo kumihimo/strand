@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { homeDir } from '../../core/config.ts';
-import { run } from '../../core/exec.ts';
+import { runTool } from '../../core/vendor.ts';
 import { applyMigration, formatPlan, MigrationError, planMigration, readOldBindings } from '../../core/migrate.ts';
 import type { ImportedSession, MigrationPlan, MigrationProgress } from '../../core/migrate.ts';
 import { findTranscript } from '../../core/archive.ts';
@@ -29,7 +29,7 @@ function workspaceRepos(root: string): string[] {
 
 async function gitOut(dir: string, args: string[]): Promise<string | undefined> {
   try {
-    const r = await run('git', args, { cwd: dir });
+    const r = await runTool('git', args, { cwd: dir });
     return r.code === 0 ? r.stdout : undefined;
   } catch {
     return undefined;

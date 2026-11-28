@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { run } from '../../core/exec.ts';
+import { runTool } from '../../core/vendor.ts';
 import { butPush } from '../../core/but.ts';
 import { beadIdsIn, branchesOf } from '../../core/facts.ts';
 import { pickForge } from '../../core/forge.ts';
@@ -14,7 +14,7 @@ const USAGE = 'usage: strand pr <bead-id> --title <title> (--body <text> | --bod
 
 /** The remote's default branch (origin/HEAD), falling back to `main`. */
 async function defaultBase(repoDir: string): Promise<string> {
-  const r = await run('git', ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { cwd: repoDir });
+  const r = await runTool('git', ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { cwd: repoDir });
   const ref = r.code === 0 ? r.stdout.trim() : '';
   return ref ? ref.replace(/^origin\//, '') : 'main';
 }

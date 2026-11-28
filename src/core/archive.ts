@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { homeDir } from './config.ts';
-import { run } from './exec.ts';
+import { runTool } from './vendor.ts';
 import { assertSafeSegment, pendingArchives, writeEntry } from './sessions.ts';
 import type { SessionEntry } from './sessions.ts';
 import type { ArtefactsVcs } from './config.ts';
@@ -18,7 +18,7 @@ export type ArchiveOptions = {
 };
 
 async function git(cwd: string, args: string[]): Promise<void> {
-  const r = await run('git', args, { cwd });
+  const r = await runTool('git', args, { cwd });
   if (r.code !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr.trim()}`);
 }
 
@@ -67,7 +67,7 @@ export async function archiveTranscript(trackerDir: string, e: SessionEntry, opt
   if (opts.vcs !== 'none') {
     const rel = relative(trackerDir, target).replace(/\\/g, '/');
     await git(trackerDir, ['add', '--', rel]);
-    const staged = await run('git', ['diff', '--cached', '--quiet', '--', rel], { cwd: trackerDir });
+    const staged = await runTool('git', ['diff', '--cached', '--quiet', '--', rel], { cwd: trackerDir });
     if (staged.code === 1) {
       await git(trackerDir, ['commit', '-m', `${e.beadId}: archive session ${e.sessionId}`, '--', rel]);
     } else if (staged.code !== 0) {

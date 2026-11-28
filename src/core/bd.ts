@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { run } from './exec.ts';
+import { runTool } from './vendor.ts';
 
 export type Dependency = {
   id: string;
@@ -105,7 +105,7 @@ export class Beads {
   }
 
   private async exec(args: string[], input?: string): Promise<string> {
-    const r = await run('bd', args, { cwd: this.trackerDir, input, env: { BD_NON_INTERACTIVE: '1', BEADS_DIR: join(this.trackerDir, '.beads') }, timeoutMs: this.timeoutMs });
+    const r = await runTool('bd', args, { cwd: this.trackerDir, input, env: { BD_NON_INTERACTIVE: '1', BEADS_DIR: join(this.trackerDir, '.beads') }, timeoutMs: this.timeoutMs });
     if (r.code !== 0) {
       throw new BdError(`bd ${args.join(' ')} failed (exit ${r.code}): ${r.stderr.trim() || r.stdout.trim()}`, r.stderr);
     }

@@ -13,6 +13,7 @@ import { repoDirFor } from './work.ts';
 import { loadNodePty, Terminals, type SpawnPty } from '../../cockpit/pty.ts';
 import { archiveTranscript, findTranscript } from '../../core/archive.ts';
 import { endTerminalSession, type SessionEntry } from '../../core/sessions.ts';
+import { bundledBdPath } from '../../core/vendor.ts';
 import { createServer, DEFAULT_UI_DIR, REPO_ROOT, uiNotBuiltHint } from '../../cockpit/server.ts';
 import { assertCockpitUrl, findDesktopApp, launchDesktop, type DesktopApp, type SpawnDesktop } from '../../cockpit/desktop.ts';
 
@@ -153,7 +154,8 @@ export function cockpitTerminals(ctx: Ctx, spawn: SpawnPty, onExit?: () => void)
     nodePath: process.execPath,
     cliPath: join(REPO_ROOT, 'src', 'cli', 'strand.ts'),
     maxSessions: ctx.config.cockpit.maxSessions,
-    env: ctx.env,
+    // The skill's `bd -C ...` calls find the bd the app carries (ADR 0031).
+    env: bundledBdPath(ctx.env),
     onEnded: (t) => {
       const entries = endTerminalSession(ctx.config.trackerDir, t, (sid) => findTranscript(ctx.env, sid));
       let exited = () => {};

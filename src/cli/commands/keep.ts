@@ -1,12 +1,12 @@
 import { existsSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
-import { run } from '../../core/exec.ts';
+import { runTool } from '../../core/vendor.ts';
 import { assertSafeSegment } from '../../core/sessions.ts';
 import type { Ctx } from '../ctx.ts';
 
 async function git(cwd: string, args: string[]): Promise<void> {
-  const r = await run('git', args, { cwd });
+  const r = await runTool('git', args, { cwd });
   if (r.code !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr.trim() || r.stdout.trim()}`);
 }
 

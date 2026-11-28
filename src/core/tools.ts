@@ -1,6 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { run, ToolMissingError } from './exec.ts';
+import { resolveTool } from './vendor.ts';
 
 export { ToolMissingError };
 
@@ -134,7 +135,7 @@ function onPath(name: ToolName, platform: NodeJS.Platform, env: NodeJS.ProcessEn
   return undefined;
 }
 
-/** Find one tool (configured path, then PATH, then its installer's folder) and compare its version with the minimum. */
+/** Find one tool (the bundled copy, then the configured path, then PATH, then its installer's folder) and compare its version with the minimum. */
 export async function probeTool(name: ToolName, o: ProbeOptions): Promise<ToolState> {
   const platform = o.platform ?? process.platform;
   const env = o.env ?? process.env;
@@ -143,7 +144,10 @@ export async function probeTool(name: ToolName, o: ProbeOptions): Promise<ToolSt
   const min = MINIMUM_VERSIONS[name];
   const base = { name, min, required: REQUIRED_TOOLS.includes(name) };
   const configured = o.configured?.[name];
+  // git and bd the app carries are asked first: strand itself runs those (ADR 0031).
+  const bundled = name === 'git' || name === 'bd' ? resolveTool(name, { platform, env, exists }) : undefined;
   const candidates = [
+    ...(bundled?.bundled ? [bundled.cmd] : []),
     ...(configured && exists(configured) ? [configured] : []),
     onPath(name, platform, env, exists),
     ...knownPaths(name, { platform, home: o.home, toolsDir: o.toolsDir, env }).filter(exists),

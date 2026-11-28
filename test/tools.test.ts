@@ -119,3 +119,14 @@ test('AT-2 PATH is searched before the known folders', async () => {
   const s = await probeTool('claude', { platform: 'linux', env: { PATH: '/usr/bin' }, home: '/home/u', toolsDir: '/t', ...m });
   assert.equal(s.path, '/usr/bin/claude');
 });
+
+test('AT-5 the git and bd the app carries are found before PATH', async () => {
+  const { vendorExe, PLUGIN_ROOT } = await import('../src/core/vendor.ts');
+  for (const name of ['git', 'bd'] as const) {
+    const exe = vendorExe(name, PLUGIN_ROOT, 'linux');
+    const m = machine({ [exe]: MINIMUM_VERSIONS[name], [`/bin/${name}`]: '0.0.1' });
+    const s = await probeTool(name, { platform: 'linux', env: { PATH: '/bin' }, home: '/h', toolsDir: '/t', ...m });
+    assert.equal(s.status, 'ok', name);
+    assert.equal(s.path, exe, name);
+  }
+});
