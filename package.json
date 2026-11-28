@@ -25,10 +25,10 @@
     "cockpit": "node src/cli/strand.ts cockpit",
     "dev:ui": "vite ui",
     "app": "electron .",
-    "package": "npm run build:ui && electron-builder --dir",
-    "dist:win:unpacked": "electron-builder --win --x64 --dir --publish never",
+    "package": "npm run build:ui && node scripts/fetch-vendor.ts && electron-builder --dir",
+    "dist:win:unpacked": "node scripts/fetch-vendor.ts win-x64 && electron-builder --win --x64 --dir --publish never",
     "dist:win:installer": "electron-builder --win nsis --x64 --prepackaged release/win-unpacked --publish never",
-    "dist:linux": "electron-builder --linux deb AppImage --x64 --publish never"
+    "dist:linux": "node scripts/fetch-vendor.ts linux-x64 && electron-builder --linux deb AppImage --x64 --publish never"
   },
   "dependencies": {
     "@fastify/static": "^10.1.12",
@@ -92,8 +92,16 @@
       "electron/icon.png",
       "src/**/*.ts",
       "dist/ui/**/*",
-      "RELEASE-KEY.asc"
+      "RELEASE-KEY.asc",
+      "LICENSE",
+      "NOTICE",
+      "vendor/**/*",
+      "hooks/**/*",
+      "commands/**/*",
+      "skills/**/*",
+      ".claude-plugin/**/*"
     ],
+    "afterPack": "scripts/after-pack.ts",
     "icon": "electron/icon.png",
     "win": {
       "target": [

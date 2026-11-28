@@ -83,3 +83,17 @@ test('no code or build option turns off the Chromium sandbox', () => {
     assert.ok(!readFileSync(f, 'utf8').includes(flag), f);
   }
 });
+
+test('AT-3 every build fetches the pinned tools first, for the platform it builds', () => {
+  assert.match(pkg.scripts.package, /node scripts\/fetch-vendor\.ts && electron-builder --dir\b/);
+  assert.match(pkg.scripts['dist:win:unpacked'], /^node scripts\/fetch-vendor\.ts win-x64 && electron-builder --win/);
+  assert.match(pkg.scripts['dist:linux'], /^node scripts\/fetch-vendor\.ts linux-x64 && electron-builder --linux/);
+  assert.doesNotMatch(pkg.scripts['dist:win:installer'], /fetch-vendor/, 'the installer wraps the tree already built');
+});
+
+test('AT-3 the app carries the plugin, the tools and the notices, and afterPack points its hooks at the bundled Node', () => {
+  for (const f of ['vendor/**/*', 'hooks/**/*', 'commands/**/*', 'skills/**/*', '.claude-plugin/**/*', 'LICENSE', 'NOTICE']) {
+    assert.ok(build.files.includes(f), f);
+  }
+  assert.equal(build.afterPack, 'scripts/after-pack.ts');
+});
