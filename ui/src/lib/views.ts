@@ -38,6 +38,14 @@ export function sidebarToggle(s: { pinned: boolean; peek: boolean }, open: boole
   return { pinned: open, peek: false };
 }
 
+/**
+ * The toggle in the sidebar's footer flips the pin. The pointer is on the sidebar to reach it, so the sidebar is
+ * usually hover-expanded when clicked: that click pins it. Unpinning ends the hover expansion too, so it collapses at once.
+ */
+export function sidebarPinToggle(s: { pinned: boolean; peek: boolean }): { pinned: boolean; peek: boolean } {
+  return { pinned: !s.pinned, peek: false };
+}
+
 export const SIDEBAR_KEY = 'strand.sidebar.open';
 
 /** Collapsed unless the viewer expanded it last time. Storage can throw (private window, blocked site data). */

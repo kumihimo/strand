@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { GitPullRequestIcon, LayersIcon, NewspaperIcon, SettingsIcon, SquareKanbanIcon, type LucideIcon } from 'lucide-react';
+import { GitPullRequestIcon, LayersIcon, NewspaperIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SquareKanbanIcon, type LucideIcon } from 'lucide-react';
 import { SIDEBAR_VIEWS, navCount, type SidebarView } from '../lib/views.ts';
 import {
   Sidebar,
@@ -46,14 +46,28 @@ function Item({ view, label, current, counts }: P & { view: SidebarView; label: 
   );
 }
 
+/** Expands or collapses the sidebar, at its foot under Settings. Its label says what a click does. */
+function PinToggle({ pinned, onToggle }: { pinned: boolean; onToggle: () => void }) {
+  const label = pinned ? 'Collapse sidebar' : 'Expand sidebar';
+  const Icon = pinned ? PanelLeftCloseIcon : PanelLeftOpenIcon;
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton type="button" tooltip={label} aria-label={label} onClick={onToggle}>
+        <Icon />
+        <span>{label}</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
 /** Hover this long before the collapsed sidebar expands, so passing over it on the way elsewhere does not. */
 const PEEK_DELAY_MS = 250;
 
 /**
  * The views, VS Code style (ADR 0030): a column of icons under the title bar. Hovering expands it over the page
- * with its labels; the header toggle, View > Toggle Sidebar or Ctrl+B pin it open.
+ * with its labels; the toggle under Settings, View > Toggle Sidebar or Ctrl+B pin it open.
  */
-export function AppSidebar({ onPeek, ...p }: P & { onPeek: (on: boolean) => void }) {
+export function AppSidebar({ onPeek, pinned, onTogglePin, ...p }: P & { onPeek: (on: boolean) => void; pinned: boolean; onTogglePin: () => void }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const enter = () => {
@@ -84,6 +98,7 @@ export function AppSidebar({ onPeek, ...p }: P & { onPeek: (on: boolean) => void
           {foot.map((v) => (
             <Item key={v.view} view={v.view} label={v.label} {...p} />
           ))}
+          <PinToggle pinned={pinned} onToggle={onTogglePin} />
         </SidebarMenu>
       </SidebarFooter>
     </Sidebar>

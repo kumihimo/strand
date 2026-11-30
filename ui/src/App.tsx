@@ -11,7 +11,7 @@ import { acceptResult } from './lib/detail.ts';
 import { layoutClasses } from './lib/drawer.ts';
 import { liveBeadIds, withTerminal } from './lib/terminal.ts';
 import { useDrawers } from './useDrawers.ts';
-import { SIDEBAR_KEY, headerCounts, readSidebarOpen, sidebarToggle } from './lib/views.ts';
+import { SIDEBAR_KEY, headerCounts, readSidebarOpen, sidebarPinToggle, sidebarToggle } from './lib/views.ts';
 import { useUnloadGuard } from './useUnloadGuard.ts';
 import { useRoute } from './useRoute.ts';
 import { usePoll } from './usePoll.ts';
@@ -27,7 +27,7 @@ import iconUrl from '../../electron/icon.png';
 import { useMenu } from './useMenu.ts';
 import { useTheme } from './useTheme.ts';
 import { AppSidebar } from './components/AppSidebar.tsx';
-import { SidebarProvider, SidebarTrigger } from './components/ui/sidebar.tsx';
+import { SidebarProvider } from './components/ui/sidebar.tsx';
 
 
 /** Matches the views' poll and the server's 15 s cache TTL. */
@@ -170,6 +170,11 @@ export function App() {
     },
     [sidebarOpen, peek, setSidebarOpen],
   );
+  const togglePin = useCallback(() => {
+    const next = sidebarPinToggle({ pinned: sidebarOpen, peek });
+    setPeek(next.peek);
+    setSidebarOpen(next.pinned);
+  }, [sidebarOpen, peek, setSidebarOpen]);
   const sidebarRef = useRef(sidebarOpen);
   sidebarRef.current = sidebarOpen;
   const theme = useTheme();
@@ -190,10 +195,9 @@ export function App() {
           <span className="spacer" />
           <SessionsMenu list={terminals} failed={terminalsFailed} cards={cards} onOpen={openSession} buttonRef={sessionsBtn} openRequest={sessionsRequest} />
           <Button ref={newBtn} type="button" onClick={open} aria-haspopup="dialog">+ New bead</Button>
-          <SidebarTrigger title="Toggle sidebar" />
         </header>
         <div className="appbody">
-          <AppSidebar current={route.view} counts={counts} onPeek={setPeek} />
+          <AppSidebar current={route.view} counts={counts} onPeek={setPeek} pinned={sidebarOpen} onTogglePin={togglePin} />
           <div className="appcol">
             {error && (
               <Alert variant="destructive" className="rounded-none border-x-0 border-t-0 px-3.5">
