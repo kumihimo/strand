@@ -28,11 +28,12 @@ const ALLOWED: Record<string, string[]> = {
   'src/core/state.ts': ["LEGACY_STATE_DIR = '.sdlc'", '`.sdlc/`'],
   'src/core/binding.ts': ['`.sdlc/`'],
   'src/core/sessions.ts': ['`.sdlc/`'],
+  'src/core/tracker.ts': ["'.sdlc/'"],
   'src/hooks/parse.ts': ["LEGACY_CLI = 'sdlc'", 'sdlc.ts'],
   'src/hooks/prompt.ts': ['sdlc:', '`/sdlc:work <id>`'],
   'src/hooks/runtime.ts': ['`sdlc work`', 'SDLC_BEAD_ID', 'SDLC_SPEC_FORMAT'],
   'src/cli/strand.ts': ['SDLC_*'],
-  'installer/setup.ts': ["LEGACY_PLUGIN = 'sdlc@sdlc-cockpit'", "LEGACY_MARKETPLACE = 'sdlc-cockpit'", "'.sdlc/'", '.pre-sdlc', 'sdlc@sdlc-cockpit'],
+  'installer/setup.ts': ["LEGACY_PLUGIN = 'sdlc@sdlc-cockpit'", "LEGACY_MARKETPLACE = 'sdlc-cockpit'", '.pre-sdlc', 'sdlc@sdlc-cockpit'],
   'ui/vite.config.ts': ['SDLC_COCKPIT_URL'],
 };
 

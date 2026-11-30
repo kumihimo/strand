@@ -28,7 +28,8 @@ src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tool
                  (facts, stage, snapshot, wip, naming, spec, criteria-hash) + approve, create-bead,
                  edit-bead, release, binding, sessions, archive, audit, migrate, migrate-prefix, repos (workspace
                  repo list), folders (folder and repo-name comparison), links (the http(s)-only external link rule),
-                 vendor (the bundled node, bd and git, else PATH; runTool, ADR 0031)
+                 vendor (the bundled node, bd and git, else PATH; runTool, ADR 0031),
+                 tracker (initBeads: bd init and custom types, shared by setup and cockpit start)
 src/cli/         strand CLI: strand.ts dispatches to commands/<name>.ts -> main(args, ctx)
 src/hooks/       Claude Code hooks: one entry file per event; parse.ts (shell parser), gate.ts (PreToolUse),
                  track.ts (PostToolUse), prompt.ts, session.ts, stop.ts, common.ts, runtime.ts (runHook)

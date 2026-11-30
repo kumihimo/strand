@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, posix } from 'node:path';
+import { join, posix, win32 as pathWin32 } from 'node:path';
 import { homedir } from 'node:os';
 import { addToolDirs, applyLegacyEnv, configPath, homeDir, legacyConfigPath, loadConfig, resetLegacyEnvWarning, saveConfig, toolsDir } from '../src/core/config.ts';
 import { getGiteaToken } from '../src/core/secrets.ts';
@@ -50,7 +50,7 @@ test('loadConfig defaults on win32 with no file', () => {
   try {
     const cfg = loadConfig({ platform: 'win32', env: { APPDATA: join(home, 'nope') }, home });
     assert.equal(cfg.workspaceRoot, 'C:\\dev');
-    assert.equal(cfg.trackerDir, 'C:\\dev\\tracker');
+    assert.equal(cfg.trackerDir, pathWin32.join(join(home, 'nope'), 'strand', 'tracker'));
     assert.equal(cfg.docsRepo, 'C:\\dev\\docs');
     assert.deepEqual(cfg.wip, { build: 3, review: 3, mode: 'warn' });
     assert.equal(cfg.artefactsVcs, 'none');
@@ -61,12 +61,40 @@ test('loadConfig defaults on win32 with no file', () => {
   }
 });
 
-test('loadConfig defaults on linux use <home>/dev', () => {
+test('loadConfig defaults on linux use <home>/dev, with the tracker beside the config', () => {
   const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
   try {
     const cfg = loadConfig({ platform: 'linux', env: {}, home });
     assert.equal(cfg.workspaceRoot, `${home}/dev`);
-    assert.equal(cfg.trackerDir, `${home}/dev/tracker`);
+    assert.equal(cfg.trackerDir, `${home}/.config/strand/tracker`);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('with no tracker or workspace named, the tracker sits beside the config file on every platform', () => {
+  const at = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+    try {
+      // The config file itself is missing: the home and config folders above are never created.
+      return loadConfig({ platform, env, home: platform === 'win32' ? home : join(dir, home) }).trackerDir;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  assert.equal(at('win32', { APPDATA: 'Z:\\nope\\AppData\\Roaming' }, 'Z:\\nope'), 'Z:\\nope\\AppData\\Roaming\\strand\\tracker');
+  assert.match(at('darwin', {}, 'u'), /\/u\/Library\/Application Support\/strand\/tracker$/);
+  assert.equal(at('linux', { XDG_CONFIG_HOME: '/nope/xdg' }, 'u'), '/nope/xdg/strand/tracker');
+  assert.equal(at('linux', { STRAND_CONFIG_DIR: '/nope/cfg', XDG_CONFIG_HOME: '/nope/xdg' }, 'u'), '/nope/cfg/tracker');
+});
+
+test('a config with workspaceRoot keeps the tracker in the workspace', () => {
+  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  try {
+    const env = { XDG_CONFIG_HOME: join(home, 'xdg') };
+    mkdirSync(join(home, 'xdg', 'strand'), { recursive: true });
+    writeFileSync(configPath('linux', env, home), JSON.stringify({ workspaceRoot: '/ws' }));
+    assert.equal(loadConfig({ platform: 'linux', env, home }).trackerDir, '/ws/tracker');
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
