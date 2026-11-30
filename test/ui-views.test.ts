@@ -35,6 +35,7 @@ import {
   SIDEBAR_VIEWS,
   navCount,
   readSidebarOpen,
+  sidebarPinToggle,
   sidebarToggle,
 } from '../ui/src/lib/views.ts';
 
@@ -391,4 +392,12 @@ test('AT-12 the sidebar: a toggle pins or unpins it, a toggle while it is only h
   assert.deepEqual(sidebarToggle({ pinned: false, peek: true }, false, false), { pinned: false, peek: false });
   assert.deepEqual(sidebarToggle({ pinned: false, peek: false }, true, true), { pinned: false, peek: false });
   assert.deepEqual(sidebarToggle({ pinned: true, peek: false }, false, true), { pinned: true, peek: false });
+});
+
+test('the sidebar footer toggle pins a hover-expanded sidebar open, and unpinning collapses it at once', () => {
+  // The pointer is on the sidebar to reach the footer toggle, so it is usually hover-expanded when clicked.
+  assert.deepEqual(sidebarPinToggle({ pinned: false, peek: true }), { pinned: true, peek: false });
+  assert.deepEqual(sidebarPinToggle({ pinned: false, peek: false }), { pinned: true, peek: false });
+  assert.deepEqual(sidebarPinToggle({ pinned: true, peek: true }), { pinned: false, peek: false });
+  assert.deepEqual(sidebarPinToggle({ pinned: true, peek: false }), { pinned: false, peek: false });
 });
