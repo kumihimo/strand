@@ -1,4 +1,4 @@
-import { Entry } from '@napi-rs/keyring';
+import { createRequire } from 'node:module';
 
 const SERVICE = 'strand';
 /** The keychain service before the rename to Strand (ADR 0021): read when `strand` has no entry. */
@@ -11,17 +11,45 @@ export type Keyring = {
   set(service: string, account: string, value: string): void;
 };
 
-const osKeyring: Keyring = {
-  get: (service, account) => new Entry(service, account).getPassword() ?? null,
-  set: (service, account, value) => new Entry(service, account).setPassword(value),
-};
+type Binding = { Entry: new (service: string, account: string) => { getPassword(): string | null | undefined; setPassword(value: string): void } };
+
+/** The native binding, loaded on first use: on Windows it needs vcruntime140.dll, which a clean PC lacks. */
+const loadBinding = (): Binding => createRequire(import.meta.url)('@napi-rs/keyring') as Binding;
+
+/**
+ * The OS keychain through `load`, which runs on the first call, not before, so the cockpit and the CLI start
+ * on a PC where the binding cannot load. A failed load throws an error that names the runtime to install.
+ */
+export function osKeyring(load: () => Binding = loadBinding): Keyring {
+  let binding: Binding | undefined;
+  const entry = (service: string, account: string) => {
+    if (!binding) {
+      try {
+        binding = load();
+      } catch (e) {
+        throw new Error(
+          `The OS keychain could not load: ${e instanceof Error ? e.message : String(e)}. ` +
+            'On Windows, install the Microsoft Visual C++ 2015-2022 x64 Redistributable (the Strand installer offers it).',
+          { cause: e },
+        );
+      }
+    }
+    return new binding.Entry(service, account);
+  };
+  return {
+    get: (service, account) => entry(service, account).getPassword() ?? null,
+    set: (service, account, value) => entry(service, account).setPassword(value),
+  };
+}
+
+const defaultKeyring = osKeyring();
 
 /**
  * Gitea token: `STRAND_GITEA_TOKEN`, then `SDLC_GITEA_TOKEN`, then the keychain's `strand` entry. With no
  * `strand` entry the old `sdlc` one is read and copied under `strand`; the old entry is kept. Undefined if absent
  * or the keychain is unavailable.
  */
-export function getGiteaToken(env: NodeJS.ProcessEnv = process.env, keyring: Keyring = osKeyring): string | undefined {
+export function getGiteaToken(env: NodeJS.ProcessEnv = process.env, keyring: Keyring = defaultKeyring): string | undefined {
   const fromEnv = env.STRAND_GITEA_TOKEN || env.SDLC_GITEA_TOKEN;
   if (fromEnv) return fromEnv;
   try {
@@ -40,6 +68,6 @@ export function getGiteaToken(env: NodeJS.ProcessEnv = process.env, keyring: Key
   }
 }
 
-export function setGiteaToken(token: string, keyring: Keyring = osKeyring): void {
+export function setGiteaToken(token: string, keyring: Keyring = defaultKeyring): void {
   keyring.set(SERVICE, ACCOUNT, token);
 }
