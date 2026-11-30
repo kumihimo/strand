@@ -195,6 +195,13 @@ export function terminalTheme(token: Token): { background: string; foreground: s
   };
 }
 
+/**
+ * The least contrast xterm lets text have against its background (WCAG AA). The terminal sets only its own
+ * background and text colours; Claude Code's grey and faint text uses xterm's default palette, which is hard to
+ * read on the dark background. xterm lightens or darkens any colour below this ratio.
+ */
+export const TERMINAL_MIN_CONTRAST = 4.5;
+
 export const terminalFont = (token: Token): string => token('--term-mono') || 'Consolas, monospace';
 
 /**
