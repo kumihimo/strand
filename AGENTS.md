@@ -54,6 +54,9 @@ vendor/          manifest.json (in git: version, URL and SHA256 of Node, bd and 
                  tools beside it are git-ignored (ADR 0031)
 docs/            (git-ignored; the private docs repo) rfc/, adr/, architecture/, design/mockups/,
                  superpowers/plans/ (implementation plans), cutover-checklist.md
+guide/           the public user guide (in git): getting started, installation, updates, workflow, cockpit,
+                 cli, configuration, architecture, security, migration, demo; images/ (README screenshots)
+README.md, CONTRIBUTING.md   the product page; build from source, tests, packaging and the release steps
 ```
 
 CLI commands (`node src/cli/strand.ts help`): `new`, `work` (`--specify`, `--resume <session-id>`, `--session-id <session-id>`), `approve`, `criteria accept`, `pr`, `none`, `audit`, `migrate`, `migrate-prefix` (`<old> <new> [--apply]`), `keep`, `brief`, `archive`, `cockpit` (`--port`, `--no-open`, `--window app|tab|none`).
