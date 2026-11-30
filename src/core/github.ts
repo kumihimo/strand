@@ -18,6 +18,9 @@ type RawPull = {
 
 type RawCheckRun = { status: string; conclusion: string | null };
 
+/** GitHub's combined commit status. With no statuses at all its state is `pending`, so `total_count` decides. */
+type RawCombinedStatus = { state: string; total_count: number };
+
 const TIMEOUT_MS = 3000;
 const FAILED = new Set(['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure']);
 const WAITING = new Set(['queued', 'waiting', 'requested', 'pending']);
@@ -29,6 +32,21 @@ export function combineCheckRuns(runs: RawCheckRun[]): CiState {
   if (runs.some((r) => r.status === 'in_progress')) return 'running';
   if (runs.some((r) => WAITING.has(r.status))) return 'pending';
   return 'success';
+}
+
+/** The combined commit status as a CI state: `error` counts as a failure, and no statuses as no CI. */
+export function statusToCi(s: RawCombinedStatus): CiState {
+  if (s.total_count === 0) return 'none';
+  if (s.state === 'failure' || s.state === 'error') return 'failure';
+  if (s.state === 'success') return 'success';
+  return 'pending';
+}
+
+const RANK: CiState[] = ['none', 'success', 'pending', 'running', 'failure'];
+
+/** The worse of two CI states: failure, then running, then pending, then success, then none. */
+function worse(a: CiState, b: CiState): CiState {
+  return RANK.indexOf(a) >= RANK.indexOf(b) ? a : b;
 }
 
 function toPull(p: RawPull): PullInfo {
@@ -46,7 +64,7 @@ const defaultGh: GhRunner = (args, opts) => run('gh', args, opts);
 
 /**
  * A GitHub forge client that drives `gh api`, so `gh` owns sign-in and no token is stored. github.com only.
- * Like the Gitea client, a missing `gh` or a timeout is remembered and later calls fail at once.
+ * Like the Gitea client, a missing `gh`, a timeout or a signed-out `gh` is remembered and later calls fail at once.
  */
 export function createGitHub(o: { gh?: GhRunner; timeoutMs?: number } = {}) {
   const gh = o.gh ?? defaultGh;
@@ -68,7 +86,10 @@ export function createGitHub(o: { gh?: GhRunner; timeoutMs?: number } = {}) {
     }
     if (r.code !== 0) {
       const first = r.stderr.trim().split('\n')[0] ?? '';
-      if (/gh auth login|HTTP 401|Bad credentials/i.test(r.stderr)) throw new Error('gh is not signed in: run gh auth login');
+      if (/gh auth login|HTTP 401|Bad credentials/i.test(r.stderr)) {
+        unreachable = new Error('gh is not signed in: run gh auth login');
+        throw unreachable;
+      }
       throw new Error(`gh api ${path} failed: ${first}`);
     }
     return JSON.parse(r.stdout) as T;
@@ -90,11 +111,12 @@ export function createGitHub(o: { gh?: GhRunner; timeoutMs?: number } = {}) {
       return pick && toPull(pick);
     },
 
+    /** Check runs (GitHub Actions and apps) and commit statuses (older CI) together. */
     async ciState(owner: string, repo: string, sha: string): Promise<CiState> {
-      const res = await api<{ check_runs?: RawCheckRun[] }>([
-        `${repoPath(owner, repo)}/commits/${encodeURIComponent(sha)}/check-runs?per_page=100`,
-      ]);
-      return combineCheckRuns(res.check_runs ?? []);
+      const commit = `${repoPath(owner, repo)}/commits/${encodeURIComponent(sha)}`;
+      const runs = await api<{ check_runs?: RawCheckRun[] }>([`${commit}/check-runs?per_page=100`]);
+      const status = await api<RawCombinedStatus>([`${commit}/status`]);
+      return worse(combineCheckRuns(runs.check_runs ?? []), statusToCi(status));
     },
 
     /** The body goes in as JSON on stdin, so a title or body starting with `-` or `@` reaches GitHub as typed. */
