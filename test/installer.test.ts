@@ -49,19 +49,22 @@ test('ensureTracker builds a git-lfs tracker and is idempotent', { skip: !hasBd 
 });
 
 // bd 1.2.2 `bd init` itself creates a git repo and commits its own files; with 'none' the installer adds
-// no git setup of its own (no ignore rules, no LFS attributes, no commit).
+// only the ignore rules (so nothing commits scratch files or state), and no other git setup of its own
+// (no LFS attributes, no commit).
 const noSdlcGit = (dir: string) => {
   assert.ok(!existsSync(path.join(dir, '.gitattributes')));
-  const ignore = existsSync(path.join(dir, '.gitignore')) ? readFileSync(path.join(dir, '.gitignore'), 'utf8') : '';
-  assert.ok(!ignore.includes('artefacts/*/scratch/'));
   if (existsSync(path.join(dir, '.git'))) assert.doesNotMatch(git(dir, 'log', '--format=%s'), /initialise tracker/);
 };
 
-test("ensureTracker with vcs 'none' sets up Beads with no git setup of its own", { skip: !hasBd && 'bd not installed' }, async () => {
+test("ensureTracker with vcs 'none' writes the ignore rules and no other git setup of its own", { skip: !hasBd && 'bd not installed' }, async () => {
   const dir = path.join(tmp(), 'tracker');
   await ensureTracker(dir, { vcs: 'none' });
   await ensureTracker(dir, { vcs: 'none' });
   assert.ok(existsSync(path.join(dir, '.beads')));
+  const ignore = readFileSync(path.join(dir, '.gitignore'), 'utf8').split(/\r?\n/);
+  for (const line of ['artefacts/*/scratch/', '.strand/', '.sdlc/']) {
+    assert.equal(ignore.filter((l) => l === line).length, 1, line);
+  }
   noSdlcGit(dir);
 });
 
