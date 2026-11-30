@@ -4,7 +4,7 @@
 // loads the server's root with no key in the URL. Electron runs this file with Node's type stripping.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, net, session, shell, type MenuItemConstructorOptions } from 'electron';
@@ -185,6 +185,8 @@ async function startServer(): Promise<void> {
 
 // Auto-update (ADR 0025): checks GitHub Releases, verifies the download against the GPG-signed SHA256SUMS, and
 // installs only on a quit the user starts. Never in a dev run, and never while STRAND_NO_UPDATE is set.
+const INSTALL_MARKER = path.join(app.getPath('userData'), 'update-installing.json');
+
 async function setUpUpdates(): Promise<void> {
   if (!app.isPackaged || process.env.STRAND_NO_UPDATE !== undefined) return;
   try {
@@ -205,6 +207,15 @@ async function setUpUpdates(): Promise<void> {
         removeFile: (f) => rm(f, { force: true }),
         log: (l) => process.stderr.write(`strand update: ${l}\n`),
         onVerified: offerUpdate,
+        appVersion: app.getVersion(),
+        installMarker: {
+          read: () => readFile(INSTALL_MARKER, 'utf8').catch((e: NodeJS.ErrnoException) => {
+            if (e.code === 'ENOENT') return undefined;
+            throw e;
+          }),
+          write: (t) => writeFileSync(INSTALL_MARKER, t, { mode: 0o600 }),
+          remove: () => rm(INSTALL_MARKER, { force: true }),
+        },
         clock: {
           setTimeout: (fn, ms) => setTimeout(fn, ms).unref(),
           setInterval: (fn, ms) => setInterval(fn, ms).unref(),
