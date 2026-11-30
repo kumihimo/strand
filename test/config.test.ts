@@ -73,19 +73,12 @@ test('loadConfig defaults on linux use <home>/dev, with the tracker beside the c
 });
 
 test('with no tracker or workspace named, the tracker sits beside the config file on every platform', () => {
-  const at = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string) => {
-    const dir = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
-    try {
-      // The config file itself is missing: the home and config folders above are never created.
-      return loadConfig({ platform, env, home: platform === 'win32' ? home : join(dir, home) }).trackerDir;
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  };
+  // Folders that do not exist, so no config file is read; paths in each platform's own form.
+  const at = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string) => loadConfig({ platform, env, home }).trackerDir;
   assert.equal(at('win32', { APPDATA: 'Z:\\nope\\AppData\\Roaming' }, 'Z:\\nope'), 'Z:\\nope\\AppData\\Roaming\\strand\\tracker');
-  assert.match(at('darwin', {}, 'u'), /\/u\/Library\/Application Support\/strand\/tracker$/);
-  assert.equal(at('linux', { XDG_CONFIG_HOME: '/nope/xdg' }, 'u'), '/nope/xdg/strand/tracker');
-  assert.equal(at('linux', { STRAND_CONFIG_DIR: '/nope/cfg', XDG_CONFIG_HOME: '/nope/xdg' }, 'u'), '/nope/cfg/tracker');
+  assert.equal(at('darwin', {}, '/nope/u'), '/nope/u/Library/Application Support/strand/tracker');
+  assert.equal(at('linux', { XDG_CONFIG_HOME: '/nope/xdg' }, '/nope/u'), '/nope/xdg/strand/tracker');
+  assert.equal(at('linux', { STRAND_CONFIG_DIR: '/nope/cfg', XDG_CONFIG_HOME: '/nope/xdg' }, '/nope/u'), '/nope/cfg/tracker');
 });
 
 test('a config with workspaceRoot keeps the tracker in the workspace', () => {
