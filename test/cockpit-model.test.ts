@@ -721,6 +721,7 @@ test('partial forge failure: pull found but CI lookup throws keeps the label fac
   mkdirSync(join(base.config.workspaceRoot, 'repo-a'), { recursive: true });
   const rows = [row('pf-1', { labels: ['repo:repo-a', 'branch:ada/pf', 'pr:acme/repo-a#5'], notes: PR_DONE })];
   const gitea = {
+    name: 'Gitea',
     async findPullForBranch() {
       return { number: 5, state: 'open', merged: false, headSha: 'abc', headRef: 'ada/pf', url: 'http://x/pr/5' };
     },
@@ -820,7 +821,7 @@ test('close on merge: a failed close warns once and leaves the bead in review', 
 /** A model whose beads sit in a repo on `host`, with fake Gitea and GitHub forges that record every call. */
 function forgeSetup(
   labels: string[][],
-  o: { host: string; github: Partial<Forge>; status?: string; giteaUrl?: string },
+  o: { host: string; github: Partial<Forge>; status?: string; giteaUrl?: string; originOf?: (dir: string) => Promise<never> },
 ) {
   const base = ctxWith();
   mkdirSync(join(base.config.workspaceRoot, 'app'), { recursive: true });
@@ -851,7 +852,7 @@ function forgeSetup(
     ctx.config.giteaUrl = o.giteaUrl;
     ctx.env = { ...ctx.env, STRAND_GITEA_TOKEN: 'tok' };
   }
-  const m = new Model(ctx, { now: () => 0, originOf: async () => ({ owner: 'acme', repo: 'app', host: o.host }), github: () => github });
+  const m = new Model(ctx, { now: () => 0, originOf: o.originOf ?? (async () => ({ owner: 'acme', repo: 'app', host: o.host })), github: () => github });
   return { m, beads, errs, calls };
 }
 
@@ -899,6 +900,19 @@ test('a GitHub outage warns once and keeps local facts', { skip }, async () => {
   assert.equal(errs.length, 1, errs.join('\n'));
   assert.match(errs[0]!, /^strand cockpit: GitHub unavailable: gh is not signed in: run gh auth login$/);
   for (const c of cards) assert.equal(c.ciUnknown, true);
+});
+
+test('a failure before a forge is picked does not name Gitea', { skip }, async () => {
+  const { m, errs, calls } = forgeSetup([['pr:acme/app#4']], {
+    host: 'github.com',
+    github: { findPullForBranch: async () => ghPull(4, false), ciState: async () => 'success' },
+    originOf: async () => {
+      throw new Error('git remote get-url failed');
+    },
+  });
+  await m.board();
+  assert.deepEqual(calls, { gitea: 0, github: 0 });
+  assert.deepEqual(errs, ['strand cockpit: forge unavailable: git remote get-url failed']);
 });
 
 test('a bead on an unsupported host makes no forge call', { skip }, async () => {
