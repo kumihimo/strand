@@ -188,7 +188,7 @@ function fakeClock() {
 
 const settle = () => new Promise((r) => setImmediate(r));
 
-async function harness(o: { verdict?: boolean; fileHash?: string } = {}) {
+async function harness(o: { verdict?: boolean; fileHash?: string; appVersion?: string; marker?: string } = {}) {
   const k = await keypair();
   const sums = Buffer.from(`${HEX('a')}  Strand-0.1.2.AppImage\n`);
   const goodSig = await sign(k.privateKey, sums);
@@ -200,6 +200,7 @@ async function harness(o: { verdict?: boolean; fileHash?: string } = {}) {
   const removed: string[] = [];
   const logs: string[] = [];
   const verified: string[] = [];
+  const marker = { text: o.marker, writes: [] as string[], removed: 0 };
   const deps: UpdateDeps = {
     updater: u,
     publicKey: k.publicKey,
@@ -213,9 +214,21 @@ async function harness(o: { verdict?: boolean; fileHash?: string } = {}) {
     removeFile: async (p) => void removed.push(p),
     log: (l) => void logs.push(l),
     onVerified: (v) => void verified.push(v),
+    appVersion: o.appVersion ?? '0.1.1',
+    installMarker: {
+      read: async () => marker.text,
+      write: (t) => {
+        marker.writes.push(t);
+        marker.text = t;
+      },
+      remove: async () => {
+        marker.removed++;
+        marker.text = undefined;
+      },
+    },
     clock,
   };
-  return { u, calls, timers, fetched, removed, logs, verified, deps };
+  return { u, calls, timers, fetched, removed, logs, verified, marker, deps };
 }
 
 function download(u: { emit(ev: string, arg: unknown): void; installerPath?: string | null }, version: string, file: string) {
@@ -379,4 +392,81 @@ test('a new download unmarks the verified one at once, and a stale verification 
   assert.equal(updates.verified(), undefined, 'unmarked as soon as the new file lands');
   updates.onQuit(0);
   assert.deepEqual(h.calls.installs, [], 'the unverified new file is never installed');
+});
+
+// The install runs after Strand exits, so the installer it leaves in pending/ is removed on the next start.
+
+const PENDING = join('/cache', 'strand-updater', 'pending');
+const DEB = join(PENDING, 'strand_0.1.2_amd64.deb');
+const markerFor = (version: string, file = DEB) => JSON.stringify({ version, file });
+
+test('onQuit writes the install marker before quitAndInstall, and only when it installs', async () => {
+  const h = await harness();
+  let markedBeforeInstall = false;
+  const install = h.u.quitAndInstall;
+  h.u.quitAndInstall = (a, b) => {
+    markedBeforeInstall = h.marker.writes.length === 1;
+    install(a, b);
+  };
+  const updates = startUpdates({ isPackaged: true, env: {}, deps: h.deps })!;
+  updates.onQuit(0);
+  assert.deepEqual(h.marker.writes, [], 'nothing verified: no marker');
+  const file = join(PENDING, 'Strand-0.1.2.AppImage'); // the name the harness's SHA256SUMS lists
+  download(h.u, '0.1.2', file);
+  await updates.settled();
+  updates.onQuit(1);
+  assert.deepEqual(h.marker.writes, [], 'a non-zero exit installs nothing: no marker');
+  updates.onQuit(0);
+  assert.ok(markedBeforeInstall, 'the marker is written before the install runs');
+  assert.deepEqual(h.marker.writes.map((t) => JSON.parse(t)), [{ version: '0.1.2', file }]);
+});
+
+test('a marker for the running version removes the pending installer, its update-info.json and the marker on start', async () => {
+  const h = await harness({ appVersion: '0.1.2', marker: markerFor('0.1.2') });
+  const updates = startUpdates({ isPackaged: true, env: {}, deps: h.deps })!;
+  await updates.settled();
+  assert.deepEqual(h.removed.sort(), [DEB, join(PENDING, 'update-info.json')].sort());
+  assert.equal(h.marker.removed, 1);
+});
+
+test('a marker for another version (the install failed) removes only the marker and keeps the download', async () => {
+  const h = await harness({ appVersion: '0.1.1', marker: markerFor('0.1.2') });
+  const updates = startUpdates({ isPackaged: true, env: {}, deps: h.deps })!;
+  await updates.settled();
+  assert.deepEqual(h.removed, []);
+  assert.equal(h.marker.removed, 1);
+});
+
+test('no marker, or a malformed one, removes no installer and start carries on', async () => {
+  const bad = [
+    undefined,
+    'not json',
+    '{}',
+    JSON.stringify({ version: '0.1.2' }),
+    JSON.stringify({ version: '0.1.2', file: 'strand_0.1.2_amd64.deb' }),
+    markerFor('0.1.2', join('/cache', 'elsewhere', 'strand_0.1.2_amd64.deb')),
+    markerFor('../0.1.2'),
+  ];
+  for (const m of bad) {
+    const h = await harness({ appVersion: '0.1.2', marker: m });
+    const updates = startUpdates({ isPackaged: true, env: {}, deps: h.deps })!;
+    await updates.settled();
+    assert.deepEqual(h.removed, [], `no installer removed for ${m}`);
+    assert.equal(h.marker.removed, m === undefined ? 0 : 1, `a bad marker is removed: ${m}`);
+    assert.deepEqual(h.timers.length, 2, 'checks still scheduled');
+  }
+});
+
+test('an error while cleaning up is logged and never stops start', async () => {
+  const h = await harness({ appVersion: '0.1.2', marker: markerFor('0.1.2') });
+  h.deps.removeFile = async () => {
+    throw new Error('EACCES');
+  };
+  h.deps.installMarker.read = async () => {
+    throw new Error('EIO');
+  };
+  const updates = startUpdates({ isPackaged: true, env: {}, deps: h.deps })!;
+  await updates.settled();
+  assert.ok(h.logs.some((l) => /EIO/.test(l)));
+  assert.equal(h.timers.length, 2);
 });

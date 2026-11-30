@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
+import path from 'node:path';
 import * as openpgp from 'openpgp';
 
 /**
@@ -10,6 +11,9 @@ import * as openpgp from 'openpgp';
  * An update installs only on a quit the user starts, never on its own: a restart would end the cockpit's
  * Claude Code sessions. electron-updater's own install-on-quit is kept off, since it registers its quit handler
  * when the download lands, before the file is verified; onQuit here installs the verified file instead.
+ *
+ * The install runs after Strand exits, and electron-updater empties its pending folder only when the next
+ * download starts. So onQuit leaves an install marker, and the next start removes the installed file.
  */
 
 export const RELEASE = { owner: 'kumihimo', repo: 'strand' } as const;
@@ -127,6 +131,15 @@ export type UpdateDeps = {
   log(line: string): void;
   /** A download passed verification: notify and offer "Restart to update". */
   onVerified(version: string): void;
+  /** The running app's version. */
+  appVersion: string;
+  /** A small file outside the updater's cache that records the install started on quit. */
+  installMarker: {
+    read(): Promise<string | undefined>;
+    /** Synchronous: it runs in the quit event, just before the install. */
+    write(text: string): void;
+    remove(): Promise<void>;
+  };
   clock: { setTimeout(fn: () => void, ms: number): unknown; setInterval(fn: () => void, ms: number): unknown };
 };
 
@@ -139,9 +152,48 @@ export type Updates = {
   cancelRestart(): void;
   /** Called from the app's `quit` event. Installs the verified file, once, on a clean quit. */
   onQuit(exitCode: number): void;
-  /** Resolves when the verifications in flight have finished (for tests and logs). */
+  /** Resolves when the start-up clean-up and the verifications in flight have finished (for tests and logs). */
   settled(): Promise<void>;
 };
+
+/** The marker's { version, file }, or undefined when it is not exactly that: a plain version and an installer in a `pending` folder. */
+export function parseInstallMarker(text: string): { version: string; file: string } | undefined {
+  let m: unknown;
+  try {
+    m = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof m !== 'object' || m === null) return undefined;
+  const { version, file } = m as Record<string, unknown>;
+  if (typeof version !== 'string' || !VERSION.test(version)) return undefined;
+  if (typeof file !== 'string' || !path.isAbsolute(file)) return undefined;
+  const name = path.basename(file);
+  if (!NAME.test(name) || name.includes('..') || path.basename(path.dirname(file)) !== 'pending') return undefined;
+  return { version, file };
+}
+
+/**
+ * Reads the install marker left by the last quit. When the running app is that version the install took, so
+ * the installer and electron-updater's update-info.json beside it are removed; otherwise the download is kept
+ * for electron-updater to reuse. The marker is removed either way. Errors are logged, never thrown.
+ */
+async function cleanUpAfterInstall(d: UpdateDeps): Promise<void> {
+  try {
+    const text = await d.installMarker.read();
+    if (text === undefined) return;
+    const m = parseInstallMarker(text);
+    if (m && m.version === d.appVersion) {
+      for (const f of [m.file, path.join(path.dirname(m.file), 'update-info.json')]) {
+        await d.removeFile(f).catch((e: unknown) => d.log(`could not delete the installed update ${f}: ${(e as Error).message}`));
+      }
+      d.log(`update ${m.version} installed; removed its installer`);
+    }
+    await d.installMarker.remove();
+  } catch (e) {
+    d.log(`could not clean up after the last install: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
 
 /** Sets the updater up and starts the checks, or does nothing and returns undefined when shouldCheck is false. */
 export function startUpdates(o: { isPackaged: boolean; env: NodeJS.ProcessEnv; deps: UpdateDeps }): Updates | undefined {
@@ -156,7 +208,7 @@ export function startUpdates(o: { isPackaged: boolean; env: NodeJS.ProcessEnv; d
   let generation = 0;
   let restart = false;
   let installed = false;
-  let inFlight: Promise<void> = Promise.resolve();
+  let inFlight: Promise<void> = cleanUpAfterInstall(d);
 
   const check = () => {
     u.checkForUpdates().catch((e: unknown) => d.log(`update check failed, retrying at the next interval: ${e instanceof Error ? e.message : String(e)}`));
@@ -213,6 +265,11 @@ export function startUpdates(o: { isPackaged: boolean; env: NodeJS.ProcessEnv; d
         return;
       }
       installed = true;
+      try {
+        d.installMarker.write(JSON.stringify({ version: marked.version, file: marked.file }));
+      } catch (e) {
+        d.log(`could not write the install marker, so the installer stays in the cache: ${(e as Error).message}`);
+      }
       d.log(`installing update ${marked.version}${restart ? ' and relaunching' : ''}`);
       u.quitAndInstall(true, restart);
     },
