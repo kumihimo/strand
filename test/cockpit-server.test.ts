@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { get as httpGet } from 'node:http';
 import assert from 'node:assert/strict';
 import { baseEnv } from './fixtures/env.ts';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -15,9 +15,12 @@ import { Terminals, type SpawnPty } from '../src/cockpit/pty.ts';
 import { recordEnd, recordStart, sessionsFor, writeEntry } from '../src/core/sessions.ts';
 import { instanceFile, readInstance, writeInstance } from '../src/cockpit/instance.ts';
 import type { DesktopApp, SpawnDesktop } from '../src/cockpit/desktop.ts';
+import type { BdRun } from '../src/core/tracker.ts';
 
 function sandboxEnv(): NodeJS.ProcessEnv {
   const ws = mkdtempSync(join(tmpdir(), 'strand-'));
+  // An existing install: the workspace's tracker has its Beads folder (no bd runs against it here).
+  mkdirSync(join(ws, 'tracker', '.beads'), { recursive: true });
   const cfg = join(ws, 'config');
   const env: NodeJS.ProcessEnv = { ...baseEnv(), STRAND_WORKSPACE: ws, XDG_CONFIG_HOME: cfg, APPDATA: cfg, HOME: cfg, USERPROFILE: cfg };
   delete env.STRAND_GITEA_URL;
@@ -120,6 +123,71 @@ test('startCockpit listens on 127.0.0.1 and close stops it', async () => {
   assert.equal((await fetch(`${base}/api/health`, { headers: { 'x-strand-key': key } })).status, 200);
   await close();
   await assert.rejects(fetch(`${base}/api/health`));
+});
+
+/** A fresh-install env: no workspace named, the config folder empty, everything under one temp folder. */
+function freshEnv(): { env: NodeJS.ProcessEnv; tracker: string } {
+  const env = sandboxEnv();
+  delete env.STRAND_WORKSPACE;
+  const tracker = join(env.XDG_CONFIG_HOME!, 'strand', 'tracker');
+  return { env, tracker };
+}
+
+/** A bd that records its calls, makes `.beads` on init, and fails `failOn` with "boom". */
+function recordingBd(failOn?: string): { bd: BdRun; calls: { args: string[]; cwd: string; env: Record<string, string> }[] } {
+  const calls: { args: string[]; cwd: string; env: Record<string, string> }[] = [];
+  const bd: BdRun = async (args, o) => {
+    calls.push({ args, cwd: o.cwd, env: o.env });
+    if (args[0] === failOn) return { code: 1, stdout: '', stderr: 'boom' };
+    if (args[0] === 'init') mkdirSync(join(o.cwd, '.beads'));
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  return { bd, calls };
+}
+
+test('on a fresh install, startCockpit creates the tracker beside the config with bd init', async () => {
+  const { env, tracker } = freshEnv();
+  const ctx = buildCtx(env, { err: () => {} });
+  assert.equal(ctx.config.trackerDir, tracker);
+  const { bd, calls } = recordingBd();
+  const { close } = await startCockpit({ ctx, port: 0, open: false, bd });
+  await close();
+  assert.deepEqual(calls.map((c) => c.args[0]), ['init', 'config']);
+  assert.deepEqual(calls[0]!.args, ['init', '--prefix', 'bd']);
+  assert.equal(calls[0]!.cwd, tracker);
+  assert.equal(calls[0]!.env.BEADS_DIR, join(tracker, '.beads'));
+  assert.ok(existsSync(join(tracker, '.beads')));
+});
+
+test('startCockpit does not touch a tracker that already has .beads', async () => {
+  const { env, tracker } = freshEnv();
+  mkdirSync(join(tracker, '.beads'), { recursive: true });
+  const { bd, calls } = recordingBd();
+  const { close } = await startCockpit({ ctx: buildCtx(env, { err: () => {} }), port: 0, open: false, bd });
+  await close();
+  assert.deepEqual(calls, []);
+});
+
+test('when bd init fails, startCockpit still starts and reports the error', async () => {
+  const { env, tracker } = freshEnv();
+  const errs: string[] = [];
+  const { bd } = recordingBd('init');
+  const { url, close } = await startCockpit({ ctx: buildCtx(env, { err: (l) => errs.push(l) }), port: 0, open: false, bd });
+  const [base, key] = url.split('/?key=');
+  assert.equal((await fetch(`${base}/api/health`, { headers: { 'x-strand-key': key! } })).status, 200);
+  await close();
+  assert.ok(errs.some((l) => l.includes(tracker) && /bd init failed: boom/.test(l)), errs.join('\n'));
+});
+
+test('startCockpit never creates a tracker the config named; it says the tracker is missing', async () => {
+  const env = sandboxEnv();
+  rmSync(join(env.STRAND_WORKSPACE!, 'tracker', '.beads'), { recursive: true });
+  const errs: string[] = [];
+  const { bd, calls } = recordingBd();
+  const { close } = await startCockpit({ ctx: buildCtx(env, { err: (l) => errs.push(l) }), port: 0, open: false, bd });
+  await close();
+  assert.deepEqual(calls, []);
+  assert.ok(errs.some((l) => l.includes(join(env.STRAND_WORKSPACE!, 'tracker')) && /no \.beads/.test(l)), errs.join('\n'));
 });
 
 test('startCockpit builds terminals from the pty loader and kills them all on close', async (t) => {

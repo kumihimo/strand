@@ -2,7 +2,9 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Ctx } from '../ctx.ts';
-import { COCKPIT_WINDOWS, homeDir, type CockpitWindow } from '../../core/config.ts';
+import { appTrackerDir, COCKPIT_WINDOWS, homeDir, type CockpitWindow } from '../../core/config.ts';
+import { sameFolder } from '../../core/folders.ts';
+import { initBeads, type BdRun } from '../../core/tracker.ts';
 import { newToken } from '../../cockpit/auth.ts';
 import { instanceFile, probeInstance, readInstance, removeInstance, writeInstance } from '../../cockpit/instance.ts';
 import { Model } from '../../cockpit/model.ts';
@@ -69,6 +71,8 @@ export type CockpitOptions = WindowDeps & {
   loadPty?: typeof loadNodePty;
   /** Called by POST /api/quit. Without it the quit route closes the server itself. */
   onQuit?: () => void;
+  /** Runs bd to create a fresh install's tracker; defaults to the bundled bd. Tests pass a fake. */
+  bd?: BdRun;
 };
 
 export type Started = { url: string; port: number; key: string; close: () => Promise<void> };
@@ -205,8 +209,28 @@ export function cockpitQueue(ctx: Ctx, terminals: Terminals, model: Pick<Model, 
   });
 }
 
+/**
+ * A fresh install's tracker (the default beside the config, ADR 0031's bundled bd) is created when it has no
+ * `.beads`. A tracker the engineer named is never created here: a missing one is reported, as setup does without
+ * --init-tracker. A failure is reported and the server starts anyway.
+ */
+async function ensureAppTracker(ctx: Ctx, bd: BdRun | undefined): Promise<void> {
+  const dir = ctx.config.trackerDir;
+  if (existsSync(join(dir, '.beads'))) return;
+  if (!sameFolder(dir, appTrackerDir(process.platform, ctx.env, homeDir(ctx.env)))) {
+    ctx.err(`strand: the tracker ${dir} has no .beads folder. Check trackerDir or workspaceRoot in Settings.`);
+    return;
+  }
+  try {
+    if (await initBeads(dir, { bd })) ctx.err(`strand: created a new tracker at ${dir}`);
+  } catch (e) {
+    ctx.err(`strand: could not create the tracker at ${dir}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
 /** Start the server on 127.0.0.1 and return the launch URL, its port and key, plus a close function. */
 export async function startCockpit(o: CockpitOptions): Promise<Started> {
+  await ensureAppTracker(o.ctx, o.bd);
   const token = newToken();
   const allowedHosts: string[] = [];
   // A missing or broken node-pty leaves the server up; the UI falls back to the copyable command.

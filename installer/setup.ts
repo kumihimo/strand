@@ -17,9 +17,9 @@ import {
   type StoredConfig,
 } from '../src/core/config.ts';
 import { setGiteaToken } from '../src/core/secrets.ts';
+import { ensureLines, initBeads } from '../src/core/tracker.ts';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CUSTOM_TYPES = 'dpia,eula-review,deck,supplier-spec,security-review,rfc,incident,retro';
 const LFS_EXTS = ['gz', 'png', 'jpg', 'mp4', 'pdf', 'pptx', 'docx'];
 const GITBUTLER_DIR = 'C:\\Program Files\\GitButler';
 const VCRUNTIME = 'C:\\Windows\\System32\\vcruntime140.dll';
@@ -120,15 +120,6 @@ async function commitIfChanged(dir: string, paths: string[], message: string): P
   if (r.code !== 0) throw new Error(`git commit failed: ${r.stderr.trim()}`);
 }
 
-function ensureLines(file: string, lines: string[]): void {
-  const existing = existsSync(file) ? readFileSync(file, 'utf8') : '';
-  const have = new Set(existing.split(/\r?\n/));
-  const missing = lines.filter((l) => !have.has(l));
-  if (missing.length === 0) return;
-  const sep = existing === '' || existing.endsWith('\n') ? '' : '\n';
-  writeFileSync(file, existing + sep + missing.join('\n') + '\n');
-}
-
 /**
  * Tracker folder with Beads and custom types. The .gitignore in every mode, since `bd init` makes the folder
  * a git repo even with 'none'. Git init and the commit of what exists only for the git modes; LFS
@@ -138,19 +129,13 @@ export async function ensureTracker(dir: string, opts: { prefix?: string; vcs: A
   mkdirSync(dir, { recursive: true });
   const useGit = opts.vcs !== 'none';
   if (useGit && !existsSync(path.join(dir, '.git'))) await git(dir, ['init']);
-  ensureLines(path.join(dir, '.gitignore'), ['artefacts/*/scratch/', '.strand/', '.sdlc/']);
   if (opts.vcs === 'git-lfs') {
     ensureLines(
       path.join(dir, '.gitattributes'),
       LFS_EXTS.map((e) => `*.${e} filter=lfs diff=lfs merge=lfs -text`),
     );
   }
-  if (!existsSync(path.join(dir, '.beads'))) {
-    const r = await run('bd', ['init', '--prefix', opts.prefix ?? 'bd'], { cwd: dir, env: { BD_NON_INTERACTIVE: '1', BEADS_DIR: path.join(dir, '.beads') } });
-    if (r.code !== 0) throw new Error(`bd init failed: ${(r.stderr || r.stdout).trim()}`);
-  }
-  const c = await run('bd', ['config', 'set', 'types.custom', CUSTOM_TYPES], { cwd: dir, env: { BD_NON_INTERACTIVE: '1', BEADS_DIR: path.join(dir, '.beads') } });
-  if (c.code !== 0) throw new Error(`bd config set types.custom failed: ${(c.stderr || c.stdout).trim()}`);
+  await initBeads(dir, { prefix: opts.prefix });
   if (useGit) {
     // Also commits artefacts kept before switching from 'none' (scratch is ignored).
     await commitIfChanged(dir, ['.gitignore', '.gitattributes', '.beads', 'artefacts'], 'chore: initialise tracker (gitignore, LFS, beads)');

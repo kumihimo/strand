@@ -230,9 +230,11 @@ export function loadConfig(opts: ConfigOptions = {}): Config {
 
   const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
   const defaultRoot = platform === 'win32' ? 'C:\\dev' : p.join(home, 'dev');
-  const workspaceRoot = env.STRAND_WORKSPACE || str(raw.workspaceRoot) || defaultRoot;
-  // With an env workspace override, derived dirs follow it unless the file sets them explicitly.
-  const trackerDir = str(raw.trackerDir) ?? p.join(workspaceRoot, 'tracker');
+  const namedRoot = env.STRAND_WORKSPACE || str(raw.workspaceRoot);
+  const workspaceRoot = namedRoot || defaultRoot;
+  // With a workspace named (env or file), derived dirs follow it unless the file sets them explicitly. With none,
+  // as on a fresh desktop install, the tracker sits beside the config file, where the cockpit creates it.
+  const trackerDir = str(raw.trackerDir) ?? (namedRoot ? p.join(namedRoot, 'tracker') : appTrackerDir(platform, env, home));
   const docsRepo = str(raw.docsRepo) ?? p.join(workspaceRoot, 'docs');
   const giteaUrl = env.STRAND_GITEA_URL || str(raw.giteaUrl);
 
@@ -279,6 +281,15 @@ export function loadConfig(opts: ConfigOptions = {}): Config {
   if (butPath) cfg.butPath = butPath;
   if (ghPath) cfg.ghPath = ghPath;
   return cfg;
+}
+
+/**
+ * The tracker a fresh install uses, `tracker` beside the config file, when the config names no tracker and no
+ * workspace. The cockpit creates it on start; it never creates a tracker the engineer named.
+ */
+export function appTrackerDir(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): string {
+  const p = pathFor(platform);
+  return p.join(p.dirname(configPath(platform, env, home)), 'tracker');
 }
 
 /** Strand's own tools folder, `tools` beside the config file: first-run setup unpacks `gh` there (ADR 0029). */
