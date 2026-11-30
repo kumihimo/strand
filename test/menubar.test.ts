@@ -1,14 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MAIN_ACTIONS, appMenus, type MenuDef, type MenuEntry } from '../ui/src/lib/menubar.ts';
+import { MAIN_ACTIONS, appMenus, type MenuDef, type MenuEntry, type MenuItem } from '../ui/src/lib/menubar.ts';
 import { MAIN_COMMANDS } from '../electron/menu.ts';
 
 type Opts = Parameters<typeof appMenus>[0];
 const desk = (platform: Opts['platform'], o: Partial<Opts> = {}): MenuDef[] => appMenus({ platform, desktop: true, devBuild: false, updateReady: false, ...o });
 const items = (menus: MenuDef[], id: MenuDef['id']) => menus.find((m) => m.id === id)?.items ?? [];
 const labels = (es: MenuEntry[]) => es.filter((e) => e !== 'separator').map((e) => e.label);
-const entry = (menus: MenuDef[], label: string) => menus.flatMap((m) => m.items).find((e) => e !== 'separator' && e.label === label) as Exclude<MenuEntry, 'separator'> | undefined;
+/** Every item, the items of a radio submenu included. */
+const flat = (es: MenuEntry[]): MenuItem[] => es.flatMap((e) => (e === 'separator' ? [] : 'choices' in e ? e.choices : [e]));
+const entry = (menus: MenuDef[], label: string) => flat(menus.flatMap((m) => m.items)).find((e) => e.label === label);
 
 test('AT-1 Windows and Linux: File, View, Go, Help with mnemonics; no Edit or Window menu', () => {
   for (const p of ['win32', 'linux'] as const) {
@@ -27,7 +29,7 @@ test('AT-3 File, View, Go and Help items and their shortcuts', () => {
   const linux = desk('linux');
   assert.deepEqual(labels(items(win, 'file')), ['New Bead…', 'Settings…', 'Close Window', 'Exit']);
   assert.deepEqual(labels(items(linux, 'file')), ['New Bead…', 'Settings…', 'Close Window', 'Quit']);
-  assert.deepEqual(labels(items(win, 'view')), ['Toggle Sidebar', 'Reload', 'Actual Size', 'Zoom In', 'Zoom Out', 'Toggle Full Screen']);
+  assert.deepEqual(labels(items(win, 'view')), ['Toggle Sidebar', 'Reload', 'Theme', 'Actual Size', 'Zoom In', 'Zoom Out', 'Toggle Full Screen']);
   assert.deepEqual(labels(items(win, 'go')), ['Brief', 'Board', 'Epics', 'Review Queue', 'Sessions…', 'Back', 'Forward']);
   assert.deepEqual(labels(items(win, 'help')), ['Strand on GitHub', 'Report an Issue…', 'Licences', 'About Strand']);
   const sc = (m: MenuDef[], l: string) => [entry(m, l)?.action, entry(m, l)?.shortcut];
@@ -74,13 +76,13 @@ test('AT-5 Toggle Developer Tools only in a dev build', () => {
 test('AT-5 a browser tab has no desktop-only items and shows no shortcuts', () => {
   for (const platform of ['win32', 'linux', 'darwin'] as const) {
     const m = appMenus({ platform, desktop: false, devBuild: true, updateReady: true });
-    const all = m.flatMap((x) => x.items).filter((e) => e !== 'separator');
+    const all = flat(m.flatMap((x) => x.items));
     for (const e of all) {
       assert.ok(!(MAIN_ACTIONS as readonly string[]).includes(e.action), `${e.action} is desktop only`);
       assert.equal(e.shortcut, undefined, e.label);
     }
     assert.deepEqual(labels(items(m, 'file')), ['New Bead…', 'Settings…']);
-    assert.deepEqual(labels(items(m, 'view')), ['Toggle Sidebar', 'Reload']);
+    assert.deepEqual(labels(items(m, 'view')), ['Toggle Sidebar', 'Reload', 'Theme']);
     assert.deepEqual(labels(items(m, 'help')), ['Strand on GitHub', 'Report an Issue…']);
   }
 });
@@ -95,5 +97,18 @@ test('no menu starts or ends with a separator, or has two in a row', () => {
         }
       }
     }
+  }
+});
+
+test('AT-9 View has a Theme submenu with System, Light, Dark and High contrast, on the desktop and in a browser tab', () => {
+  for (const m of [desk('win32'), desk('linux'), appMenus({ platform: 'darwin', desktop: false, devBuild: false, updateReady: false })]) {
+    const theme = items(m, 'view').find((e) => e !== 'separator' && e.label === 'Theme');
+    assert.ok(theme && theme !== 'separator' && 'choices' in theme, 'a Theme submenu');
+    assert.deepEqual(theme.choices.map((c) => [c.label, c.action]), [
+      ['System', 'theme:system'],
+      ['Light', 'theme:light'],
+      ['Dark', 'theme:dark'],
+      ['High contrast', 'theme:contrast'],
+    ]);
   }
 });

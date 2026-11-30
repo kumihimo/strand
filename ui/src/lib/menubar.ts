@@ -3,18 +3,53 @@
 // OS menu bar has these items (electron/menu.ts), so there is none in the window. In a browser tab it shows only
 // what a page can do, with no shortcuts (the browser keeps its own).
 
+import type { ThemeChoice } from '../../../src/core/theme.ts';
+
 export type Platform = 'darwin' | 'win32' | 'linux';
 
 /** Actions the page asks the main process to run; electron/menu.ts MAIN_COMMANDS and preload.cjs RUN match it. */
-export const MAIN_ACTIONS = ['zoom-in', 'zoom-out', 'zoom-reset', 'fullscreen', 'devtools', 'about', 'close', 'quit', 'restart-to-update', 'licences'] as const;
+export const MAIN_ACTIONS = [
+  'zoom-in',
+  'zoom-out',
+  'zoom-reset',
+  'fullscreen',
+  'devtools',
+  'about',
+  'close',
+  'quit',
+  'restart-to-update',
+  'licences',
+  'theme-system',
+  'theme-light',
+  'theme-dark',
+  'theme-contrast',
+] as const;
 export type MainAction = (typeof MAIN_ACTIONS)[number];
-export type PageAction = 'toggle-sidebar' | 'new-bead' | 'settings' | 'reload' | 'go:brief' | 'go:board' | 'go:epics' | 'go:review' | 'sessions' | 'back' | 'forward' | 'open:repo' | 'open:issues';
+/** View > Theme: the page applies and stores the choice (src/core/theme.ts, ADR 0032). */
+export type ThemeAction = `theme:${ThemeChoice}`;
+export type PageAction =
+  | 'toggle-sidebar'
+  | 'new-bead'
+  | 'settings'
+  | 'reload'
+  | 'go:brief'
+  | 'go:board'
+  | 'go:epics'
+  | 'go:review'
+  | 'sessions'
+  | 'back'
+  | 'forward'
+  | 'open:repo'
+  | 'open:issues'
+  | ThemeAction;
 export type MenuAction = MainAction | PageAction;
 
 export const isMainAction = (a: string): a is MainAction => (MAIN_ACTIONS as readonly string[]).includes(a);
 
 export type MenuItem = { label: string; action: MenuAction; shortcut?: string };
-export type MenuEntry = MenuItem | 'separator';
+/** A submenu of radio items; the one whose action the menu bar is given is checked. */
+export type MenuChoices = { label: string; choices: MenuItem[] };
+export type MenuEntry = MenuItem | MenuChoices | 'separator';
 export type MenuId = 'file' | 'view' | 'go' | 'help';
 export type MenuDef = { id: MenuId; label: string; mnemonic: string; items: MenuEntry[] };
 
@@ -48,6 +83,11 @@ export function appMenus(o: { platform: Platform; desktop: boolean; devBuild: bo
     item('Toggle Sidebar', 'toggle-sidebar', 'Ctrl+B'),
     'separator',
     item('Reload', 'reload', 'Ctrl+R'),
+    'separator',
+    {
+      label: 'Theme',
+      choices: [item('System', 'theme:system'), item('Light', 'theme:light'), item('Dark', 'theme:dark'), item('High contrast', 'theme:contrast')],
+    },
     d && o.devBuild && item('Toggle Developer Tools', 'devtools', 'Ctrl+Shift+I'),
     'separator',
     d && item('Actual Size', 'zoom-reset', 'Ctrl+0'),

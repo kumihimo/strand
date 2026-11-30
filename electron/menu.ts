@@ -2,6 +2,8 @@
 // handoff.ts. On macOS the native menu bar is the OS's (menuTemplate). On Windows and Linux the window has no
 // title bar and the page draws the menu bar (ui/src/lib/menubar.ts, ADR 0030); main has no native menu there.
 
+import type { ThemeChoice } from '../src/core/theme.ts';
+
 /** Every command a native menu item or the page can name. Nothing else reaches main's dispatcher. */
 export const COMMANDS = [
   'new-bead',
@@ -26,11 +28,32 @@ export const COMMANDS = [
   'open:repo',
   'open:issues',
   'licences',
+  'theme:system',
+  'theme:light',
+  'theme:dark',
+  'theme:contrast',
+  'theme-system',
+  'theme-light',
+  'theme-dark',
+  'theme-contrast',
 ] as const;
 export type Command = (typeof COMMANDS)[number];
 
 /** Commands main passes to the page (the macOS menu's page items). */
-export const PAGE_COMMANDS = ['new-bead', 'settings', 'go:brief', 'go:board', 'go:epics', 'go:review', 'sessions'] as const;
+export const PAGE_COMMANDS = [
+  'new-bead',
+  'settings',
+  'go:brief',
+  'go:board',
+  'go:epics',
+  'go:review',
+  'sessions',
+  // The macOS View > Theme items: the page applies and stores the choice, then reports it back as theme-<name>.
+  'theme:system',
+  'theme:light',
+  'theme:dark',
+  'theme:contrast',
+] as const;
 export type PageCommand = (typeof PAGE_COMMANDS)[number];
 
 /**
@@ -41,7 +64,23 @@ export const PAGE_MESSAGES = [...PAGE_COMMANDS, 'update-ready', 'dev-build'] as 
 export type PageMessage = (typeof PAGE_MESSAGES)[number];
 
 /** The only commands the page may ask main to run (the page's menu bar and keys). preload.cjs repeats this list. */
-export const MAIN_COMMANDS = ['zoom-in', 'zoom-out', 'zoom-reset', 'fullscreen', 'devtools', 'about', 'close', 'quit', 'restart-to-update', 'licences'] as const;
+export const MAIN_COMMANDS = [
+  'zoom-in',
+  'zoom-out',
+  'zoom-reset',
+  'fullscreen',
+  'devtools',
+  'about',
+  'close',
+  'quit',
+  'restart-to-update',
+  'licences',
+  // The page's theme choice (ADR 0032): main sets nativeTheme, the title-bar colours and the macOS radio item.
+  'theme-system',
+  'theme-light',
+  'theme-dark',
+  'theme-contrast',
+] as const;
 export type MainCommand = (typeof MAIN_COMMANDS)[number];
 
 export function isPageCommand(c: unknown): c is PageCommand {
@@ -58,7 +97,8 @@ export function mainCommandAllowed(c: unknown, o: { packaged: boolean }): c is M
 export type Item = {
   label?: string;
   role?: string;
-  type?: 'separator';
+  type?: 'separator' | 'radio';
+  checked?: boolean;
   accelerator?: string;
   command?: Command;
   submenu?: Item[];
@@ -76,7 +116,9 @@ export function linkFor(c: Command): string | undefined {
 const SEP: Item = { type: 'separator' };
 
 /** The macOS menu bar. `updateReady`: a downloaded update has been verified. */
-export function menuTemplate(o: { packaged: boolean; updateReady: boolean }): Item[] {
+export function menuTemplate(o: { packaged: boolean; updateReady: boolean; theme?: ThemeChoice }): Item[] {
+  const current = o.theme ?? 'system';
+  const theme = (label: string, t: ThemeChoice): Item => ({ label, type: 'radio', checked: t === current, command: `theme:${t}` });
   const restart: Item[] = o.updateReady ? [{ label: 'Restart to Update', command: 'restart-to-update' }] : [];
   return [
     {
@@ -110,6 +152,11 @@ export function menuTemplate(o: { packaged: boolean; updateReady: boolean }): It
         { role: 'zoomOut' },
         SEP,
         { role: 'togglefullscreen' },
+        SEP,
+        {
+          label: 'Theme',
+          submenu: [theme('System', 'system'), theme('Light', 'light'), theme('Dark', 'dark'), theme('High contrast', 'contrast')],
+        },
       ],
     },
     {

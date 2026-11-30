@@ -1,8 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
+import { oklchToRgb, toHex, tokenBlock } from './fixtures/oklch.ts';
 import {
   READY_TIMEOUT_MS,
+  nativeThemeSource,
+  titleBarOverlay,
   STOP_GRACE_MS,
   StderrTail,
   cockpitOrigin,
@@ -171,4 +175,21 @@ test('StderrTail never keeps a 64-hex run, so a key printed by mistake never rea
   const t = new StderrTail(5);
   t.push(`Cockpit: http://127.0.0.1:1/?key=${KEY}\n`);
   assert.deepEqual(t.lines(), ['Cockpit: http://127.0.0.1:1/?key=<redacted>']);
+});
+
+test('AT-8 the title-bar overlay takes the header colours (--card and --foreground) of each theme', () => {
+  const css = readFileSync(new URL('../ui/src/index.css', import.meta.url), 'utf8');
+  const light = tokenBlock(css, ':root');
+  const dark = { ...light, ...tokenBlock(css, '.dark') };
+  const contrast = { ...dark, ...tokenBlock(css, '.contrast') };
+  for (const [theme, t] of [['light', light], ['dark', dark], ['contrast', contrast]] as const) {
+    assert.deepEqual(titleBarOverlay(theme), { color: toHex(oklchToRgb(t['--card'])), symbolColor: toHex(oklchToRgb(t['--foreground'])), height: 44 }, theme);
+  }
+});
+
+test('AT-8 nativeTheme follows the choice: System stays system, High contrast is dark', () => {
+  assert.equal(nativeThemeSource('system'), 'system');
+  assert.equal(nativeThemeSource('light'), 'light');
+  assert.equal(nativeThemeSource('dark'), 'dark');
+  assert.equal(nativeThemeSource('contrast'), 'dark');
 });

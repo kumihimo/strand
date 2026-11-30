@@ -102,6 +102,11 @@ function attach(el: HTMLElement, tid: string, hooks: Hooks): () => void {
     }, RESIZE_DEBOUNCE_MS);
   });
   observer.observe(el);
+  // A theme change swaps the class on <html> and with it the --term-* tokens: re-read them so an open session follows.
+  const themeWatch = new MutationObserver(() => {
+    term.options.theme = terminalTheme(token);
+  });
+  themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 
   const input = term.onData((data) => {
     if (socket?.readyState === WebSocket.OPEN) {
@@ -171,6 +176,7 @@ function attach(el: HTMLElement, tid: string, hooks: Hooks): () => void {
     clearTimeout(retry);
     clearTimeout(resizeTimer);
     observer.disconnect();
+    themeWatch.disconnect();
     input.dispose();
     const s = socket;
     socket = undefined;
@@ -221,7 +227,7 @@ export function TerminalPane({ terminalId, label, focus, onEnded, onLeave }: P) 
       <div className="mt-1 flex min-h-[22px] items-center gap-2 text-xs" role="status">
         {status.kind === 'connecting' && <span className="text-muted-foreground">Connecting… keys you type now are held and sent when it connects.</span>}
         {status.kind === 'ended' && <span className="text-muted-foreground">{status.code === undefined ? 'Session ended' : `Session ended (code ${status.code})`}</span>}
-        {status.kind === 'gone' && <span className="text-amber-700">This terminal is gone.</span>}
+        {status.kind === 'gone' && <span className="text-warning">This terminal is gone.</span>}
         {status.kind === 'lost' && (
           <>
             <span className="text-destructive">Connection lost</span>

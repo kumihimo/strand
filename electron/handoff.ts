@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { COOKIE_NAME } from '../src/cockpit/auth.ts';
 import { externalUrl } from '../src/core/links.ts';
+import type { Theme, ThemeChoice } from '../src/core/theme.ts';
 
 /**
  * The pure half of the Electron shell (ADR 0022): what the main process accepts from the server child, the
@@ -108,6 +109,23 @@ export function serverEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 export function userDataDir(appData: string): string {
   const p = /^[A-Za-z]:\\/.test(appData) ? path.win32 : path.posix;
   return p.join(appData, 'strand-desktop');
+}
+
+/** Title-bar heights match the header's in ui/src/layout.css. */
+const TITLE_BAR_HEIGHT = 44;
+
+/**
+ * The window buttons Windows and Linux draw over the header's right end (ADR 0030), in the header's colours for each
+ * theme: `--card` and `--foreground` of ui/src/index.css as hex (ADR 0032; the test converts the tokens and compares).
+ */
+export function titleBarOverlay(t: Theme): { color: string; symbolColor: string; height: number } {
+  const [color, symbolColor] = t === 'light' ? ['#ffffff', '#0c0c09'] : t === 'dark' ? ['#1d1d16', '#fbfbf9'] : ['#000000', '#ffffff'];
+  return { color, symbolColor, height: TITLE_BAR_HEIGHT };
+}
+
+/** Electron's nativeTheme.themeSource for a choice: native menus, scrollbars and dialogs; High contrast is dark. */
+export function nativeThemeSource(c: ThemeChoice): 'system' | 'light' | 'dark' {
+  return c === 'contrast' ? 'dark' : c;
 }
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

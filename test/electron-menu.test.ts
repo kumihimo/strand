@@ -109,3 +109,33 @@ test('AT-8 Help has Licences on every platform, after the links, carrying the li
   assert.ok((COMMANDS as readonly string[]).includes('licences'));
   assert.ok(!(PAGE_COMMANDS as readonly string[]).includes('licences'), 'main opens the window; the page never sees it');
 });
+
+test('AT-9 macOS View > Theme has System, Light, Dark and High contrast as radio items, the current one checked', () => {
+  for (const theme of ['system', 'light', 'dark', 'contrast'] as const) {
+    const t = menuTemplate({ packaged: true, updateReady: false, theme });
+    const sub = menu(menu(t, 'View') as Item[], 'Theme');
+    assert.deepEqual(labels(sub), ['System', 'Light', 'Dark', 'High contrast']);
+    assert.deepEqual(sub.map((i) => i.type), ['radio', 'radio', 'radio', 'radio']);
+    assert.deepEqual(sub.map((i) => i.command), ['theme:system', 'theme:light', 'theme:dark', 'theme:contrast']);
+    assert.deepEqual(sub.filter((i) => i.checked).map((i) => i.command), [`theme:${theme}`]);
+  }
+  // Without a theme (before the page said which), System is checked.
+  assert.equal(menu(menu(build(), 'View') as Item[], 'Theme').find((i) => i.checked)?.command, 'theme:system');
+});
+
+test('AT-9 the macOS theme items are page commands: main passes them to the page, which applies and stores the choice', () => {
+  for (const c of ['theme:system', 'theme:light', 'theme:dark', 'theme:contrast']) {
+    assert.ok((PAGE_COMMANDS as readonly string[]).includes(c), c);
+    assert.ok(preloadList('ALLOWED').includes(c), `the preload passes ${c}`);
+  }
+});
+
+test('AT-10 main takes exactly the four theme commands from the page and nothing like them', () => {
+  for (const c of ['theme-system', 'theme-light', 'theme-dark', 'theme-contrast']) {
+    assert.equal(mainCommandAllowed(c, { packaged: true }), true, c);
+    assert.ok(preloadList('RUN').includes(c), `the preload sends ${c}`);
+  }
+  for (const c of ['theme-', 'theme-blue', 'theme-Dark', 'theme:dark', 'theme-dark ', 'theme', 'theme-system\n', ['theme-dark'], { theme: 'dark' }]) {
+    assert.equal(mainCommandAllowed(c, { packaged: true }), false, JSON.stringify(c));
+  }
+});

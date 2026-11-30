@@ -1,0 +1,104 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { contrast, oklchToRgb, over, tokenBlock } from './fixtures/oklch.ts';
+import engineer from './fixtures/engineer-theme.json' with { type: 'json' };
+
+const UI = fileURLToPath(new URL('../ui/src/', import.meta.url));
+const css = readFileSync(path.join(UI, 'index.css'), 'utf8');
+const BLOCKS = { light: ':root', dark: '.dark', contrast: '.contrast' } as const;
+
+/** The tokens a theme sees: High contrast is `.dark` with `.contrast` on top (src/core/theme.ts). */
+function tokens(theme: keyof typeof BLOCKS): Record<string, string> {
+  if (theme === 'light') return tokenBlock(css, ':root');
+  if (theme === 'dark') return { ...tokenBlock(css, ':root'), ...tokenBlock(css, '.dark') };
+  return { ...tokenBlock(css, ':root'), ...tokenBlock(css, '.dark'), ...tokenBlock(css, '.contrast') };
+}
+
+/** Text over surface: each pair the UI draws text with. */
+const PAIRS: [string, string][] = [
+  ['--foreground', '--background'],
+  ['--card-foreground', '--card'],
+  ['--popover-foreground', '--popover'],
+  ['--primary-foreground', '--primary'],
+  ['--secondary-foreground', '--secondary'],
+  ['--muted-foreground', '--background'],
+  ['--muted-foreground', '--card'],
+  ['--muted-foreground', '--muted'],
+  ['--accent-foreground', '--accent'],
+  ['--destructive', '--background'],
+  ['--destructive', '--card'],
+  ['--sidebar-foreground', '--sidebar'],
+  ['--sidebar-accent-foreground', '--sidebar-accent'],
+  ...(['warning', 'success', 'info'] as const).flatMap((s): [string, string][] => [
+    [`--${s}`, '--background'],
+    [`--${s}`, '--card'],
+    [`--${s}-foreground`, `--${s}`],
+  ]),
+];
+
+for (const [theme, min] of [['light', 4.5], ['dark', 4.5], ['contrast', 7]] as const) {
+  test(`AT-5 every text pair in the ${theme} theme reaches ${min}:1`, () => {
+    const t = tokens(theme);
+    const low: string[] = [];
+    for (const [fg, bg] of PAIRS) {
+      assert.ok(t[fg] && t[bg], `${theme} defines ${fg} and ${bg}`);
+      const surface = oklchToRgb(t[bg]);
+      const ratio = contrast(over(oklchToRgb(t[fg]), surface), surface);
+      if (ratio < min) low.push(`${fg} on ${bg}: ${ratio.toFixed(2)}`);
+    }
+    assert.deepEqual(low, []);
+  });
+}
+
+test('AT-5 High contrast has white text on black and full-strength borders', () => {
+  const t = tokens('contrast');
+  assert.equal(t['--background'], 'oklch(0 0 0)');
+  assert.equal(t['--foreground'], 'oklch(1 0 0)');
+  const black = oklchToRgb('oklch(0 0 0)');
+  for (const k of ['--border', '--input', '--ring']) assert.ok(contrast(oklchToRgb(t[k]), black) >= 7, `${k} stands out on black`);
+});
+
+test('AT-12 the light and dark tokens equal the engineer theme, except the darkened light --muted-foreground', () => {
+  const expected = { ':root': { ...engineer[':root'], '--muted-foreground': 'oklch(0.53 0.031 107.3)' }, '.dark': engineer['.dark'] };
+  for (const sel of [':root', '.dark'] as const) {
+    const block = tokenBlock(css, sel);
+    for (const [k, v] of Object.entries(expected[sel])) assert.equal(block[k], v, `${sel} ${k}`);
+  }
+});
+
+const PALETTE = /\b(?:bg|text|border(?:-[xytrblse])?|ring|shadow|fill|stroke|outline|from|via|to|divide|decoration|accent|caret)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|white|black)\b/;
+const COLOUR = /#[0-9a-fA-F]{3,8}\b(?![-/\w])|\b(?:rgba?|hsla?|oklch)\(/;
+
+function sources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) return p === path.join(UI, 'components', 'ui') ? [] : sources(p);
+    return /\.(tsx?|css)$/.test(e.name) && e.name !== 'index.css' ? [p] : [];
+  });
+}
+
+test('AT-6 no view or component outside components/ui names a palette or literal colour', () => {
+  const found: string[] = [];
+  for (const file of sources(UI)) {
+    readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+      // The terminal's own tokens are defined per theme in layout.css; the artefact preview shows its own page.
+      if (/^\s*--term-[\w-]+:|\.preview-body iframe/.test(line) || /--term-\w+:/.test(line)) return;
+      if (PALETTE.test(line) || COLOUR.test(line)) found.push(`${path.relative(UI, file)}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(found, []);
+});
+
+test('AT-6 the status tokens are defined in every theme and mapped for Tailwind', () => {
+  for (const s of ['warning', 'success', 'info']) {
+    for (const sel of Object.values(BLOCKS)) {
+      const b = tokenBlock(css, sel);
+      assert.ok(b[`--${s}`] && b[`--${s}-foreground`], `${sel} defines --${s} and --${s}-foreground`);
+    }
+    assert.match(css, new RegExp(`--color-${s}: var\\(--${s}\\);`));
+    assert.match(css, new RegExp(`--color-${s}-foreground: var\\(--${s}-foreground\\);`));
+  }
+});

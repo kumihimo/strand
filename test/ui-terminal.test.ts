@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { contrast, hexToRgb, tokenBlock } from './fixtures/oklch.ts';
 import type { BeadDetail } from '../src/cockpit/model.ts';
 import type { TerminalInfo } from '../src/cockpit/pty.ts';
 import {
@@ -242,6 +244,23 @@ test('terminalTheme comes from the terminal tokens, not the page theme', () => {
   assert.equal(t.selectionBackground, '#7aa2ff55');
   // A token that is not a plain hex colour is used as it is.
   assert.equal(terminalTheme((n) => (n === '--term-accent' ? 'rgb(1, 2, 3)' : '#000000')).selectionBackground, 'rgb(1, 2, 3)');
+});
+
+test('AT-7 the terminal has its own readable colours in each theme, and terminalTheme takes them', () => {
+  const css = readFileSync(new URL('../ui/src/layout.css', import.meta.url), 'utf8');
+  const blocks = { light: tokenBlock(css, '.termhost'), dark: tokenBlock(css, '.dark .termhost'), contrast: tokenBlock(css, '.contrast .termhost') };
+  const seen = new Set<string>();
+  for (const [theme, t] of Object.entries(blocks)) {
+    const bg = hexToRgb(t['--term-bg']);
+    assert.ok(contrast(hexToRgb(t['--term-text']), bg) >= (theme === 'contrast' ? 7 : 4.5), `${theme} text is readable`);
+    assert.ok(contrast(hexToRgb(t['--term-accent']), bg) >= 3, `${theme} cursor stands out`);
+    const theme_ = terminalTheme((n) => t[n] ?? '');
+    assert.equal(theme_.background, t['--term-bg']);
+    assert.equal(theme_.foreground, t['--term-text']);
+    seen.add(t['--term-bg']);
+  }
+  assert.equal(seen.size, 3, 'each theme has its own terminal background');
+  assert.equal(blocks.dark['--term-bg'], '#0f1115', 'dark keeps the terminal it had');
 });
 
 const T0 = Date.parse('2026-11-23T10:00:00.000Z');

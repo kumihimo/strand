@@ -25,6 +25,7 @@ import { landOnSetup, SETUP_HASH, SKIP_KEY } from './lib/setup.ts';
 import { AppMenubar } from './components/AppMenubar.tsx';
 import iconUrl from '../../electron/icon.png';
 import { useMenu } from './useMenu.ts';
+import { useTheme } from './useTheme.ts';
 import { AppSidebar } from './components/AppSidebar.tsx';
 import { SidebarProvider, SidebarTrigger } from './components/ui/sidebar.tsx';
 
@@ -171,10 +172,12 @@ export function App() {
   );
   const sidebarRef = useRef(sidebarOpen);
   sidebarRef.current = sidebarOpen;
+  const theme = useTheme();
   const menu = useMenu({
     newBead: () => !dialogOpen.current && openRef.current(),
     sessions: () => setSessionsRequest((n) => n + 1),
     toggleSidebar: () => setSidebarOpen(!sidebarRef.current),
+    theme: theme.choose,
   });
 
   return (
@@ -183,7 +186,7 @@ export function App() {
         <header className="appbar">
           <img src={iconUrl} alt="" aria-hidden className="appicon" />
           <h1 className="sr-only">Strand</h1>
-          <AppMenubar menus={menu.menus} open={menu.open} onOpenChange={menu.setOpen} onAction={menu.run} />
+          <AppMenubar menus={menu.menus} open={menu.open} onOpenChange={menu.setOpen} onAction={menu.run} selected={`theme:${theme.theme}`} />
           <span className="spacer" />
           <SessionsMenu list={terminals} failed={terminalsFailed} cards={cards} onOpen={openSession} buttonRef={sessionsBtn} openRequest={sessionsRequest} />
           <Button ref={newBtn} type="button" onClick={open} aria-haspopup="dialog">+ New bead</Button>

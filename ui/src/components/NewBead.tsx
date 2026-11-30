@@ -112,8 +112,8 @@ export function RepoPicker({ id, value, onChange, error }: { id: string; value: 
         })}
         {repos && shown.length === 0 && <li className="text-muted-foreground">No repo matches.</li>}
       </ul>
-      {ticked.length === 0 && <p className="mt-1.5 text-xs text-amber-700">{NO_REPO_NOTE}</p>}
-      {lacksPrimary(value) && !error && <p className="mt-1.5 text-xs text-amber-700">{NEEDS_PRIMARY}</p>}
+      {ticked.length === 0 && <p className="mt-1.5 text-xs text-warning">{NO_REPO_NOTE}</p>}
+      {lacksPrimary(value) && !error && <p className="mt-1.5 text-xs text-warning">{NEEDS_PRIMARY}</p>}
       {error && <div id={`${id}-err`} className="mt-1.5 text-xs text-destructive">{error}</div>}
     </div>
   );

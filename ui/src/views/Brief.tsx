@@ -81,7 +81,7 @@ export function BriefView({ onError }: { onError: (e: unknown) => void }) {
       <h2 className="mb-1 text-lg font-semibold">{greeting(new Date())}</h2>
       <p className="mb-3.5 text-muted-foreground">Stand-up for one: what waits on you, what is ready, what is stuck.</p>
       {banners.map((b) => (
-        <Alert key={b} role="status" className="mb-3 border-amber-300 bg-amber-50 text-amber-900">
+        <Alert key={b} role="status" className="mb-3 border-warning bg-warning/10 text-foreground">
           <AlertTitle>{b}.</AlertTitle>
         </Alert>
       ))}
@@ -123,7 +123,7 @@ export function BriefView({ onError }: { onError: (e: unknown) => void }) {
             <div key={w.key}>
               <div className="flex justify-between text-[12.5px]">
                 <span>{w.label}</span>
-                <span className={cn('font-mono', w.full && 'text-amber-700')}>{w.count}/{w.limit}</span>
+                <span className={cn('font-mono', w.full && 'text-warning')}>{w.count}/{w.limit}</span>
               </div>
               <div
                 className="mt-1 mb-2.5 h-2 overflow-hidden rounded bg-muted"
@@ -134,7 +134,7 @@ export function BriefView({ onError }: { onError: (e: unknown) => void }) {
                 aria-valuenow={w.count}
                 aria-valuetext={`${w.count} of ${w.limit}${w.full ? ', at the limit' : ''}`}
               >
-                <i className={cn('block h-full', w.full ? 'bg-amber-500' : 'bg-green-500')} style={{ width: `${w.pct}%` }} />
+                <i className={cn('block h-full', w.full ? 'bg-warning' : 'bg-success')} style={{ width: `${w.pct}%` }} />
               </div>
             </div>
           ))}
