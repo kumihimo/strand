@@ -112,3 +112,16 @@ test('AT-9 the licences window opens only the Chromium notices in place, https l
   assert.equal(licencesRequestAllowed('https://x.test/a.png', [page, CHROMIUM]), false);
   assert.equal(licencesRequestAllowed('file:///etc/passwd', [page, CHROMIUM]), false);
 });
+
+test('R5 on Windows the licences list the Visual C++ Redistributable the installer adds, with its licence terms', () => {
+  const notices = readNotices({ appRoot: 'C:/app', electronDir: 'C:/exe', manifest, platform: 'win32', versions: { strand: '1', electron: '1', chromium: '1' }, read: () => undefined });
+  const vc = notices.find((n) => n.name === 'Microsoft Visual C++ Redistributable')!;
+  assert.ok(vc, 'listed on Windows');
+  assert.equal(vc.version, '14.52.37029.0');
+  assert.equal(vc.licence, 'Microsoft Software License Terms');
+  assert.match(vc.text, /installer/);
+  assert.doesNotMatch(vc.text, /not found/, 'no licence file is expected in the app');
+  assert.ok(vc.links!.some((l) => l.url === 'https://visualstudio.microsoft.com/license-terms/'));
+  const linux = readNotices({ appRoot: '/a', electronDir: '/e', manifest, platform: 'linux', versions: { strand: '1', electron: '1', chromium: '1' }, read: () => undefined });
+  assert.ok(!linux.some((n) => n.name === vc.name), 'not on Linux');
+});

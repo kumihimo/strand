@@ -9,14 +9,17 @@ import { fileURLToPath } from 'node:url';
 import { run } from '../src/core/exec.ts';
 import { vendorPlatform } from '../src/core/vendor.ts';
 
-export const TOOLS = ['node', 'bd', 'git'] as const;
+export const TOOLS = ['node', 'bd', 'git', 'vcredist'] as const;
 export type ToolKey = (typeof TOOLS)[number];
 export const PLATFORMS = ['linux-x64', 'win-x64'] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 export type Pinned = { url: string; sha256: string };
-/** One platform's archive: either `files` (the folder's file -> its path in the archive) or a whole `tree`. */
-export type Entry = Pinned & { files?: Record<string, string>; tree?: string; check?: string[] };
+/**
+ * One platform's download: an archive with `files` (the folder's file -> its path in the archive) or a whole
+ * `tree`, or a single `file` saved under that name as it is (an installer, never unpacked).
+ */
+export type Entry = Pinned & { files?: Record<string, string>; tree?: string; check?: string[]; file?: string };
 export type Tool = {
   name: string;
   version: string;
@@ -25,6 +28,8 @@ export type Tool = {
   source?: Record<string, unknown>;
   /** Files fetched beside the archive (a licence the archive lacks), the same on every platform. */
   extras?: (Pinned & { to: string })[];
+  /** The only platforms the tool is fetched for; on any other it is skipped. Without it every platform needs a pin. */
+  onlyOn?: Platform[];
   platforms: Partial<Record<Platform, Entry>>;
 };
 export type Manifest = { tools: Partial<Record<ToolKey, Tool>> };
@@ -61,17 +66,26 @@ export function parseManifest(text: string): Manifest {
       if (!(PLATFORMS as readonly string[]).includes(plat)) throw new Error(`manifest: ${key}: unknown platform ${plat}`);
       const what = `${key} ${plat}`;
       const entry: Entry = pinned(e, what);
-      if (e.files !== undefined && e.tree === undefined) {
+      const forms = [e.files, e.tree, e.file].filter((x) => x !== undefined).length;
+      if (forms !== 1) throw new Error(`manifest: ${what}: give one of files, tree or file`);
+      if (e.file !== undefined) {
+        entry.file = safePath(e.file, what);
+        if (entry.file === '.') throw new Error(`manifest: ${what}: file path "." is the folder itself`);
+      } else if (e.files !== undefined) {
         entry.files = {};
         for (const [to, from] of Object.entries(e.files as Record<string, unknown>)) entry.files[safePath(to, what)] = safePath(from, what);
-      } else if (e.tree !== undefined && e.files === undefined) {
+      } else {
         entry.tree = safePath(e.tree, what);
         entry.check = ((e.check ?? []) as unknown[]).map((c) => safePath(c, what));
         if (entry.check.length === 0) throw new Error(`manifest: ${what}: a tree needs a check list`);
-      } else {
-        throw new Error(`manifest: ${what}: give files or tree, not both or neither`);
       }
       platforms[plat as Platform] = entry;
+    }
+    let onlyOn: Platform[] | undefined;
+    if (t.onlyOn !== undefined) {
+      if (!Array.isArray(t.onlyOn) || t.onlyOn.length === 0) throw new Error(`manifest: ${key}: onlyOn must list platforms`);
+      for (const p of t.onlyOn) if (!(p in platforms)) throw new Error(`manifest: ${key}: onlyOn names ${String(p)}, which has no pin`);
+      onlyOn = t.onlyOn as Platform[];
     }
     tools[key as ToolKey] = {
       name: t.name as string,
@@ -80,6 +94,7 @@ export function parseManifest(text: string): Manifest {
       ...(typeof t.homepage === 'string' ? { homepage: t.homepage } : {}),
       ...(t.source !== undefined ? { source: t.source as Record<string, unknown> } : {}),
       ...(extras.length ? { extras } : {}),
+      ...(onlyOn ? { onlyOn } : {}),
       platforms,
     };
   }
@@ -102,7 +117,8 @@ function pinOf(platform: Platform, e: Entry, t: Tool): string {
 }
 
 function expected(e: Entry, t: Tool): string[] {
-  return [...(e.files ? Object.keys(e.files) : (e.check ?? [])), ...(t.extras ?? []).map((x) => x.to)];
+  const own = e.file ? [e.file] : e.files ? Object.keys(e.files) : (e.check ?? []);
+  return [...own, ...(t.extras ?? []).map((x) => x.to)];
 }
 
 function upToDate(dir: string, platform: Platform, e: Entry, t: Tool): boolean {
@@ -128,7 +144,7 @@ export async function fetchVendor(o: FetchDeps & { manifest: Manifest; platform:
     const todo: { key: ToolKey; t: Tool; e: Entry; archive: string; extras: { to: string; file: string }[] }[] = [];
     for (const key of TOOLS) {
       const t = o.manifest.tools[key];
-      if (!t) continue;
+      if (!t || (t.onlyOn && !t.onlyOn.includes(o.platform))) continue;
       const e = t.platforms[o.platform];
       if (!e) throw new Error(`${key}: no pin for ${o.platform}`);
       if (upToDate(path.join(o.vendorDir, key), o.platform, e, t)) {
@@ -157,9 +173,12 @@ export async function fetchVendor(o: FetchDeps & { manifest: Manifest; platform:
     for (const { key, t, e, archive, extras } of todo) {
       const unpacked = path.join(work, `${key}-unpacked`);
       const stage = path.join(work, `${key}-stage`);
-      mkdirSync(unpacked);
-      await o.extract(archive, unpacked);
-      if (e.files) {
+      if (e.file) {
+        mkdirSync(stage);
+        renameSync(archive, path.join(stage, e.file));
+      } else if (e.files) {
+        mkdirSync(unpacked);
+        await o.extract(archive, unpacked);
         mkdirSync(stage);
         for (const [to, from] of Object.entries(e.files)) {
           const src = path.join(unpacked, from);
@@ -168,6 +187,8 @@ export async function fetchVendor(o: FetchDeps & { manifest: Manifest; platform:
           renameSync(src, path.join(stage, to));
         }
       } else {
+        mkdirSync(unpacked);
+        await o.extract(archive, unpacked);
         const tree = path.join(unpacked, e.tree!);
         if (!existsSync(tree)) throw new Error(`${key}: missing file ${e.tree} in ${e.url}`);
         renameSync(tree, stage);
@@ -178,7 +199,7 @@ export async function fetchVendor(o: FetchDeps & { manifest: Manifest; platform:
       const dest = path.join(o.vendorDir, key);
       rmSync(dest, { recursive: true, force: true });
       renameSync(stage, dest);
-      log(`${key} ${t.version}: unpacked into ${dest}`);
+      log(`${key} ${t.version}: ${e.file ? 'saved' : 'unpacked'} into ${dest}`);
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
