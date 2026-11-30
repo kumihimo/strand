@@ -24,6 +24,8 @@ export type Bead = {
   description?: string;
   assignee?: string;
   parent?: string;
+  /** When bd filed the bead, second precision (`2026-11-23T04:28:53Z`); `list` and `show` both carry it. */
+  created_at?: string;
   /** Second precision (`2026-11-23T04:28:53Z`) in bd 1.2.2, the same in `show` and `list`. Moves on every write. */
   updated_at?: string;
   dependencies: Dependency[];
