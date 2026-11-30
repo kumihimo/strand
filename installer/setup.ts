@@ -130,16 +130,15 @@ function ensureLines(file: string, lines: string[]): void {
 }
 
 /**
- * Tracker folder with Beads and custom types. Git (init, .gitignore, commit of what exists) only for the
- * git modes; LFS attributes only for git-lfs (ADR 0009). With 'none' it is a plain folder.
+ * Tracker folder with Beads and custom types. The .gitignore in every mode, since `bd init` makes the folder
+ * a git repo even with 'none'. Git init and the commit of what exists only for the git modes; LFS
+ * attributes only for git-lfs (ADR 0009).
  */
 export async function ensureTracker(dir: string, opts: { prefix?: string; vcs: ArtefactsVcs }): Promise<void> {
   mkdirSync(dir, { recursive: true });
   const useGit = opts.vcs !== 'none';
-  if (useGit) {
-    if (!existsSync(path.join(dir, '.git'))) await git(dir, ['init']);
-    ensureLines(path.join(dir, '.gitignore'), ['artefacts/*/scratch/', '.strand/', '.sdlc/']);
-  }
+  if (useGit && !existsSync(path.join(dir, '.git'))) await git(dir, ['init']);
+  ensureLines(path.join(dir, '.gitignore'), ['artefacts/*/scratch/', '.strand/', '.sdlc/']);
   if (opts.vcs === 'git-lfs') {
     ensureLines(
       path.join(dir, '.gitattributes'),
@@ -555,7 +554,7 @@ export async function main(argv: string[], io: MainIo = {}): Promise<number> {
       log(
         `[dry-run] 2. config: save workspace ${cfg.workspaceRoot}, artefacts vcs ${artefactsVcs}, tracker ${cfg.trackerDir}${cfg.giteaUrl ? `, Gitea ${cfg.giteaUrl}` : ''}${cfg.branchPrefix ? `, branch prefix ${cfg.branchPrefix}` : ''}${cfg.claudePath ? `, claude at ${cfg.claudePath}` : ''}; store Gitea token in the keychain (typed without echo)`,
       );
-      const trackerSteps = artefactsVcs === 'none' ? 'plain folder (no git)' : lfs ? 'git init, .gitignore, LFS attributes' : 'git init, .gitignore';
+      const trackerSteps = artefactsVcs === 'none' ? '.gitignore (no git setup of its own)' : lfs ? 'git init, .gitignore, LFS attributes' : 'git init, .gitignore';
       const init = existsSync(path.join(cfg.trackerDir, '.beads')) ? 'bd init skipped (.beads exists)' : `bd init --prefix ${prefix}`;
       log(`[dry-run] 3. tracker: ${trackerSteps}, ${init}, custom types in ${cfg.trackerDir}`);
       log(`[dry-run] 4. docs repo: ${cfg.docsRepo}`);
