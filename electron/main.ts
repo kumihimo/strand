@@ -28,6 +28,7 @@ import {
 } from './handoff.ts';
 import { electronNoticeDir, licencesNavigation, licencesPage, licencesRequestAllowed, readNotices } from './licences.ts';
 import { isPageCommand, linkFor, mainCommandAllowed, menuTemplate, unloadPrompt, type Command, type Item, type PageMessage } from './menu.ts';
+import { resolveShellPath } from './shell-env.ts';
 import { readyMessage, sha256File, startUpdates, type UpdaterLike, type Updates } from './update.ts';
 
 const APP_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -127,12 +128,15 @@ async function openCockpit(r: Ready): Promise<void> {
   await w.loadURL(`${cockpitOrigin(r.port)}/`);
 }
 
-function startServer(): void {
-  const { cmd, args } = serverCommand(APP_ROOT, process.env, { packaged: app.isPackaged });
+async function startServer(): Promise<void> {
+  // From a launcher the app has the session's thin PATH; the server and its terminals get the login shell's.
+  const shellPath = await resolveShellPath({ platform: process.platform, env: process.env });
+  const env = shellPath ? { ...process.env, PATH: shellPath } : process.env;
+  const { cmd, args } = serverCommand(APP_ROOT, env, { packaged: app.isPackaged });
   const bundled = app.isPackaged && !process.env.STRAND_NODE;
   let child: ChildProcess;
   try {
-    child = spawn(cmd, args, { shell: false, env: serverEnv(process.env), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true });
+    child = spawn(cmd, args, { shell: false, env: serverEnv(env), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true });
   } catch (e) {
     const err = e as NodeJS.ErrnoException;
     return showError(nodeStartError(cmd, err.code, bundled, err.message ?? String(e)));
