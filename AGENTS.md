@@ -91,7 +91,7 @@ On a PC where `BEADS_DIR` is set globally, run tests as `env -u BEADS_DIR -u BEA
 
 - **Docs-as-code:** significant change: an RFC in `docs/rfc/NNNN-<slug>.md` first; each architecturally significant decision: a short Nygard ADR in `docs/adr/` (never edit an accepted ADR, supersede it); keep `docs/architecture/` current in the same change.
 - **Implementation plans** live in `docs/superpowers/plans/` (task-by-task, TDD, with Global Constraints and a Review Focus). The existing plans show the expected level of detail. Agents using the superpowers plugin: brainstorm, write the plan, execute it with subagent-driven development (fresh implementer and reviewer per task, final whole-branch review).
-- **Git:** small logical commits; stage files explicitly (never `git add -A`); commit messages explain what and why. No bead id in a branch name, commit message, PR title or PR body. Don't push or open PRs unless the maintainer asks.
+- **Git:** small logical commits; stage files explicitly (never `git add -A`); commit messages explain what and why. No bead id in a branch name, commit message, PR title or PR body.
 
 ## Using the system on itself
 
