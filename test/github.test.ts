@@ -70,10 +70,46 @@ test('createPull sends the body as JSON on stdin', async () => {
   assert.equal(p.number, 7);
 });
 
+/** A fake gh that answers the check-runs call with `runs` and the combined-status call with `status`. */
+function ciGh(runs: unknown[], status: { state: string; total_count: number }) {
+  return fakeGh((args) => ok(args.some((a) => a.includes('/check-runs')) ? { total_count: runs.length, check_runs: runs } : status));
+}
+
+const noStatus = { state: 'pending', total_count: 0 };
+
 test('ciState combines the commit check runs', async () => {
-  const f = fakeGh(() => ok({ total_count: 1, check_runs: [{ status: 'in_progress', conclusion: null }] }));
+  const f = ciGh([{ status: 'in_progress', conclusion: null }], noStatus);
   assert.equal(await createGitHub({ gh: f.gh }).ciState('acme', 'app', 'abc'), 'running');
-  assert.deepEqual(f.calls[0]!.args, ['api', 'repos/acme/app/commits/abc/check-runs?per_page=100']);
+  assert.deepEqual(f.calls.map((c) => c.args), [
+    ['api', 'repos/acme/app/commits/abc/check-runs?per_page=100'],
+    ['api', 'repos/acme/app/commits/abc/status'],
+  ]);
+});
+
+test('ciState reads a failure from the commit status API when there are no check runs', async () => {
+  const f = ciGh([], { state: 'failure', total_count: 1 });
+  assert.equal(await createGitHub({ gh: f.gh }).ciState('acme', 'app', 'abc'), 'failure');
+});
+
+test('ciState: an error status counts as a failure', async () => {
+  const f = ciGh([], { state: 'error', total_count: 1 });
+  assert.equal(await createGitHub({ gh: f.gh }).ciState('acme', 'app', 'abc'), 'failure');
+});
+
+test('ciState: passing check runs and a pending status give pending', async () => {
+  const f = ciGh([{ status: 'completed', conclusion: 'success' }], { state: 'pending', total_count: 1 });
+  assert.equal(await createGitHub({ gh: f.gh }).ciState('acme', 'app', 'abc'), 'pending');
+});
+
+test('ciState: a status of pending with no statuses is no CI', async () => {
+  const f = ciGh([], noStatus);
+  assert.equal(await createGitHub({ gh: f.gh }).ciState('acme', 'app', 'abc'), 'none');
+});
+
+test('ciState: a successful status with no check runs is success; a failing check run beats it', async () => {
+  assert.equal(await createGitHub({ gh: ciGh([], { state: 'success', total_count: 2 }).gh }).ciState('acme', 'app', 'abc'), 'success');
+  const failing = ciGh([{ status: 'completed', conclusion: 'failure' }], { state: 'success', total_count: 2 });
+  assert.equal(await createGitHub({ gh: failing.gh }).ciState('acme', 'app', 'abc'), 'failure');
 });
 
 test('combineCheckRuns', () => {
@@ -101,6 +137,14 @@ test('ghMissing: a gh that cannot start gives the install message, and later cal
 test('a gh that is not signed in says to run gh auth login', async () => {
   const f = fakeGh(() => Promise.resolve({ code: 1, stdout: '', stderr: 'HTTP 401: Bad credentials (https://api.github.com/...)\n' }));
   await assert.rejects(createGitHub({ gh: f.gh }).findPullForBranch('acme', 'app', 'b'), /gh is not signed in: run gh auth login/);
+});
+
+test('a gh that is not signed in is remembered: later calls fail at once', async () => {
+  const f = fakeGh(() => Promise.resolve({ code: 1, stdout: '', stderr: 'To get started with GitHub CLI, please run:  gh auth login\n' }));
+  const github = createGitHub({ gh: f.gh });
+  await assert.rejects(github.findPullForBranch('acme', 'app', 'b'), /^Error: gh is not signed in: run gh auth login$/);
+  await assert.rejects(github.ciState('acme', 'app', 's'), /^Error: gh is not signed in: run gh auth login$/);
+  assert.equal(f.calls.length, 1);
 });
 
 test('a failure that mentions auth in a branch name is not taken for a sign-in problem', async () => {
