@@ -159,15 +159,84 @@ test('the manifest is refused when a pin is not a SHA256, a URL is not https, or
   assert.throws(() => parseManifest(one({ url: 'http://x.test/a' })), /https/);
   assert.throws(() => parseManifest(one({ files: { node: '../a' } })), /path/);
   assert.throws(() => parseManifest(one({ files: { '/etc/x': 'a' } })), /path/);
-  assert.throws(() => parseManifest(one({ files: undefined })), /files or tree/);
+  assert.throws(() => parseManifest(one({ files: undefined })), /files, tree or file/);
   assert.throws(() => parseManifest(one({}, { extras: [{ url: 'https://x.test/c', sha256: 'c'.repeat(64), to: '..' }] })), /path/);
   assert.throws(() => parseManifest(JSON.stringify({ tools: { python: { ...base, platforms: {} } } })), /unknown tool python/);
 });
 
 test('the checked-in manifest pins node, bd and git for win-x64 and linux-x64', () => {
   const m = parseManifest(readFileSync(path.join(import.meta.dirname, '..', 'vendor', 'manifest.json'), 'utf8'));
-  assert.deepEqual(Object.keys(m.tools).sort(), ['bd', 'git', 'node']);
-  for (const t of Object.values(m.tools)) assert.deepEqual(Object.keys(t!.platforms).sort(), ['linux-x64', 'win-x64']);
+  assert.deepEqual(Object.keys(m.tools).sort(), ['bd', 'git', 'node', 'vcredist']);
+  for (const k of ['node', 'bd', 'git'] as const) assert.deepEqual(Object.keys(m.tools[k]!.platforms).sort(), ['linux-x64', 'win-x64']);
+});
+
+test('R3 the checked-in manifest pins the Visual C++ Redistributable for win-x64 only, as one file', () => {
+  const m = parseManifest(readFileSync(path.join(import.meta.dirname, '..', 'vendor', 'manifest.json'), 'utf8'));
+  const t = m.tools.vcredist!;
+  assert.deepEqual(t.onlyOn, ['win-x64']);
+  assert.deepEqual(Object.keys(t.platforms), ['win-x64']);
+  const e = t.platforms['win-x64']!;
+  assert.equal(e.file, 'vc_redist.x64.exe');
+  assert.match(e.url, /^https:\/\/download\.visualstudio\.microsoft\.com\/download\/pr\/[0-9a-f-]+\/[0-9A-F]{64}\/VC_redist\.x64\.exe$/);
+  assert.equal(e.url.split('/').at(-2)!.toLowerCase(), e.sha256, 'the versioned URL carries the same SHA256');
+});
+
+const REDIST = new TextEncoder().encode('MZ redist');
+const redistManifest = (redistSha = sha(REDIST)) =>
+  parseManifest(
+    JSON.stringify({
+      tools: {
+        vcredist: {
+          name: 'Microsoft Visual C++ Redistributable',
+          version: '14',
+          licence: 'Microsoft Software License Terms',
+          onlyOn: ['win-x64'],
+          platforms: { 'win-x64': { url: 'https://x.test/VC_redist.x64.exe', sha256: redistSha, file: 'vc_redist.x64.exe' } },
+        },
+      },
+    }),
+  );
+const redistDownload = async (url: string) => {
+  if (url !== 'https://x.test/VC_redist.x64.exe') throw new Error(`HTTP 404 for ${url}`);
+  return REDIST;
+};
+const noExtract = async () => {
+  throw new Error('a single file is not unpacked');
+};
+
+test(
+  'R3 a single-file pin is saved under its name, unpacked by nobody',
+  withVendor(async (dir) => {
+    await fetchVendor({ manifest: redistManifest(), platform: 'win-x64', vendorDir: dir, download: redistDownload, extract: noExtract });
+    assert.deepEqual(readFileSync(path.join(dir, 'vcredist', 'vc_redist.x64.exe')), Buffer.from(REDIST));
+  }),
+);
+
+test(
+  'R3 a mismatched redistributable is refused and nothing is installed',
+  withVendor(async (dir) => {
+    await assert.rejects(
+      fetchVendor({ manifest: redistManifest('e'.repeat(64)), platform: 'win-x64', vendorDir: dir, download: redistDownload, extract: noExtract }),
+      /vcredist: SHA256 mismatch/,
+    );
+    assert.equal(existsSync(path.join(dir, 'vcredist')), false);
+  }),
+);
+
+test(
+  'R3 a tool pinned only on Windows is skipped on Linux',
+  withVendor(async (dir) => {
+    await fetchVendor({ manifest: redistManifest(), platform: 'linux-x64', vendorDir: dir, download: redistDownload, extract: noExtract });
+    assert.equal(existsSync(path.join(dir, 'vcredist')), false);
+  }),
+);
+
+test('R3 the manifest is refused when onlyOn names a platform with no pin, or a file entry also gives files', () => {
+  const tool = (over: object) => JSON.stringify({ tools: { vcredist: { name: 'V', version: '1', licence: 'L', ...over } } });
+  const entry = { url: 'https://x.test/v.exe', sha256: 'c'.repeat(64), file: 'v.exe' };
+  assert.throws(() => parseManifest(tool({ onlyOn: ['linux-x64'], platforms: { 'win-x64': entry } })), /onlyOn/);
+  assert.throws(() => parseManifest(tool({ platforms: { 'win-x64': { ...entry, files: { a: 'b' } } } })), /files, tree or file/);
+  assert.throws(() => parseManifest(tool({ platforms: { 'win-x64': { ...entry, file: '../v.exe' } } })), /path/);
 });
 
 test('AT-2 main exits non-zero and names the tool on a mismatch', async () => {

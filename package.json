@@ -96,6 +96,7 @@
       "LICENSE",
       "NOTICE",
       "vendor/**/*",
+      "!vendor/vcredist/**",
       "hooks/**/*",
       "commands/**/*",
       "skills/**/*",
@@ -117,7 +118,8 @@
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "${productName}-Setup-${version}.${ext}"
+      "artifactName": "${productName}-Setup-${version}.${ext}",
+      "include": "installer/vcredist.nsh"
     },
     "linux": {
       "target": [

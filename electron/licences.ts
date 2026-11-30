@@ -102,7 +102,8 @@ function gitOffer(t: ManifestTool, platform: NodeJS.Platform): { offer: string[]
 /**
  * The notices to show, read through `read` (undefined for a file that is not there): Strand's LICENSE and
  * NOTICE, Electron's licence, Chromium's notices (linked), and Node, bd and git from `vendor/` with the versions
- * pinned in the manifest. A missing file is named in place of its text, so the window still opens.
+ * pinned in the manifest; on Windows also the Visual C++ Redistributable the installer adds. A missing file is
+ * named in place of its text, so the window still opens.
  */
 export function readNotices(o: {
   appRoot: string;
@@ -162,6 +163,18 @@ export function readNotices(o: {
   tool('git', o.platform === 'win32' ? ['COPYING', 'LICENSE.txt'] : ['COPYING']);
   const git = notices.find((n) => n.name === tools.git?.name);
   if (git && tools.git) Object.assign(git, gitOffer(tools.git, o.platform));
+  const vc = tools.vcredist;
+  if (vc && o.platform === 'win32') {
+    // Not in the app folder: the installer runs it when Windows lacks the runtime, and it shows its own terms.
+    notices.push({
+      name: vc.name,
+      version: vc.version,
+      licence: vc.licence,
+      ...(vc.homepage ? { homepage: vc.homepage } : {}),
+      text: 'The Strand installer runs this redistributable when Windows does not have it. It is distributed under the licence terms it shows when it runs, also published by Microsoft at the link above.',
+      links: [{ label: 'Microsoft licence terms', url: 'https://visualstudio.microsoft.com/license-terms/' }],
+    });
+  }
   return notices;
 }
 

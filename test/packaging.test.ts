@@ -97,3 +97,26 @@ test('AT-3 the app carries the plugin, the tools and the notices, and afterPack 
   }
   assert.equal(build.afterPack, 'scripts/after-pack.ts');
 });
+
+test('R4 the installer carries the Visual C++ Redistributable; the app folder does not', () => {
+  assert.equal(build.nsis.include, 'installer/vcredist.nsh');
+  assert.ok(build.files.includes('!vendor/vcredist/**'), 'the redistributable stays out of the app');
+  assert.ok(build.files.indexOf('!vendor/vcredist/**') > build.files.indexOf('vendor/**/*'), 'the exclusion comes after vendor/**/*');
+});
+
+test('R4 the installer runs the redistributable quietly only when vcruntime140.dll is missing, and never aborts on it', () => {
+  const nsh = readFileSync(join(root, 'installer', 'vcredist.nsh'), 'utf8').replace(/\r\n/g, '\n');
+  const code = nsh.split('\n').filter((l) => !/^\s*;/.test(l)).join('\n');
+  const manifest = JSON.parse(readFileSync(join(root, 'vendor', 'manifest.json'), 'utf8'));
+  const file = manifest.tools.vcredist.platforms['win-x64'].file;
+  assert.match(code, /!macro customInstall\b[\s\S]*!macroend/);
+  assert.ok(code.includes(`"\${PROJECT_DIR}\\vendor\\vcredist\\${file}"`), 'packs the file fetch-vendor saved');
+  // The 32-bit installer sees SysWOW64 as System32 unless redirection is off; the x64 DLL is in the real one.
+  const off = code.indexOf('${DisableX64FSRedirection}');
+  const check = code.search(/\$\{IfNot\} \$\{FileExists\} "\$WINDIR\\System32\\vcruntime140\.dll"/);
+  const on = code.indexOf('${EnableX64FSRedirection}');
+  assert.ok(off >= 0 && check > off && on > check, 'checks the 64-bit System32 with redirection off, then turns it back on');
+  const exec = code.search(/ExecWait '"\$PLUGINSDIR\\vc_redist\.x64\.exe" \/install \/quiet \/norestart' \$0/);
+  assert.ok(exec > check, 'runs inside the check');
+  assert.doesNotMatch(code, /\b(Abort|Quit|SetErrorLevel)\b/, 'a failed or declined run leaves the Strand install going');
+});
