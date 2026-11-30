@@ -333,7 +333,7 @@ function SpecTab({ d, slot, onApproved, onError, onDirty }: { d: Detail; slot: H
           </Button>,
           slot,
         )}
-      {saved && <p className="text-green-700" role="status">{saved}</p>}
+      {saved && <p className="text-success" role="status">{saved}</p>}
       {d.description?.trim() && (
         <div className="mb-2">
           <h4 className={sectionHead}>Description</h4>
@@ -346,7 +346,7 @@ function SpecTab({ d, slot, onApproved, onError, onDirty }: { d: Detail; slot: H
           {d.planApprovedAt && <span className="normal-case"> · plan approved {d.planApprovedAt.replace('T', ' ').slice(0, 16)}</span>}
         </h4>
         {d.criteriaChanged && (
-          <p className="text-amber-700" role="status">
+          <p className="text-warning" role="status">
             The criteria no longer match the approved baseline. Claude should show you the change and ask before going on.
           </p>
         )}
@@ -356,7 +356,7 @@ function SpecTab({ d, slot, onApproved, onError, onDirty }: { d: Detail; slot: H
           <ul>
             {rows.map((r, i) => (
               <li key={i} className="flex flex-wrap items-baseline gap-x-2 border-b py-0.5 text-[12.5px]">
-                <span className={cn('w-[1.2em] flex-none text-center', r.state === 'verified' ? 'text-green-700' : r.state === 'unverified' ? 'text-amber-700' : 'text-muted-foreground')} role="img" aria-label={CRIT_LABEL[r.state]} title={CRIT_LABEL[r.state]}>
+                <span className={cn('w-[1.2em] flex-none text-center', r.state === 'verified' ? 'text-success' : r.state === 'unverified' ? 'text-warning' : 'text-muted-foreground')} role="img" aria-label={CRIT_LABEL[r.state]} title={CRIT_LABEL[r.state]}>
                   {CRIT_MARK[r.state]}
                 </span>
                 <span className="min-w-0 flex-[1_1_14em] whitespace-pre-wrap [overflow-wrap:anywhere]">{r.text}</span>
@@ -391,7 +391,7 @@ function SpecTab({ d, slot, onApproved, onError, onDirty }: { d: Detail; slot: H
             <Button ref={askBtn} type="button" variant="outline" disabled={busy || asking} onClick={() => (setAsking(true), setSent(false))}>
               Request changes
             </Button>
-            {d.wipWarning && <span className="text-amber-700" role="status">{d.wipWarning}</span>}
+            {d.wipWarning && <span className="text-warning" role="status">{d.wipWarning}</span>}
           </div>
         )}
         {approval.show && approval.reasons.length > 0 && (
@@ -402,9 +402,9 @@ function SpecTab({ d, slot, onApproved, onError, onDirty }: { d: Detail; slot: H
             </ul>
           </div>
         )}
-        {warn && <p className="text-amber-700" role="status">{warn}</p>}
+        {warn && <p className="text-warning" role="status">{warn}</p>}
         {approveError && <p className="text-destructive" role="alert">{approveError}</p>}
-        {sent && <p className="text-green-700" role="status">Change request sent</p>}
+        {sent && <p className="text-success" role="status">Change request sent</p>}
         {asking && (
           <RequestChanges
             id={d.id}
@@ -608,7 +608,7 @@ function SessionPane({
         </div>
       )}
       {/* Outside the Specify block: after a release the bead is in Backlog and the block is gone. */}
-      {releaseWarn && <p className="text-amber-700" role="status">{releaseWarn}</p>}
+      {releaseWarn && <p className="text-warning" role="status">{releaseWarn}</p>}
       {known && liveElsewhere(d, list.terminals, d.id) && <p className="text-muted-foreground text-xs">The tracker lists a live session for this bead that is not in this cockpit.</p>}
       {known && available && (
         <>
@@ -627,7 +627,7 @@ function SessionPane({
               </Button>
             )}
             {stoppingNow && slow && (
-              <span className="text-amber-700" role="status">
+              <span className="text-warning" role="status">
                 {presses > 1 ? 'Still stopping. If it does not end, restart the cockpit.' : 'Still stopping. Press Stop again to end it.'}
               </span>
             )}
@@ -680,7 +680,7 @@ function SessionPane({
         <div key={s.sessionId} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-b py-1.5 text-[12.5px]">
           <span className="truncate font-mono">{s.sessionId}</span>
           <span className="text-muted-foreground">{s.startedAt.replace('T', ' ').slice(0, 16)}</span>
-          <span className={s.endedAt ? 'text-muted-foreground' : 'text-green-700'}>{s.endedAt ? (s.archived ? 'archived' : 'ended') : 'live'}</span>
+          <span className={s.endedAt ? 'text-muted-foreground' : 'text-success'}>{s.endedAt ? (s.archived ? 'archived' : 'ended') : 'live'}</span>
         </div>
       ))}
     </aside>

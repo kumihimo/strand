@@ -23,11 +23,11 @@ const qpick = 'inline-flex items-center gap-1 font-mono text-[11px] text-muted-f
 
 /** Progress segment colours, from the stock palette. */
 const SEG: Record<string, string> = {
-  closed: 'bg-neutral-400',
-  inProgress: 'bg-blue-500',
-  ready: 'bg-green-500',
-  blocked: 'bg-red-500',
-  other: 'bg-neutral-300',
+  closed: 'bg-muted-foreground',
+  inProgress: 'bg-info',
+  ready: 'bg-success',
+  blocked: 'bg-destructive',
+  other: 'bg-muted-foreground/40',
 };
 const LEGEND: [string, string][] = [
   ['closed', 'closed'],
@@ -56,7 +56,7 @@ function Summary({ epic }: { epic: Epic }) {
   const other = epicSegments(epic).find((s) => s.key === 'other')?.n ?? 0;
   return (
     <div className="text-muted-foreground text-xs">
-      {c.closed}/{epic.children.length} closed · {c.inProgress} in progress · <span className="text-green-700">{c.ready} ready</span> ·{' '}
+      {c.closed}/{epic.children.length} closed · {c.inProgress} in progress · <span className="text-success">{c.ready} ready</span> ·{' '}
       <span className="text-destructive">{c.blocked} blocked</span>
       {other > 0 && <> · {other} other</>}
     </div>
@@ -130,7 +130,7 @@ export function EpicsView({ selected, onError }: { selected?: string; onError: (
             {filtering && <p className="text-xs text-muted-foreground">Counts are for the whole epic.</p>}
             {shown.map((e) => (
               <a key={e.id} className="mb-2 block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={epicHref(e.id)} aria-current={e.id === epic.id ? 'true' : undefined}>
-                <Card size="sm" className={cn('gap-0.5 border-l-4 border-l-orange-500 px-3 py-2.5 hover:ring-foreground/25', e.id === epic.id && 'ring-2 ring-orange-500 hover:ring-orange-500')}>
+                <Card size="sm" className={cn('gap-0.5 border-l-4 border-l-primary px-3 py-2.5 hover:ring-foreground/25', e.id === epic.id && 'ring-2 ring-primary hover:ring-primary')}>
                   <div className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
                     {e.id} · <PriorityPill priority={e.priority} />
                   </div>
@@ -179,7 +179,7 @@ export function EpicsView({ selected, onError }: { selected?: string; onError: (
                 )}
               </div>
               {msg && (
-                <p className={cn('text-xs', msg.kind === 'alert' ? 'text-destructive' : 'text-green-700')} role={msg.kind === 'alert' ? 'alert' : 'status'}>
+                <p className={cn('text-xs', msg.kind === 'alert' ? 'text-destructive' : 'text-success')} role={msg.kind === 'alert' ? 'alert' : 'status'}>
                   {msg.text}
                 </p>
               )}

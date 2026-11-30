@@ -5,10 +5,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip.tsx';
 export type LightState = 'working' | 'waiting' | 'terminal' | 'dirty';
 
 const COLOUR: Record<LightState, string> = {
-  working: 'bg-green-500 shadow-green-500',
-  waiting: 'bg-amber-500 shadow-amber-500',
-  terminal: 'bg-blue-500 shadow-blue-500',
-  dirty: 'bg-amber-500 shadow-amber-500',
+  working: 'bg-success shadow-success',
+  waiting: 'bg-warning shadow-warning',
+  terminal: 'bg-info shadow-info',
+  dirty: 'bg-warning shadow-warning',
 };
 
 /** The dot alone, for legends. */

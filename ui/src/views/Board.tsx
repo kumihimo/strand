@@ -301,7 +301,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
                           <span
                             tabIndex={0}
                             aria-label={`WIP ${n} of ${limit}${full ? ', at the limit' : ''}`}
-                            className={cn('rounded-full border px-1.5 font-mono text-[10.5px]', full && 'border-amber-400 bg-amber-400 text-amber-950')}
+                            className={cn('rounded-full border px-1.5 font-mono text-[10.5px]', full && 'border-warning bg-warning text-warning-foreground')}
                           >
                             {n}/{limit}
                           </span>
@@ -313,10 +313,10 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
                     )}
                   </span>
                 </h3>
-                <div className={cn('mb-2 min-h-[15px] text-[10.5px]', col.gate ? 'text-amber-700' : 'text-muted-foreground')}>
+                <div className={cn('mb-2 min-h-[15px] text-[10.5px]', col.gate ? 'text-warning' : 'text-muted-foreground')}>
                   {col.key === 'queued' && queueState && !queueState.available ? queueState.reason ?? 'the queue is not available' : col.sub}
                 </div>
-                <div className="dropmsg mb-2 text-[11px] text-amber-700" role="status">{reason}</div>
+                <div className="dropmsg mb-2 text-[11px] text-warning" role="status">{reason}</div>
                 {alert && <div className="dropmsg mb-2 text-[11px] text-destructive" role="alert">{alert}</div>}
                 {items.map((c) => {
                   const card = (

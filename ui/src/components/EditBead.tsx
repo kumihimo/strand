@@ -346,7 +346,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
       }}
       noValidate aria-busy={busy} aria-label={`Edit ${base.id}`}>
       {(notice || conflicts.length > 0) && (
-        <div className="mb-2.5 rounded-lg border border-amber-400 px-2.5 py-2" role="alert">
+        <div className="mb-2.5 rounded-lg border border-warning px-2.5 py-2" role="alert">
           {staleLines(notice?.taken ?? []).map((l) => <p key={l} className="mb-1">{l}</p>)}
           {conflicts.map((c) => {
             const label = FIELD_LABEL[c.field];
@@ -412,7 +412,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
         Ticks and evidence stay on a criterion whose text and check are unchanged. A changed criterion is unticked.
         {!approved && ' Approve spec needs every line in the form shown.'}
       </p>
-      {prose && <p className={cn('text-xs text-amber-700', fieldGap)}>Lines that are not criteria will be removed when you save.</p>}
+      {prose && <p className={cn('text-xs text-warning', fieldGap)}>Lines that are not criteria will be removed when you save.</p>}
 
       <FieldLabel htmlFor="eb-design">Spec body <span className="normal-case">({base.specFormat})</span></FieldLabel>
       <Textarea id="eb-design" className={cn(area, 'font-mono text-[12.5px] md:text-[12.5px]', fieldGap)} value={draft.design} onChange={(e) => set('design', e.target.value)} rows={8} />
@@ -455,7 +455,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
       {formError && <FieldError alert>{formError}</FieldError>}
 
       {confirming && (
-        <div className="mb-2.5 rounded-lg border border-amber-400 px-2.5 py-2" role="alert">
+        <div className="mb-2.5 rounded-lg border border-warning px-2.5 py-2" role="alert">
           <p className="mb-1">Discard your changes?</p>
           <div className={actions}>
             <Button ref={keepRef} type="button" onClick={keepEditing}>Keep editing</Button>
@@ -477,10 +477,10 @@ export function EditBead({ d, onClose, onDirty }: P) {
           Save and approve
         </Button>
         <Button type="button" variant="outline" disabled={busy} onClick={requestClose}>Cancel</Button>
-        {blocked && <span id="eb-blocked" className="text-amber-700">{blocked}</span>}
+        {blocked && <span id="eb-blocked" className="text-warning">{blocked}</span>}
         {!blocked && approve.reason && base.stage === 'specify' && <span id="eb-approve-why" className="text-muted-foreground">{approve.reason}</span>}
         {/* From the bead as the page has it now, not as the form opened. */}
-        {approve.enabled && d.wipWarning && <span className="text-amber-700" role="status">{d.wipWarning}</span>}
+        {approve.enabled && d.wipWarning && <span className="text-warning" role="status">{d.wipWarning}</span>}
       </div>
     </form>
       </SheetContent>

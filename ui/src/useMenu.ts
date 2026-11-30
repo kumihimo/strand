@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { parseTheme, type ThemeChoice } from '../../src/core/theme.ts';
 import { menuKey, platformOf } from './lib/menu-keys.ts';
 import { ISSUES_URL, REPO_URL, appMenus, isMainAction, type MenuAction, type MenuDef, type MenuId, type Platform } from './lib/menubar.ts';
 
-type Handlers = { newBead: () => void; sessions: () => void; toggleSidebar: () => void };
+type Handlers = { newBead: () => void; sessions: () => void; toggleSidebar: () => void; theme: (t: ThemeChoice) => void };
 
 export type Menu = {
   menus: MenuDef[];
@@ -32,6 +33,7 @@ export function useMenu(h: Handlers): Menu {
   const run = useCallback(
     (a: MenuAction) => {
       if (isMainAction(a)) return bridge?.run(a);
+      if (a.startsWith('theme:')) return handlers.current.theme(parseTheme(a.slice('theme:'.length)));
       switch (a) {
         case 'new-bead':
           return handlers.current.newBead();
@@ -69,7 +71,7 @@ export function useMenu(h: Handlers): Menu {
     const stop = bridge.onCommand((m) => {
       if (m === 'update-ready') setUpdateReady(true);
       else if (m === 'dev-build') setDevBuild(true);
-      else if (m === 'new-bead' || m === 'sessions' || m === 'settings' || m.startsWith('go:')) run(m as MenuAction);
+      else if (m === 'new-bead' || m === 'sessions' || m === 'settings' || m.startsWith('go:') || m.startsWith('theme:')) run(m as MenuAction);
     });
     return () => {
       stop();

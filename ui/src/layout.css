@@ -17,7 +17,7 @@ main { flex: 1; overflow: auto; padding: 14px 16px; }
 [data-collapsible="icon"] .navdot { display: block; }
 /* Hover-expanded (not pinned): the sidebar opens over the page, which keeps its place. */
 .peek [data-slot="sidebar-gap"] { width: var(--sidebar-width-icon); }
-.peek [data-slot="sidebar-container"] { box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
+.peek [data-slot="sidebar-container"] { box-shadow: 0 8px 24px color-mix(in oklab, black 12%, transparent); }
 
 /* header: one line; below 900 px the Sessions button drops its word and keeps the count */
 .appbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; height: var(--header-height); box-sizing: border-box; padding: 0 14px; border-bottom: 1px solid var(--border); background: var(--card); min-width: 0; }
@@ -87,10 +87,17 @@ main > section > .vtools { border: 1px solid var(--border); border-radius: var(-
 /* session pane and terminal */
 .session { padding: 12px 14px; overflow: auto; background: var(--muted); min-height: 0; }
 .termhost {
-  --term-bg: #0f1115; --term-text: #e6e9ef; --term-accent: #7aa2ff;
+  --term-bg: #fbfbf9; --term-text: #1d1d16; --term-accent: #0f766e;
   --term-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   height: min(60vh, 520px); min-height: 240px; padding: 6px; overflow: hidden;
   background: var(--term-bg); border: 1px solid var(--border); border-radius: var(--radius);
+}
+/* The terminal's colours follow the theme (ADR 0032); TerminalPane re-reads them when the html class changes. */
+.dark .termhost {
+  --term-bg: #0f1115; --term-text: #e6e9ef; --term-accent: #7aa2ff;
+}
+.contrast .termhost {
+  --term-bg: #000000; --term-text: #ffffff; --term-accent: #ffff00;
 }
 .termhost:focus-within { border-color: var(--ring); }
 
