@@ -16,6 +16,7 @@ import {
   pushInput,
   terminalFont,
   terminalTheme,
+  TERMINAL_MIN_CONTRAST,
 } from '../lib/terminal.ts';
 
 type Status = { kind: 'connecting' } | { kind: 'live' } | { kind: 'ended'; code?: number } | { kind: 'lost' } | { kind: 'gone' };
@@ -47,6 +48,7 @@ function attach(el: HTMLElement, tid: string, hooks: Hooks): () => void {
     fontFamily: terminalFont(token),
     fontSize: 13,
     theme: terminalTheme(token),
+    minimumContrastRatio: TERMINAL_MIN_CONTRAST,
     cursorBlink: true,
     scrollback: 5000,
     linkHandler: { activate: openLink, allowNonHttpProtocols: false },
