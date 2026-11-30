@@ -12,11 +12,17 @@ const SKIPPED_PREFIXES = new Set(['time', 'env', 'command', 'builtin', 'exec', '
 const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '!', '{', '}']);
 // Prefix words that take flags before the command, and the flags that take a value.
 const PREFIX_VALUE_FLAGS: Record<string, string[]> = {
-  env: ['-u', '-C', '-S'],
+  env: ['-u', '-C'],
+  command: [],
+  time: ['-f', '-o', '--format', '--output'],
   sudo: ['-u', '-g', '-h', '-p', '-C', '-U', '-r', '-t'],
   nohup: [],
   xargs: ['-I', '-n', '-P', '-d', '-L', '-s', '-E', '-a'],
 };
+// Prefix flags that describe the next word instead of running it: `command -v git` runs nothing.
+const PREFIX_QUERY_FLAGS: Record<string, string[]> = { command: ['-v', '-V'] };
+// env flags whose value is itself a command line, split into words (`env -S "git push"`).
+const ENV_SPLIT_FLAGS = ['-S', '--split-string'];
 // Global flags a tool accepts before its subcommand. Taking a value, and valueless.
 // Taken from `bd --help`, `but --help` and `git --help` on this PC.
 export const GLOBAL_VALUE_FLAGS: Record<string, string[]> = {
@@ -38,7 +44,9 @@ const GLOBAL_BOOL_FLAGS: Record<string, string[]> = {
 const POSIX_SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh']);
 const POWERSHELLS = new Set(['pwsh', 'powershell']);
 // node flags that take a value, and flags after which the next word is code, not a script.
-const NODE_VALUE_FLAGS = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader']);
+const NODE_VALUE_FLAGS = new Set([
+  '-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file', '--env-file-if-exists',
+]);
 const NODE_CODE_FLAGS = new Set(['-e', '--eval', '-p', '--print']);
 const PUNCTUATION = ';&|()';
 
@@ -55,6 +63,7 @@ export const UPDATE_VALUE_FLAGS: string[] = (
 interface Token {
   text: string;
   separator: boolean;
+  nested?: string[]; // command substitutions inside double quotes, which run before the word's command
 }
 
 // Drops heredoc bodies and joins the rest with newlines. A heredoc body is data, not commands.
@@ -68,10 +77,42 @@ function stripHeredocs(line: string): string {
     }
     kept.push(row);
     // (?<!<) so that a here-string (<<<word) is not mistaken for a heredoc.
-    const tag = /(?<!<)<<-?\s*['"]?(\w+)/.exec(row);
+    // $((a<<b)) is an arithmetic shift, not a heredoc.
+    const tag = /(?<!<)<<-?\s*['"]?(\w+)/.exec(row.replace(/\$\(\(.*?\)\)/g, ''));
     if (tag) ends = tag[1];
   }
   return kept.join('\n');
+}
+
+// The index of the ")" that closes the "(" at open, skipping quoted text and escapes; -1 if none.
+function closingParen(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\\') {
+      i++;
+    } else if (c === "'") {
+      i = text.indexOf("'", i + 1);
+      if (i < 0) return -1;
+    } else if (c === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i++;
+      if (i >= text.length) return -1;
+    } else if (c === '(') {
+      depth++;
+    } else if (c === ')' && --depth === 0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+// The index of the backtick that closes the one at open, skipping escapes; -1 if none.
+function closingBacktick(text: string, open: number): number {
+  for (let i = open + 1; i < text.length; i++) {
+    if (text[i] === '\\') i++;
+    else if (text[i] === '`') return i;
+  }
+  return -1;
 }
 
 // A POSIX-style shell tokenizer. Differences from Python shlex, on purpose:
@@ -80,15 +121,20 @@ function stripHeredocs(line: string): string {
 // - An unquoted newline separates commands. A newline inside quotes becomes " ; " text.
 // - A quoted ";" is a word, not a separator.
 // - "#" starts a comment only at the start of a word, and ends at the newline.
+// - $(...) and backticks inside double quotes stay in the word and are also kept as nested lines.
+// - $((...)) is one word, so an arithmetic << is not a heredoc.
+// - A PowerShell here-string (@' or @" ending its line, closed by '@ or "@ at a line start) is one word.
 // Returns undefined on a quoting error.
 function tokenize(text: string): Token[] | undefined {
   const tokens: Token[] = [];
   let word = '';
   let inWord = false;
+  let nested: string[] = [];
   const endWord = () => {
-    if (inWord) tokens.push({ text: word, separator: false });
+    if (inWord) tokens.push(nested.length ? { text: word, separator: false, nested } : { text: word, separator: false });
     word = '';
     inWord = false;
+    nested = [];
   };
   const heredocs: string[] = []; // delimiters waiting for the end of the line
   let i = 0;
@@ -145,9 +191,15 @@ function tokenize(text: string): Token[] | undefined {
           i++;
           break;
         }
-        if (d === '\\' && (text[i + 1] === '"' || text[i + 1] === '\\')) {
+        if (d === '\\' && /["\\$`]/.test(text[i + 1] ?? '')) {
           word += text[i + 1];
           i += 2;
+        } else if ((d === '$' && text[i + 1] === '(' && text[i + 2] !== '(') || d === '`') {
+          const close = d === '`' ? closingBacktick(text, i) : closingParen(text, i + 1);
+          if (close < 0) return undefined;
+          nested.push(text.slice(d === '`' ? i + 1 : i + 2, close));
+          word += text.slice(i, close + 1);
+          i = close + 1;
         } else if (d === '\n') {
           word += ' ; ';
           i++;
@@ -170,6 +222,16 @@ function tokenize(text: string): Token[] | undefined {
         inWord = true;
         i++;
       }
+    } else if (c === '$' && text[i + 1] === '(' && text[i + 2] === '(' && closingParen(text, i + 1) > 0) {
+      const close = closingParen(text, i + 1);
+      word += text.slice(i, close + 1); // arithmetic
+      inWord = true;
+      i = close + 1;
+    } else if (c === '@' && hereStringEnd(text, i) > 0) {
+      const end = hereStringEnd(text, i);
+      word += text.slice(i, end);
+      inWord = true;
+      i = end;
     } else {
       if (c === '<' && text[i + 1] === '<' && text[i + 2] !== '<' && text[i - 1] !== '<') {
         const tag = /^<<-?[ \t]*['"]?(\w+)/.exec(text.slice(i));
@@ -182,6 +244,16 @@ function tokenize(text: string): Token[] | undefined {
   }
   endWord();
   return tokens;
+}
+
+// For a PowerShell here-string opening at at, the index just past its closing '@ or "@; -1 if there is none.
+function hereStringEnd(text: string, at: number): number {
+  const quote = text[at + 1];
+  if (quote !== "'" && quote !== '"') return -1;
+  const open = /^[ \t]*\r?\n/.exec(text.slice(at + 2));
+  if (!open) return -1;
+  const close = text.indexOf(`\n${quote}@`, at + 2 + open[0].length - 1);
+  return close < 0 ? -1 : close + 3;
 }
 
 function fallbackTokens(line: string): Token[] {
@@ -212,8 +284,9 @@ export function parseCommands(line: string): string[][] {
   let skipNodeValue = false;
   let prefix: string | undefined; // env, sudo, ...: skip its flags
   let skipPrefixValue = false;
-  let shell: 'posix' | 'ps' | undefined; // after bash, pwsh, ...: looking for -c
-  let shellString: string[] | undefined; // the words of the -c argument
+  // After bash, pwsh, ...: looking for -c. 'env': reading the words of env -S.
+  let shell: 'posix' | 'ps' | 'env' | undefined;
+  let shellString: string[] | undefined; // the words of the -c (or env -S) argument
   const flushShell = () => {
     if (shellString) commands.push(...parseCommands(shellString.join(' ')));
     shellString = undefined;
@@ -229,6 +302,8 @@ export function parseCommands(line: string): string[][] {
     shell = undefined;
   };
   for (const token of tokens) {
+    // A word that becomes part of a -c string is parsed again with it, so its substitutions are read there.
+    const intoString = !current && shellString !== undefined;
     if (token.separator) {
       reset();
     } else if (current) {
@@ -262,8 +337,15 @@ export function parseCommands(line: string): string[][] {
       }
     } else if (atStart) {
       const base = baseName(token.text);
+      const split = prefix === 'env' ? ENV_SPLIT_FLAGS.find((f) => token.text === f || token.text.startsWith(f)) : undefined;
       if (prefix && skipPrefixValue) {
         skipPrefixValue = false;
+      } else if (split) {
+        const value = token.text.slice(split.length).replace(/^=/, '');
+        shell = 'env';
+        shellString = value ? [value] : [];
+      } else if (prefix && PREFIX_QUERY_FLAGS[prefix]?.includes(token.text)) {
+        atStart = false;
       } else if (prefix && token.text.startsWith('-')) {
         skipPrefixValue = PREFIX_VALUE_FLAGS[prefix].includes(token.text);
       } else if (token.text.includes('=') || KEYWORDS.has(token.text)) {
@@ -282,6 +364,10 @@ export function parseCommands(line: string): string[][] {
       } else {
         atStart = false;
       }
+    }
+    if (token.nested && !intoString) {
+      const inner = token.nested.flatMap((sub) => parseCommands(sub));
+      commands.splice(current ? commands.indexOf(current) : commands.length, 0, ...inner);
     }
   }
   reset();
