@@ -1,4 +1,5 @@
 import type { Ctx } from '../cli/ctx.ts';
+import type { Bead } from './bd.ts';
 import { captureProblems } from './facts.ts';
 import { sameRepoName } from './folders.ts';
 import { isRepoLabelName } from './naming.ts';
@@ -57,12 +58,45 @@ export function repoSetLabels(s: { repo?: string; context: string[] }): string[]
   return [...(s.repo ? [`repo:${s.repo}`] : []), ...s.context.map((c) => `context:${c}`)];
 }
 
+/** How recent a same-title bead must be to count as the one a timed-out create already filed. */
+const TWIN_WINDOW_MS = 60_000;
+
+/**
+ * An open bead with the same title, type and parent created in the last minute: what a `bd create` that timed
+ * out had already written, so a retry returns it instead of filing a second. A failed `bd list` finds none.
+ */
+async function recentTwin(ctx: Pick<Ctx, 'beads'>, want: { title: string; type: string; parent?: string }, now: number): Promise<Bead | undefined> {
+  let rows: Bead[];
+  try {
+    rows = await ctx.beads.list();
+  } catch {
+    return undefined;
+  }
+  const title = want.title.trim();
+  return rows.find((b) => {
+    const created = Date.parse(b.created_at ?? '');
+    return (
+      b.status !== 'closed' &&
+      b.title.trim() === title &&
+      b.issue_type === want.type &&
+      (b.parent ?? undefined) === want.parent &&
+      Number.isFinite(created) &&
+      Math.abs(now - created) <= TWIN_WINDOW_MS
+    );
+  });
+}
+
 /**
  * Validate and create a bead (shared by `strand new` and the cockpit). A title, a type and, for a non-epic, a
  * parent are enough: the description and criteria are free text here and are checked at approval.
  * `known` is the repo list the names must be in (the cockpit passes it). Throws plain Errors for bad input.
  */
-export async function createBead(ctx: Pick<Ctx, 'beads'>, i: NewBeadInput, known?: readonly string[]) {
+export async function createBead(
+  ctx: Pick<Ctx, 'beads'>,
+  i: NewBeadInput,
+  known?: readonly string[],
+  opts: { now?: () => number } = {},
+): Promise<Bead> {
   if (typeof i.title !== 'string' || !i.title.trim()) throw new Error('title is required');
   if (i.title.length > 500) throw new Error('title is too long');
   if (typeof i.type !== 'string' || !i.type) throw new Error('--type is required');
@@ -82,6 +116,8 @@ export async function createBead(ctx: Pick<Ctx, 'beads'>, i: NewBeadInput, known
   const acceptance = i.acceptance as string | undefined;
   const problems = captureProblems({ title: i.title, type: i.type, parent: i.parent as string | undefined });
   if (problems.length) throw new Error(problems[0]);
+  const earlier = await recentTwin(ctx, { title: i.title, type: i.type, parent: i.parent as string | undefined }, (opts.now ?? Date.now)());
+  if (earlier) return earlier;
   return ctx.beads.create({
     title: i.title,
     type: i.type,
