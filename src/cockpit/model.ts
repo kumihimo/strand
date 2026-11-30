@@ -553,7 +553,7 @@ export class Model {
         facts.pr = { state, ci };
         pr = { owner: origin.owner, repo: origin.repo, number: pull.number, url: pull.url };
       } catch (e) {
-        warn(`strand cockpit: ${forge === github ? 'GitHub' : 'Gitea'} unavailable: ${message(e)}`);
+        warn(`strand cockpit: ${forge?.name ?? 'forge'} unavailable: ${message(e)}`);
         facts.pr = { state: 'open', ci: 'unknown' };
       }
       return { facts, pr };
