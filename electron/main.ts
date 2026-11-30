@@ -7,7 +7,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { BrowserWindow, Menu, Notification, app, dialog, ipcMain, net, session, shell, type MenuItemConstructorOptions } from 'electron';
+import { BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, net, session, shell, type MenuItemConstructorOptions } from 'electron';
+import { parseTheme, resolveTheme, type ThemeChoice } from '../src/core/theme.ts';
 import {
   READY_TIMEOUT_MS,
   STOP_GRACE_MS,
@@ -16,12 +17,14 @@ import {
   cockpitOrigin,
   cookieDetails,
   errorPage,
+  nativeThemeSource,
   navigationAllowed,
   nodeStartError,
   parseReady,
   permissionAllowed,
   serverCommand,
   serverEnv,
+  titleBarOverlay,
   userDataDir,
   windowOpenDecision,
   type Ready,
@@ -36,13 +39,14 @@ const ICON = path.join(APP_ROOT, 'electron', 'icon.png');
 const PLATFORM: 'darwin' | 'win32' | 'linux' = process.platform === 'darwin' || process.platform === 'win32' ? process.platform : 'linux';
 /**
  * No OS title bar (ADR 0030): the page's header is the title bar. Windows and Linux draw their window buttons over
- * its right end, in the header's colours (the cockpit has one, light, theme); macOS insets its traffic lights.
+ * its right end, in the header's colours: light until the page reports its theme (setTheme); macOS insets its
+ * traffic lights.
  * The height matches the header's in ui/src/layout.css.
  */
 const TITLE_BAR =
   PLATFORM === 'darwin'
     ? ({ titleBarStyle: 'hiddenInset' } as const)
-    : ({ titleBarStyle: 'hidden', titleBarOverlay: { color: '#ffffff', symbolColor: '#0a0a0a', height: 44 } } as const);
+    : ({ titleBarStyle: 'hidden', titleBarOverlay: titleBarOverlay('light') } as const);
 
 // Electron's default profile folder would be the strand config folder itself.
 app.setPath('userData', userDataDir(app.getPath('appData')));
@@ -272,7 +276,30 @@ function runCommand(c: Command): void {
       return;
     case 'licences':
       return openLicences();
+    case 'theme-system':
+    case 'theme-light':
+    case 'theme-dark':
+    case 'theme-contrast':
+      return setTheme(parseTheme(c.slice('theme-'.length)));
   }
+}
+
+/** The page's theme choice (ADR 0032); System until the page reports its stored one. */
+let theme: ThemeChoice = 'system';
+
+/** Native menus, scrollbars and dialogs follow the choice; the macOS menu ticks it; the title bar matches it. */
+function setTheme(t: ThemeChoice): void {
+  theme = t;
+  nativeTheme.themeSource = nativeThemeSource(t);
+  setMenu();
+  paintTitleBar();
+}
+
+/** Windows and Linux: the window buttons over the header, in its colours. System follows the OS as the page does. */
+function paintTitleBar(): void {
+  if (PLATFORM === 'darwin' || !win) return;
+  const os = { dark: nativeTheme.shouldUseDarkColors, moreContrast: nativeTheme.shouldUseHighContrastColors };
+  win.setTitleBarOverlay(titleBarOverlay(resolveTheme(theme, os)));
 }
 
 let licencesWin: BrowserWindow | undefined;
@@ -351,7 +378,7 @@ function toElectron(items: Item[]): MenuItemConstructorOptions[] {
 /** The OS menu bar on macOS. Windows and Linux have none: the page draws it (ADR 0030). */
 function setMenu(): void {
   if (PLATFORM !== 'darwin') return Menu.setApplicationMenu(null);
-  Menu.setApplicationMenu(Menu.buildFromTemplate(toElectron(menuTemplate({ packaged: app.isPackaged, updateReady }))));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(toElectron(menuTemplate({ packaged: app.isPackaged, updateReady, theme }))));
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -379,6 +406,8 @@ if (!app.requestSingleInstanceLock()) {
     });
     setMenu();
     ipcMain.on('strand:run', onRun);
+    // With System chosen, an OS switch to dark or high contrast repaints the title bar as the page restyles.
+    nativeTheme.on('updated', paintTitleBar);
     createWindow();
     startServer();
     void setUpUpdates();
