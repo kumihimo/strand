@@ -8,7 +8,6 @@ import {
   requestChangesProblem,
   defaultPreview,
   formatSize,
-  isDocType,
   newestFirst,
   openResultText,
   previewKind,
@@ -45,11 +44,6 @@ const file = (o: Partial<ArtefactFile>): ArtefactFile => ({ name: 'x', relPath: 
 test('COLUMNS match columnsFor keys, with WIP on Build and Review only', () => {
   assert.deepEqual(COLUMNS.map((c) => c.key), Object.keys(columnsFor([])));
   assert.deepEqual(COLUMNS.filter((c) => c.wip).map((c) => c.wip), ['build', 'review']);
-});
-
-test('isDocType marks document playbooks and ADRs, not code work', () => {
-  assert.ok(isDocType('rfc') && isDocType('decision') && isDocType('dpia'));
-  assert.ok(!isDocType('feature') && !isDocType('bug') && !isDocType('incident'));
 });
 
 const crit = (o: Partial<Criterion>): Criterion => ({ text: 't', ticked: false, ...o });

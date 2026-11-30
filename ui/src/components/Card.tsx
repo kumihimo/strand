@@ -1,7 +1,6 @@
 import type { DragEvent } from 'react';
 import { cn } from 'cn';
 import type { BeadCard } from '../../../src/cockpit/model.ts';
-import { isDocType } from '../lib/detail.ts';
 import { sessionLight } from '../lib/format.ts';
 import { ExtraPills, Pill, PriorityPill, StatusPill } from './Pill.tsx';
 import { SessionLight } from './SessionLight.tsx';
@@ -30,7 +29,6 @@ export function Card({ card, selected, terminal = false, drag, dragging = false 
         size="sm"
         className={cn(
           'gap-1 px-2.5 py-2 transition-shadow hover:ring-foreground/25',
-          isDocType(card.type) && 'border-l-4 border-l-purple-500',
           selected && 'ring-2 ring-primary hover:ring-primary',
         )}
       >

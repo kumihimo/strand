@@ -18,11 +18,6 @@ export const COLUMNS: Column[] = [
   { key: 'done', label: 'Done', sub: 'closed · merged' },
 ];
 
-const DOC_TYPES = new Set(['dpia', 'eula-review', 'deck', 'supplier-spec', 'security-review', 'rfc', 'retro', 'decision']);
-
-/** Document-style beads get the purple card edge, as in the mockup. */
-export const isDocType = (type: string): boolean => DOC_TYPES.has(type);
-
 export type ApproveState = { show: boolean; disabled: boolean; reasons: string[] };
 
 /** Approve spec shows in stage `specify` only; when the spec rules are not met it is disabled and lists why. */
