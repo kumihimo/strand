@@ -101,6 +101,42 @@ const rows: Array<[string, string, string[][]]> = [
   ['node -r value', 'node -r x strand.ts approve y', [['strand', 'approve', 'y']]],
   ['node --import value', 'node --import x src/cli/strand.ts approve y', [['strand', 'approve', 'y']]],
   ['node -e is not a script', 'node -e "1" strand.ts approve y', []],
+  // The gaps once listed in docs/known-issues.md (R1-R8).
+  ['R1: $( ) inside double quotes', 'id="$(bd create x)"', [['bd', 'create', 'x']]],
+  [
+    'R1: $( ) inside a quoted argument runs before its command',
+    'git commit -m "$(bd show a)"; but push',
+    [['bd', 'show', 'a'], ['git', 'commit', '-m', '$(bd show a)'], ['but', 'push']],
+  ],
+  ['R1: nested parens and quotes inside $( )', 'x="$(bd list --title "(a)" | wc -l)"', [['bd', 'list', '--title', '(a)']]],
+  ['R1: escaped $ inside double quotes is text', 'echo "\\$(bd close a)"', []],
+  ['R1: $( ) inside single quotes is text', "echo '$(bd close a)'", []],
+  ['R1: bash -c string with $( ) is read once', 'bash -c "echo $(bd close a)"', [['bd', 'close', 'a']]],
+  ['R2: backticks inside double quotes', 'echo "`bd close a`"', [['bd', 'close', 'a']]],
+  ['R2: escaped backtick inside double quotes is text', 'echo "\\`bd close a\\`"', []],
+  ['R3: command -p', 'command -p but commit -m x', [['but', 'commit', '-m', 'x']]],
+  ['R3: command -V is not a call', 'command -V but', []],
+  ['R4: time -p', 'time -p but push', [['but', 'push']]],
+  ['R4: time -f value', 'time -f %e but push', [['but', 'push']]],
+  ['R5: env -S string', 'env -S "but push"', [['but', 'push']]],
+  ['R5: env -S string then more words', 'env -S "but commit" -m x', [['but', 'commit', '-m', 'x']]],
+  ['R5: env --split-string=', 'env --split-string="bd close a"', [['bd', 'close', 'a']]],
+  ['R5: env -S with assignments', "env -S 'A=1 git push'", [['git', 'push']]],
+  ['R6: arithmetic shift is not a heredoc', 'echo $((1<<2))\nbut push', [['but', 'push']]],
+  ['R6: arithmetic with names', 'x=$((a<<b))\nbut push', [['but', 'push']]],
+  [
+    'R7: node --env-file value',
+    'node --env-file .env src/cli/strand.ts approve a',
+    [['strand', 'approve', 'a']],
+  ],
+  ['R7: node --env-file= form', 'node --env-file=.env src/cli/strand.ts approve a', [['strand', 'approve', 'a']]],
+  ['R8: PowerShell here-string body is data', "$m = @'\nit's\nbut commit -m x\n'@", []],
+  [
+    'R8: command after a PowerShell here-string',
+    "$m = @'\nit's fine\n'@\nbut commit -m $m",
+    [['but', 'commit', '-m', '$m']],
+  ],
+  ['R8: double-quoted here-string', '$m = @"\nsay "hi"\nbut push\n"@\ngit status', [['git', 'status']]],
 ];
 
 for (const [name, line, expected] of rows) {
