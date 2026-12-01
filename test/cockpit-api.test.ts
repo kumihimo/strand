@@ -9,6 +9,10 @@ import { buildCtx } from '../src/cli/ctx.ts';
 import { createServer, type CockpitModel } from '../src/cockpit/server.ts';
 import { startCockpit } from '../src/cli/commands/cockpit.ts';
 import { tmpDir } from './fixtures/tmp.ts';
+import { readQueue, writeQueue } from '../src/core/queue-store.ts';
+import type { ListedBead } from '../src/core/bd.ts';
+import { readBinding, writeBinding } from '../src/core/binding.ts';
+import { WorkQueue } from '../src/cockpit/queue-runner.ts';
 
 const TOKEN = 'c'.repeat(64);
 const H = { 'x-strand-key': TOKEN };
@@ -184,4 +188,122 @@ test('a non-Fastify error carrying statusCode 404 is still a 500 with no leak', 
   assert.ok(!r.body.includes('secret'));
   assert.equal(errs.length, 1);
   await s.close();
+});
+
+/* ---------- bead actions: delete, links, comments, close as won't do, reopen ---------- */
+
+const listed = (id: string, o: Partial<ListedBead> = {}): ListedBead => ({ id, title: id, status: 'open', priority: 2, issue_type: 'task', labels: [], dependencies: [], ...o });
+
+/** A server over fake beads that record every write, with optional live terminals and a work queue. */
+async function actionApp(rows: ListedBead[], o: { live?: string[]; queued?: string[] } = {}) {
+  const ws = tmpDir('strand-api-act-');
+  const writes: string[] = [];
+  const beads = {
+    listAll: async () => rows,
+    delete: async (id: string) => void writes.push(`delete ${id}`),
+    close: async (id: string, reason: string) => void writes.push(`close ${id} ${reason}`),
+    reopen: async (id: string) => void writes.push(`reopen ${id}`),
+    setStatus: async (id: string, st: string) => void writes.push(`status ${id} ${st}`),
+    comment: async (id: string, text: string) => void writes.push(`comment ${id} ${text}`),
+    addDep: async (id: string, on: string) => void writes.push(`dep ${id} ${on}`),
+    relate: async (a: string, b: string) => void writes.push(`relate ${a} ${b}`),
+    removeDep: async (id: string, on: string) => void writes.push(`undep ${id} ${on}`),
+  };
+  const ctx = { ...buildCtx(sandboxEnv(ws)), err: () => {}, beads: beads as never };
+  const terminals = { liveFor: (id: string) => (o.live?.includes(id) ? { id: 'term-1' } : undefined), typeLine: () => 0 };
+  const file = join(ws, 'queue.json');
+  writeQueue(file, o.queued ?? []);
+  const queue = new WorkQueue({
+    file,
+    limit: () => 0,
+    beads: async () => new Map(rows.map((r) => [r.id, r])),
+    cwdFor: () => ws,
+    terminals: { list: () => [], start: () => { throw new Error('not in this test'); } },
+    comment: async () => {},
+    warn: () => {},
+  });
+  const inv = { n: 0 };
+  const model = fake({ invalidate: () => void inv.n++ });
+  const s = await createServer({ ctx, token: TOKEN, allowedHosts: 'any', model, terminals: terminals as never, queue });
+  const call = (method: 'POST' | 'DELETE', url: string, payload?: unknown) => s.inject({ method, url, headers: H, ...(payload === undefined ? {} : { payload: payload as never }) });
+  return { s, call, writes, inv, file, trackerDir: ctx.config.trackerDir };
+}
+
+test('DELETE /api/beads/:id deletes, takes the bead off the queue, unbinds it and invalidates', async () => {
+  const x = await actionApp([listed('t-1'), listed('t-2')], { queued: ['t-1', 't-2'] });
+  writeBinding(x.trackerDir, 's1', { bead: 't-1' });
+  const r = await x.call('DELETE', '/api/beads/t-1');
+  assert.deepEqual([r.statusCode, r.json()], [200, { deleted: true }]);
+  assert.deepEqual(x.writes, ['delete t-1']);
+  assert.deepEqual(readQueue(x.file), ['t-2']);
+  assert.equal(readBinding(x.trackerDir, 's1').bead, undefined);
+  assert.equal(x.inv.n, 1);
+  await x.s.close();
+});
+
+test('delete and close are refused with 409 while the bead has a live cockpit terminal, and write nothing', async () => {
+  const x = await actionApp([listed('t-1')], { live: ['t-1'] });
+  for (const [method, url, body] of [['DELETE', '/api/beads/t-1', undefined], ['POST', '/api/beads/t-1/close', { reason: 'dupe' }]] as const) {
+    const r = await x.call(method, url, body);
+    assert.deepEqual([r.statusCode, r.json()], [409, { error: 'Stop the session first.' }], url);
+  }
+  assert.deepEqual(x.writes, []);
+  await x.s.close();
+});
+
+test('every bead action route is 404 for a malformed or unknown id, and runs no bd write', async () => {
+  const x = await actionApp([listed('t-1'), listed('t-2')]);
+  const routes: ['POST' | 'DELETE', string, unknown][] = [
+    ['DELETE', '', undefined],
+    ['POST', '/links', { action: 'add', kind: 'blocks', target: 't-1' }],
+    ['POST', '/comments', { text: 'hi' }],
+    ['POST', '/close', { reason: 'dupe' }],
+    ['POST', '/reopen', {}],
+  ];
+  for (const id of ['--help', 'a%2Fb', 't-nope']) {
+    for (const [method, tail, body] of routes) {
+      const r = await x.call(method, `/api/beads/${id}${tail}`, body);
+      assert.equal(r.statusCode, 404, `${method} ${id}${tail}`);
+      assert.ok(/not found/.test(r.json().error), `${method} ${id}${tail}`);
+    }
+  }
+  assert.deepEqual(x.writes, []);
+  await x.s.close();
+});
+
+test('POST /api/beads/:id/comments adds the comment as typed; blank or over-long is 400', async () => {
+  const x = await actionApp([listed('t-1')]);
+  const ok = await x.call('POST', '/api/beads/t-1/comments', { text: 'Checked with the team.\n--keep' });
+  assert.deepEqual([ok.statusCode, ok.json()], [200, { ok: true }]);
+  assert.deepEqual(x.writes, ['comment t-1 Checked with the team.\n--keep']);
+  for (const text of ['  ', 'x'.repeat(10_001), 5]) {
+    const r = await x.call('POST', '/api/beads/t-1/comments', { text });
+    assert.equal(r.statusCode, 400, String(text).slice(0, 10));
+  }
+  assert.equal(x.writes.length, 1);
+  await x.s.close();
+});
+
+test('links, close and reopen routes map the core answers to 200, 400 and 409', async () => {
+  const x = await actionApp([listed('t-1'), listed('t-2'), listed('t-br', { labels: ['branch:kmg/x'] }), listed('t-cl', { status: 'closed' })], { queued: ['t-1'] });
+  const add = await x.call('POST', '/api/beads/t-1/links', { action: 'add', kind: 'blocks', target: 't-2' });
+  assert.deepEqual([add.statusCode, add.json()], [200, { ok: true }]);
+  assert.deepEqual(x.writes, ['dep t-2 t-1']);
+  const self = await x.call('POST', '/api/beads/t-1/links', { action: 'add', kind: 'blocks', target: 't-1' });
+  assert.deepEqual([self.statusCode, self.json()], [400, { error: 'a bead cannot link to itself' }]);
+  const missing = await x.call('POST', '/api/beads/t-1/links', { action: 'remove', kind: 'related', target: 't-2' });
+  assert.deepEqual([missing.statusCode, missing.json()], [409, { error: 'No such link.' }]);
+  const blank = await x.call('POST', '/api/beads/t-1/close', { reason: '' });
+  assert.equal(blank.statusCode, 400);
+  const branch = await x.call('POST', '/api/beads/t-br/close', { reason: 'dupe' });
+  assert.deepEqual([branch.statusCode, branch.json()], [409, { error: 'Has a branch.' }]);
+  const closed = await x.call('POST', '/api/beads/t-1/close', { reason: 'dupe' });
+  assert.deepEqual([closed.statusCode, closed.json()], [200, { closed: true }]);
+  assert.deepEqual(readQueue(x.file), [], 'closed: off the queue');
+  const reopened = await x.call('POST', '/api/beads/t-cl/reopen', {});
+  assert.deepEqual([reopened.statusCode, reopened.json()], [200, { status: 'open' }]);
+  const notClosed = await x.call('POST', '/api/beads/t-2/reopen', {});
+  assert.deepEqual([notClosed.statusCode, notClosed.json()], [409, { error: 'Not closed.' }]);
+  assert.deepEqual(x.writes, ['dep t-2 t-1', "close t-1 won't do: dupe", 'reopen t-cl']);
+  await x.s.close();
 });

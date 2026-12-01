@@ -239,6 +239,25 @@ export class Beads {
     await this.exec(['dep', 'add', id, dependsOn]);
   }
 
+  /** Remove the dependency of `id` on `dependsOn`, whatever its type (bd keeps one per direction). */
+  async removeDep(id: string, dependsOn: string): Promise<void> {
+    await this.exec(['dep', 'remove', id, dependsOn]);
+  }
+
+  /** A related link both ways (`relates-to`). */
+  async relate(a: string, b: string): Promise<void> {
+    await this.exec(['dep', 'relate', a, b]);
+  }
+
+  /** Delete the bead for good. bd removes its dependency links. */
+  async delete(id: string): Promise<void> {
+    await this.exec(['delete', id, '--force']);
+  }
+
+  async reopen(id: string): Promise<void> {
+    await this.exec(['reopen', id]);
+  }
+
   async note(id: string, text: string): Promise<void> {
     await this.exec(['note', id, '--stdin'], text);
   }
