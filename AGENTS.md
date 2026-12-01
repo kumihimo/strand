@@ -76,7 +76,7 @@ node scripts/fetch-vendor.ts [linux-x64|win-x64]   # only the tools; a SHA256 mi
 claude plugin validate .
 ```
 
-Try everything against throwaway data: `node scripts/seed-demo.ts <dir>`, then run the start command it prints (it sets `STRAND_WORKSPACE`, `STRAND_CONFIG_DIR` for the strand config folder, and `STRAND_COCKPIT_DRY_OPEN=1`; it leaves `APPDATA` and `XDG_CONFIG_HOME` alone, since cockpit terminals inherit them). **Never run `npm run setup` on a development machine**, except the one-off cutover of the machine the engineer chose to self-host on (RFC 0004 project 1). The engineer starts it. It writes the real strand config, creates the tracker and registers the plugin with Claude Code. **Never run `strand migrate --apply`** except as the engineer's cutover step.
+Try everything against throwaway data: `node scripts/seed-demo.ts <dir>`, then run the start command it prints (it sets `STRAND_WORKSPACE`, `STRAND_CONFIG_DIR` for the strand config folder, and `STRAND_COCKPIT_DRY_OPEN=1`; it leaves `APPDATA` and `XDG_CONFIG_HOME` alone, since cockpit terminals inherit them). **Never run `npm run setup` on a development machine**, except the one-off cutover of the machine the engineer chose to self-host on (RFC 0004 project 1). The engineer starts it. It writes the real strand config, creates the tracker and removes any user-scope strand plugin registration. **Never run `strand migrate --apply`** except as the engineer's cutover step.
 
 On a PC where `BEADS_DIR` is set globally, run tests as `env -u BEADS_DIR -u BEADS_ACTOR npm test`, so nothing can reach the real database.
 

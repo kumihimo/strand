@@ -19,7 +19,7 @@ Server and CLI code is TypeScript that Node runs directly, so there is no build 
 
 To try changes against throwaway data, use the [demo workspace](guide/demo.md).
 
-To set up the full workflow on your machine from this checkout (config, tracker, plugin), run the installer: `installer/install.sh` or `installer\install.ps1`. See [getting started](guide/getting-started.md#3-set-up-the-workflow).
+To set up the full workflow on your machine from this checkout (config and tracker), run the installer: `installer/install.sh` or `installer\install.ps1`. See [getting started](guide/getting-started.md#3-set-up-the-workflow).
 
 ## Tests
 

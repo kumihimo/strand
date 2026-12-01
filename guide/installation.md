@@ -10,7 +10,7 @@ Strand ships as a desktop app for x64 Windows and Linux. Each release on the [Re
 | `SHA256SUMS`, `SHA256SUMS.asc` | checksums of every file, and their signature |
 | `latest.yml`, `latest-linux.yml`, `*.blockmap` | the update feed the app reads |
 
-The app carries its own Node, Beads and Git. To use the full workflow you also need Claude Code and GitButler. See [getting started](getting-started.md).
+The app carries its own Node, Beads and Git, and the Claude Code plugin, which it loads into each session it starts. To use the full workflow you also need Claude Code and GitButler. See [getting started](getting-started.md).
 
 ## Verify a download
 
