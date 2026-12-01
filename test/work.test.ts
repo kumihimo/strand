@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { liveSessions, recordEnd, recordStart } from '../src/core/sessions.ts';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ToolMissingError } from '../src/core/exec.ts';
 import type { ListedBead } from '../src/core/bd.ts';
@@ -91,6 +91,9 @@ function workCtx(list: ListedBead[], over: Partial<Config> = {}) {
     cockpit: { window: 'app', maxSessions: 4 },
     ...over,
   };
+  // The folder strand work loads the plugin from by default: the checkout or the app's resources/app.
+  const app = join(ws, 'app');
+  mkdirSync(join(app, '.claude-plugin'), { recursive: true });
   const beads = {
     async listAll() {
       calls.push('listAll');
@@ -110,8 +113,9 @@ function workCtx(list: ListedBead[], over: Partial<Config> = {}) {
     err: (s: string) => void err.push(s),
     env: { STRAND_DRY_RUN_CLAUDE: '1' },
     cwd: ws,
+    pluginRoot: app,
   } as unknown as Ctx;
-  return { ctx, calls, out, err, ws, done: () => rmSync(ws, { recursive: true, force: true }) };
+  return { ctx, calls, out, err, ws, app, plugin: ['--plugin-dir', app], done: () => rmSync(ws, { recursive: true, force: true }) };
 }
 
 const CLAUDE_EXE = String.raw`C:\Users\me\.local\bin\claude.exe`;
@@ -138,7 +142,7 @@ test('work prints the claude command, with claude as the default', async () => {
   const t = workCtx([bead('sub-a1', { status: 'in_progress' })]);
   try {
     assert.equal(await work(['sub-a1'], t.ctx), 0);
-    assert.match(t.out[0]!, /^claude --session-id [0-9a-f-]{36} --model opus --effort high --name "sub-a1 title sub-a1"$/);
+    assert.match(t.out[0]!, /^claude --session-id [0-9a-f-]{36} --model opus --effort high --plugin-dir \S+ --name "sub-a1 title sub-a1"$/);
     assert.equal(t.out[1], `cwd: ${join(t.ws, 'svc')}`);
     assert.ok(!t.calls.includes('claim sub-a1'), 'already in progress');
   } finally {
@@ -153,19 +157,19 @@ test('work args: plain, --specify and --resume', async () => {
   try {
     await work(['sub-a1', '--json'], t.ctx);
     const plain = JSON.parse(t.out.pop()!);
-    assert.deepEqual(plain.args, ['--session-id', plain.sessionId, '--model', 'opus', '--effort', 'high', '--name', 'sub-a1 title sub-a1']);
+    assert.deepEqual(plain.args, ['--session-id', plain.sessionId, '--model', 'opus', '--effort', 'high', ...t.plugin, '--name', 'sub-a1 title sub-a1']);
 
     await work(['sub-a1', '--specify', '--json'], t.ctx);
     const spec = JSON.parse(t.out.pop()!);
     // No plan mode: the Specify session saves the spec to the bead and stops for approval.
-    assert.deepEqual(spec.args, ['--session-id', spec.sessionId, '--model', 'opus', '--effort', 'high', '--name', 'sub-a1 title sub-a1', '/strand:work sub-a1']);
+    assert.deepEqual(spec.args, ['--session-id', spec.sessionId, '--model', 'opus', '--effort', 'high', ...t.plugin, '--name', 'sub-a1 title sub-a1', '/strand:work sub-a1']);
     assert.ok(!spec.args.includes('--permission-mode'));
 
     recordStart(join(t.ws, 'tracker'), { sessionId: SID_A, beadId: 'sub-a1' });
     const before = readdirSync(join(t.ws, 'tracker', '.strand', 'sessions')).sort();
     await work(['sub-a1', '--resume', SID_A, '--json'], t.ctx);
     const res = JSON.parse(t.out.pop()!);
-    assert.deepEqual(res.args, ['--resume', SID_A, '--model', 'opus', '--effort', 'high', '--name', 'sub-a1 title sub-a1']);
+    assert.deepEqual(res.args, ['--resume', SID_A, '--model', 'opus', '--effort', 'high', ...t.plugin, '--name', 'sub-a1 title sub-a1']);
     assert.equal(res.sessionId, SID_A);
     assert.ok(!res.args.includes('--session-id'));
     assert.deepEqual(readdirSync(join(t.ws, 'tracker', '.strand', 'sessions')).sort(), before, 'no new session record');
@@ -198,14 +202,14 @@ test('work passes each existing context folder as --add-dir, before the plan pro
     const plain = JSON.parse(t.out.pop()!);
     const docs = join(t.ws, 'docs');
     const lib = join(t.ws, 'lib');
-    assert.deepEqual(plain.args, ['--session-id', plain.sessionId, '--model', 'opus', '--effort', 'high', '--add-dir', docs, '--add-dir', lib, '--name', 'sub-a1 title sub-a1']);
+    assert.deepEqual(plain.args, ['--session-id', plain.sessionId, '--model', 'opus', '--effort', 'high', '--add-dir', docs, '--add-dir', lib, ...t.plugin, '--name', 'sub-a1 title sub-a1']);
     assert.deepEqual(t.err, ['warning: context folders not found, skipped: gone, old']);
 
     await work(['sub-a1', '--specify', '--json'], t.ctx);
     const spec = JSON.parse(t.out.pop()!);
     // --add-dir takes several values: another option must follow it, or it would swallow the prompt. With
     // context folders and no plugin dir, --name (one value) sits between them.
-    assert.deepEqual(spec.args, ['--session-id', spec.sessionId, '--model', 'opus', '--effort', 'high', '--add-dir', docs, '--add-dir', lib, '--name', 'sub-a1 title sub-a1', '/strand:work sub-a1']);
+    assert.deepEqual(spec.args, ['--session-id', spec.sessionId, '--model', 'opus', '--effort', 'high', '--add-dir', docs, '--add-dir', lib, ...t.plugin, '--name', 'sub-a1 title sub-a1', '/strand:work sub-a1']);
     assert.notEqual(spec.args.at(-3), lib, 'no --add-dir value just before the prompt');
   } finally {
     t.done();
@@ -221,7 +225,7 @@ test('work on win32 skips a context folder that names the primary in another cas
     await work(['sub-a1', '--json'], t.ctx);
     const r = JSON.parse(t.out.pop()!);
     assert.deepEqual(r.args.slice(6, 8), ['--add-dir', join(t.ws, 'Docs')]);
-    assert.equal(r.args.length, 10);
+    assert.equal(r.args.length, 12);
     assert.deepEqual(t.err, []);
   } finally {
     t.done();
@@ -241,7 +245,52 @@ test('work loads the plugin from STRAND_PLUGIN_DIR when it holds .claude-plugin,
 
     delete t.ctx.env.STRAND_PLUGIN_DIR;
     await work(['sub-a1', '--json'], t.ctx);
-    assert.ok(!JSON.parse(t.out.pop()!).args.includes('--plugin-dir'), 'unset: no flag');
+    assert.deepEqual(JSON.parse(t.out.pop()!).args.slice(6, 8), t.plugin, 'unset: the plugin beside the CLI');
+  } finally {
+    t.done();
+  }
+});
+
+test('work loads the plugin from its own folder with no STRAND_PLUGIN_DIR, so the app needs no user-scope plugin', async () => {
+  const t = workCtx([bead('sub-a1', { status: 'in_progress' })]);
+  try {
+    await work(['sub-a1', '--specify', '--json'], t.ctx);
+    const spec = JSON.parse(t.out.pop()!);
+    assert.deepEqual(spec.args.slice(2), ['--model', 'opus', '--effort', 'high', '--plugin-dir', t.app, '--name', 'sub-a1 title sub-a1', '/strand:work sub-a1']);
+    assert.deepEqual(t.err, []);
+  } finally {
+    t.done();
+  }
+});
+
+test('work warns once and passes no flag when its own folder has no .claude-plugin', async () => {
+  const t = workCtx([bead('sub-a1', { status: 'in_progress' })]);
+  rmSync(join(t.app, '.claude-plugin'), { recursive: true });
+  try {
+    assert.equal(await work(['sub-a1', '--json'], t.ctx), 0);
+    assert.ok(!JSON.parse(t.out.pop()!).args.includes('--plugin-dir'));
+    assert.deepEqual(t.err, [`warning: ${t.app} has no .claude-plugin folder; the plugin is not loaded`]);
+  } finally {
+    t.done();
+  }
+});
+
+test('work puts the bundled Node and bd at the front of the session PATH, and leaves PATH alone without them', async () => {
+  const t = workCtx([bead('sub-a1', { status: 'in_progress' })]);
+  try {
+    t.ctx.env.PATH = '/usr/bin';
+    await work(['sub-a1', '--json'], t.ctx);
+    assert.equal(JSON.parse(t.out.pop()!).env.PATH, undefined, 'nothing bundled: the PATH is not touched');
+
+    const exe = process.platform === 'win32' ? 'node.exe' : 'node';
+    for (const f of [join(t.app, 'vendor', 'node', exe), join(t.app, 'vendor', 'bd', process.platform === 'win32' ? 'bd.exe' : 'bd')]) {
+      mkdirSync(dirname(f), { recursive: true });
+      writeFileSync(f, '');
+      chmodSync(f, 0o755);
+    }
+    await work(['sub-a1', '--json'], t.ctx);
+    const sep = process.platform === 'win32' ? ';' : ':';
+    assert.equal(JSON.parse(t.out.pop()!).env.PATH, [join(t.app, 'vendor', 'node'), join(t.app, 'vendor', 'bd'), '/usr/bin'].join(sep));
   } finally {
     t.done();
   }
@@ -309,7 +358,7 @@ test('work uses the configured model and effort, in all three modes', async () =
     await work(['sub-a1', '--specify', '--json'], t.ctx);
     assert.deepEqual(JSON.parse(t.out.pop()!).args.slice(2, 6), ['--model', 'sonnet', '--effort', 'max']);
     await work(['sub-a1', '--resume', SID_A, '--json'], t.ctx);
-    assert.deepEqual(JSON.parse(t.out.pop()!).args, ['--resume', SID_A, '--model', 'sonnet', '--effort', 'max', '--name', 'sub-a1 title sub-a1']);
+    assert.deepEqual(JSON.parse(t.out.pop()!).args, ['--resume', SID_A, '--model', 'sonnet', '--effort', 'max', ...t.plugin, '--name', 'sub-a1 title sub-a1']);
   } finally {
     t.done();
   }
@@ -320,16 +369,16 @@ test('work passes no flag for a value of default, each one on its own', async ()
   try {
     await work(['sub-a1', '--specify', '--json'], t.ctx);
     const both = JSON.parse(t.out.pop()!);
-    assert.deepEqual(both.args, ['--session-id', both.sessionId, '--name', 'sub-a1 title sub-a1', '/strand:work sub-a1']);
+    assert.deepEqual(both.args, ['--session-id', both.sessionId, ...t.plugin, '--name', 'sub-a1 title sub-a1', '/strand:work sub-a1']);
     t.ctx.config.claudeEffort = 'low';
     await work(['sub-a1', '--json'], t.ctx);
     const effortOnly = JSON.parse(t.out.pop()!);
-    assert.deepEqual(effortOnly.args, ['--session-id', effortOnly.sessionId, '--effort', 'low', '--name', 'sub-a1 title sub-a1']);
+    assert.deepEqual(effortOnly.args, ['--session-id', effortOnly.sessionId, '--effort', 'low', ...t.plugin, '--name', 'sub-a1 title sub-a1']);
     t.ctx.config.claudeModel = 'opus';
     t.ctx.config.claudeEffort = 'default';
     await work(['sub-a1', '--json'], t.ctx);
     const modelOnly = JSON.parse(t.out.pop()!);
-    assert.deepEqual(modelOnly.args, ['--session-id', modelOnly.sessionId, '--model', 'opus', '--name', 'sub-a1 title sub-a1']);
+    assert.deepEqual(modelOnly.args, ['--session-id', modelOnly.sessionId, '--model', 'opus', ...t.plugin, '--name', 'sub-a1 title sub-a1']);
   } finally {
     t.done();
   }
@@ -367,13 +416,13 @@ test('work --session-id starts the new session under the given id, with or witho
     await work(['sub-a1', '--session-id', SID_B, '--json'], t.ctx);
     const plain = JSON.parse(t.out.pop()!);
     assert.equal(plain.sessionId, SID_B);
-    assert.deepEqual(plain.args, ['--session-id', SID_B, '--model', 'opus', '--effort', 'high', '--name', 'sub-a1 title sub-a1']);
+    assert.deepEqual(plain.args, ['--session-id', SID_B, '--model', 'opus', '--effort', 'high', ...t.plugin, '--name', 'sub-a1 title sub-a1']);
     assert.deepEqual(liveSessions(tracker).map((s) => s.sessionId), [SID_B]);
     assert.deepEqual(readBinding(tracker, SID_B), { bead: 'sub-a1', lastStage: 'specify' });
 
     await work(['sub-a1', '--specify', '--session-id', SID_A, '--json'], t.ctx);
     const spec = JSON.parse(t.out.pop()!);
-    assert.deepEqual(spec.args, ['--session-id', SID_A, '--model', 'opus', '--effort', 'high', '--name', 'sub-a1 title sub-a1', '/strand:work sub-a1']);
+    assert.deepEqual(spec.args, ['--session-id', SID_A, '--model', 'opus', '--effort', 'high', ...t.plugin, '--name', 'sub-a1 title sub-a1', '/strand:work sub-a1']);
   } finally {
     t.done();
   }

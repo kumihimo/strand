@@ -99,15 +99,19 @@ export function runTool(name: Vendored, args: string[], opts: RunOptions = {}): 
 }
 
 /**
- * A copy of `env` with the bundled bd's folder at the front of PATH, for a Claude session the cockpit starts
- * (the skill runs `bd -C ...`). `env` itself when bd is not bundled. git on PATH stays the user's own.
+ * The PATH for a Claude session Strand starts, as `{ <PATH key>: value }`: the folders of the bundled Node and bd
+ * at the front, since the plugin's commands and skill run `node` and `bd -C ...` (ADR 0031). `{}` when neither is
+ * bundled. git on PATH stays the user's own.
  */
-export function bundledBdPath(env: NodeJS.ProcessEnv, o: Omit<ResolveOptions, 'env'> = {}): NodeJS.ProcessEnv {
+export function bundledSessionPath(env: NodeJS.ProcessEnv, o: Omit<ResolveOptions, 'env'> = {}): Record<string, string> {
   const platform = o.platform ?? process.platform;
-  const bd = resolveTool('bd', { ...o, platform, env });
-  if (!bd.bundled) return env;
+  const front = (['node', 'bd'] as const)
+    .map((name) => resolveTool(name, { ...o, platform, env }))
+    .filter((t) => t.bundled)
+    .map((t) => path.dirname(t.cmd));
+  if (front.length === 0) return {};
   const win = platform === 'win32';
   const key = pathKey(env, win);
   const rest = env[key];
-  return { ...env, [key]: [path.dirname(bd.cmd), ...(rest ? [rest] : [])].join(win ? ';' : ':') };
+  return { [key]: [...front, ...(rest ? [rest] : [])].join(win ? ';' : ':') };
 }

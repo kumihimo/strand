@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { bundledBdPath, resolveTool, vendorPlatform, type Vendored } from '../src/core/vendor.ts';
+import { bundledSessionPath, resolveTool, vendorPlatform, type Vendored } from '../src/core/vendor.ts';
 
 function root(files: string[]): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'strand-vendor-'));
@@ -89,17 +89,30 @@ test('AT-5 a vendor folder for one tool does not bundle the others', () => {
   }
 });
 
-test('bundledBdPath puts vendor/bd at the front of PATH only when bd is bundled', () => {
-  const r = root(['vendor/bd/bd']);
+test('bundledSessionPath puts the bundled Node and bd folders at the front of PATH, only those bundled', () => {
+  const both = root(['vendor/node/node', 'vendor/bd/bd', 'vendor/git/bin/git']);
+  const bdOnly = root(['vendor/bd/bd']);
   const none = root([]);
   try {
     const env: NodeJS.ProcessEnv = { PATH: '/usr/bin', HOME: '/h' };
-    assert.deepEqual(bundledBdPath(env, { root: r, platform: 'linux' }), { PATH: `${path.join(r, 'vendor', 'bd')}:/usr/bin`, HOME: '/h' });
+    assert.deepEqual(bundledSessionPath(env, { root: both, platform: 'linux' }), {
+      PATH: `${path.join(both, 'vendor', 'node')}:${path.join(both, 'vendor', 'bd')}:/usr/bin`,
+    });
+    assert.deepEqual(bundledSessionPath(env, { root: bdOnly, platform: 'linux' }), { PATH: `${path.join(bdOnly, 'vendor', 'bd')}:/usr/bin` });
+    assert.deepEqual(bundledSessionPath(env, { root: none, platform: 'linux' }), {});
     assert.deepEqual(env, { PATH: '/usr/bin', HOME: '/h' }, 'the input env is not changed');
-    assert.equal(bundledBdPath(env, { root: none, platform: 'linux' }), env);
+  } finally {
+    for (const r of [both, bdOnly, none]) rmSync(r, { recursive: true, force: true });
+  }
+});
+
+test('bundledSessionPath on Windows keeps the PATH key in use and joins with ;', () => {
+  const r = root(['vendor/node/node.exe']);
+  try {
+    assert.deepEqual(bundledSessionPath({ Path: 'C:\\Windows' }, { root: r, platform: 'win32' }), { Path: `${path.join(r, 'vendor', 'node')};C:\\Windows` });
+    assert.deepEqual(bundledSessionPath({}, { root: r, platform: 'win32' }), { Path: path.join(r, 'vendor', 'node') });
   } finally {
     rmSync(r, { recursive: true, force: true });
-    rmSync(none, { recursive: true, force: true });
   }
 });
 
