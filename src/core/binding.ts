@@ -120,6 +120,38 @@ export function bindingsFor(trackerDir: string, beadId: string): { sessionId: st
   return out;
 }
 
+/**
+ * Clear the bead and the state that belongs to it from every session bound to it: `none`, `epic`, `appTitle` and
+ * the rest stay. Each unbind stands alone: one that fails does not stop the others, and nothing is thrown (the
+ * caller's write has happened). The counts say how many worked.
+ */
+export function unbindBead(trackerDir: string, beadId: string): { unbound: number; failed: number } {
+  let bound: ReturnType<typeof bindingsFor>;
+  try {
+    bound = bindingsFor(trackerDir, beadId);
+  } catch {
+    return { unbound: 0, failed: 1 };
+  }
+  let unbound = 0;
+  let failed = 0;
+  for (const { sessionId } of bound) {
+    try {
+      patchBinding(trackerDir, sessionId, {
+        bead: undefined,
+        approved: undefined,
+        dirty: undefined,
+        nagged: undefined,
+        lastStage: undefined,
+        specEditedAt: undefined,
+      });
+      unbound++;
+    } catch {
+      failed++;
+    }
+  }
+  return { unbound, failed };
+}
+
 /** What SessionEnd leaves on `/clear` for the next session in the same folder. */
 export type Handover = { cwd: string; bead: string; epic?: string; at: string; from?: string };
 
