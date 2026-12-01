@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { baseEnv } from './fixtures/env.ts';
 import { buildCtx, type Ctx } from '../src/cli/ctx.ts';
@@ -9,13 +8,14 @@ import { createServer } from '../src/cockpit/server.ts';
 import type { SetupDeps } from '../src/cockpit/setup-routes.ts';
 import { MINIMUM_VERSIONS, REQUIRED_TOOLS, TOOL_NAMES, type ToolName, type ToolState } from '../src/core/tools.ts';
 import type { OfferedTool } from '../src/core/offered.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const TOKEN = 'f'.repeat(64);
 const H = { 'x-strand-key': TOKEN };
 const HOST = '127.0.0.1:4100';
 
 function sandbox() {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-cockpit-setup-'));
+  const ws = tmpDir('strand-cockpit-setup-');
   const cfgDir = join(ws, 'cfg');
   mkdirSync(cfgDir);
   mkdirSync(join(ws, 'tracker'));

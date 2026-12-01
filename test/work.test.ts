@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { liveSessions, recordEnd, recordStart } from '../src/core/sessions.ts';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -15,6 +15,7 @@ import { launchInteractive, type SpawnFn } from '../src/cli/launch.ts';
 import { main as work } from '../src/cli/commands/work.ts';
 import { errorMessage } from '../src/cli/strand.ts';
 import type { Ctx } from '../src/cli/ctx.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 test('a missing tool prints its hint exactly once', () => {
   const hint = 'Install claude and make sure it is on PATH';
@@ -77,7 +78,7 @@ const APPROVED = 'plan-approved 2026-11-20T10:00:00.000Z';
 const IN_REVIEW = { notes: APPROVED, acceptance_criteria: '- [x] a (verified: ok)', labels: ['pr:acme/svc#1'] };
 
 function workCtx(list: ListedBead[], over: Partial<Config> = {}) {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-work-'));
+  const ws = tmpDir('strand-work-');
   mkdirSync(join(ws, 'svc'));
   const calls: string[] = [];
   const out: string[] = [];

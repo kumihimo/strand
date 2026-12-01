@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ListedBead } from '../src/core/bd.ts';
 import { acceptCriteria, approveSpec, criteriaChanged, recordBaseline, requestChanges } from '../src/core/approve.ts';
 import { criteriaHash } from '../src/core/criteria-hash.ts';
 import { criteriaBaseline, planApprovedAt } from '../src/core/facts.ts';
 import { readBinding, writeBinding } from '../src/core/binding.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const CRIT = '- [ ] Plan 404s (check: make test)\n- [ ] Plan lists (check: make test)';
 const NOW = new Date('2026-11-23T10:00:00.000Z');
@@ -35,7 +35,7 @@ function fake(initial: ListedBead[]) {
 }
 
 function ctx(f: ReturnType<typeof fake>, o: { mode?: 'warn' | 'refuse'; build?: number; review?: number } = {}) {
-  const trackerDir = mkdtempSync(join(tmpdir(), 'strand-approve-'));
+  const trackerDir = tmpDir('strand-approve-');
   const config = { trackerDir, wip: { build: o.build ?? 3, review: o.review ?? 3, mode: o.mode ?? 'warn' } };
   return { c: { beads: f.beads, config } as never, trackerDir, done: () => rmSync(trackerDir, { recursive: true, force: true }) };
 }

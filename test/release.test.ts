@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ListedBead } from '../src/core/bd.ts';
 import { readBinding, writeBinding } from '../src/core/binding.ts';
 import { releaseClaim } from '../src/core/release.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 function bead(id: string, o: Partial<ListedBead> = {}): ListedBead {
   return { id, title: id, status: 'in_progress', priority: 2, issue_type: 'task', labels: [], dependencies: [], ...o };
@@ -17,7 +17,7 @@ function setup(rows: ListedBead[]) {
     listAll: async () => rows,
     setStatus: async (id: string, s: string) => void statuses.push([id, s]),
   };
-  const trackerDir = mkdtempSync(join(tmpdir(), 'strand-release-'));
+  const trackerDir = tmpDir('strand-release-');
   const c = { beads, config: { trackerDir } } as never;
   return { c, statuses, trackerDir, done: () => rmSync(trackerDir, { recursive: true, force: true }) };
 }

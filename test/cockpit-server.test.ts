@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { get as httpGet } from 'node:http';
 import assert from 'node:assert/strict';
 import { baseEnv } from './fixtures/env.ts';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -16,9 +16,10 @@ import { recordEnd, recordStart, sessionsFor, writeEntry } from '../src/core/ses
 import { instanceFile, readInstance, writeInstance } from '../src/cockpit/instance.ts';
 import type { DesktopApp, SpawnDesktop } from '../src/cockpit/desktop.ts';
 import type { BdRun } from '../src/core/tracker.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 function sandboxEnv(): NodeJS.ProcessEnv {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-'));
+  const ws = tmpDir('strand-');
   // An existing install: the workspace's tracker has its Beads folder (no bd runs against it here).
   mkdirSync(join(ws, 'tracker', '.beads'), { recursive: true });
   const cfg = join(ws, 'config');
@@ -102,7 +103,7 @@ test('with the cookie, / shows the not-built page when uiDir is missing', async 
 });
 
 test('built UI is served with the cookie and refused without it', async () => {
-  const ui = mkdtempSync(join(tmpdir(), 'strand-ui-'));
+  const ui = tmpDir('strand-ui-');
   writeFileSync(join(ui, 'index.html'), '<h1>cockpit ui</h1>');
   writeFileSync(join(ui, 'app.js'), 'console.log(1)');
   const s = await app(ui);
@@ -531,7 +532,7 @@ test('Host matching is case-insensitive and a hosts list is enforced (fails clos
 });
 
 test('framing is refused: pages, static assets, 401s and API replies carry X-Frame-Options DENY', async () => {
-  const ui = mkdtempSync(join(tmpdir(), 'strand-ui-'));
+  const ui = tmpDir('strand-ui-');
   writeFileSync(join(ui, 'index.html'), '<h1>cockpit ui</h1>');
   writeFileSync(join(ui, 'app.js'), 'console.log(1)');
   const board = { cards: [], wip: { build: 0, review: 0, limits: { build: 3, review: 3 } } };
@@ -571,7 +572,7 @@ test('UI not built: the page and strand cockpit both say exactly how to build it
   const { close } = await startCockpit({ ctx, port: 0, open: false, uiDir: join(tmpdir(), 'strand-no-such-ui-dir') });
   await close();
   assert.deepEqual(errs, [hint]);
-  const ui = mkdtempSync(join(tmpdir(), 'strand-ui-'));
+  const ui = tmpDir('strand-ui-');
   writeFileSync(join(ui, 'index.html'), '<h1>ui</h1>');
   const built = await startCockpit({ ctx, port: 0, open: false, uiDir: ui });
   await built.close();

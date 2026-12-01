@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { readBinding, writeBinding } from '../src/core/binding.ts';
 import type { Binding } from '../src/core/binding.ts';
@@ -9,6 +8,7 @@ import type { ListedBead } from '../src/core/bd.ts';
 import { recordStart, sessionsFor } from '../src/core/sessions.ts';
 import { onStop } from '../src/hooks/stop.ts';
 import type { StopDeps } from '../src/hooks/stop.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 function bead(id: string, over: Partial<ListedBead> = {}): ListedBead {
   return { id, title: `title ${id}`, status: 'in_progress', priority: 2, issue_type: 'task', labels: [], dependencies: [], ...over };
@@ -20,7 +20,7 @@ const VERIFIED = '- [x] It works (verified: make test passed)';
 type World = { beads?: ListedBead[]; merged?: number[]; changeId?: string[]; failClose?: boolean; failSnapshot?: boolean; entrypoint?: string };
 
 function setup(w: World = {}) {
-  const trackerDir = mkdtempSync(join(tmpdir(), 'strand-stop-'));
+  const trackerDir = tmpDir('strand-stop-');
   const calls: string[] = [];
   const list = w.beads ?? [];
   const deps: StopDeps = {

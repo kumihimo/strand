@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import afterPack from '../scripts/after-pack.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const hooks = readFileSync(path.join(import.meta.dirname, '..', 'hooks', 'hooks.json'), 'utf8');
 
 function packed(platform: 'linux' | 'win32', vendorFor: string, tools = ['node', 'bd', 'git']): string {
-  const out = mkdtempSync(path.join(tmpdir(), 'strand-afterpack-'));
+  const out = tmpDir('strand-afterpack-');
   const app = path.join(out, 'resources', 'app');
   const win = platform === 'win32';
   const exe: Record<string, string> = { node: win ? 'node/node.exe' : 'node/node', bd: win ? 'bd/bd.exe' : 'bd/bd', git: win ? 'git/cmd/git.exe' : 'git/bin/git' };

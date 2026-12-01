@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import type { Beads, ListedBead } from '../src/core/bd.ts';
@@ -12,6 +11,7 @@ import { planMigration, formatPlan, readOldBindings } from '../src/core/migrate.
 import type { MigrationPlan } from '../src/core/migrate.ts';
 import { main } from '../src/cli/commands/migrate.ts';
 import type { Ctx } from '../src/cli/ctx.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const bead = (id: string, over: Partial<ListedBead> = {}): ListedBead => ({
   id,
@@ -129,7 +129,7 @@ test('formatPlan says a safety export comes first, when it is given the tracker 
 
 // --- command, against temp state only -------------------------------------------------
 
-const tmp = () => mkdtempSync(path.join(tmpdir(), 'strand-mig-'));
+const tmp = () => tmpDir('strand-mig-');
 const git = (cwd: string, ...a: string[]) => spawnSync('git', a, { cwd, encoding: 'utf8' });
 
 type Rig = {

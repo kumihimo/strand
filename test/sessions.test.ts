@@ -1,13 +1,13 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { recordStart, recordEnd, recordResume, endTerminalSession, beadForSession, pendingArchives, liveSessions, writeEntry, sessionsFor, markNeedsYou, clearNeedsYou } from '../src/core/sessions.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 let dir = '';
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'strand-sessions-'));
+  dir = tmpDir('strand-sessions-');
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 

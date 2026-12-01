@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { getGiteaToken, osKeyring, setGiteaToken } from '../src/core/secrets.ts';
 import { baseEnv, runWith } from './fixtures/env.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 import type { Keyring } from '../src/core/secrets.ts';
 
 /** An in-memory keyring keyed by `service/account`; `fail` makes every call throw, like a locked keychain. */
@@ -79,7 +79,7 @@ console.log(JSON.stringify({ token: getGiteaToken({}) ?? null, set }));
 `;
 
 test('R1 the cockpit and CLI import without the keyring binding, and the token reads as absent', async () => {
-  const home = mkdtempSync(path.join(tmpdir(), 'strand-nokeyring-'));
+  const home = tmpDir('strand-nokeyring-');
   try {
     const env = { ...baseEnv(), HOME: home, USERPROFILE: home, APPDATA: home, XDG_CONFIG_HOME: home, STRAND_WORKSPACE: home };
     const r = await runWith(process.execPath, ['--input-type=module', '-e', NO_KEYRING], { env });

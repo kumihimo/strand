@@ -4,8 +4,7 @@ import { baseEnv } from './fixtures/env.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readBinding, writeBinding } from '../src/core/binding.ts';
@@ -18,6 +17,7 @@ import type { HookDeps } from '../src/hooks/common.ts';
 import { onUserPromptSubmit } from '../src/hooks/prompt.ts';
 import { onSessionEnd, onSessionStart } from '../src/hooks/session.ts';
 import { onStop } from '../src/hooks/stop.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 // --- fixtures ---------------------------------------------------------------------------------
 
@@ -43,7 +43,7 @@ type World = {
 };
 
 function setup(w: World = {}) {
-  const trackerDir = mkdtempSync(join(tmpdir(), 'strand-hooks-'));
+  const trackerDir = tmpDir('strand-hooks-');
   const calls: string[] = [];
   const list = w.beads ?? [];
   const deps: HookDeps = {
@@ -361,7 +361,7 @@ test('/strand:work with an unknown bead throws and records nothing', async () =>
 });
 
 test('/strand:work warns when the session folder is not the bead repo folder', async () => {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-hook-cwd-'));
+  const ws = tmpDir('strand-hook-cwd-');
   const t = setup({ beads: [bead('sub-a1', { labels: ['repo:orders'] })], workspaceRoot: ws });
   try {
     mkdirSync(join(ws, 'orders'));
@@ -857,7 +857,7 @@ test('notification: a bad session id or an unreadable tracker folder never throw
 });
 
 test('real process: notification marks an indexed session, prints nothing and makes no bd call', () => {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-hook-ws-'));
+  const ws = tmpDir('strand-hook-ws-');
   try {
     recordStart(join(ws, 'tracker'), { sessionId: 's1', beadId: 'bd-1' });
     const r = spawnSync(process.execPath, [join(HOOKS, 'notification.ts')], {
@@ -969,7 +969,7 @@ const HOOKS = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'src', 'h
 
 /** Env for a real hook process: every config location points into a temp dir, never the real config. */
 function hookEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
-  const home = mkdtempSync(join(tmpdir(), 'strand-hook-home-'));
+  const home = tmpDir('strand-hook-home-');
   const env: NodeJS.ProcessEnv = {
     ...baseEnv(),
     HOME: home,
@@ -992,7 +992,7 @@ test('real process: session-end with invalid stdin exits 0', () => {
 });
 
 test('real process: session-end with bd missing from PATH exits 0 with a stderr message', () => {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-hook-ws-'));
+  const ws = tmpDir('strand-hook-ws-');
   try {
     recordStart(join(ws, 'tracker'), { sessionId: 's1', beadId: 'bd-1' });
     const r = spawnSync(process.execPath, [join(HOOKS, 'session-end.ts')], {
@@ -1009,7 +1009,7 @@ test('real process: session-end with bd missing from PATH exits 0 with a stderr 
 });
 
 test('real process: user-prompt-submit with no binding prints the reminder without calling bd', () => {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-hook-ws-'));
+  const ws = tmpDir('strand-hook-ws-');
   try {
     const r = spawnSync(process.execPath, [join(HOOKS, 'user-prompt-submit.ts')], {
       input: JSON.stringify({ session_id: 's1', prompt: 'hi', cwd: ws }),
@@ -1024,7 +1024,7 @@ test('real process: user-prompt-submit with no binding prints the reminder witho
 });
 
 test('real process: stop with no binding exits 0 and prints nothing', () => {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-hook-ws-'));
+  const ws = tmpDir('strand-hook-ws-');
   try {
     const r = spawnSync(process.execPath, [join(HOOKS, 'stop-entry.ts')], {
       input: JSON.stringify({ session_id: 's1', cwd: ws }),
@@ -1040,7 +1040,7 @@ test('real process: stop with no binding exits 0 and prints nothing', () => {
 });
 
 test('real process: session-start with bd missing from PATH exits 0', () => {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-hook-ws-'));
+  const ws = tmpDir('strand-hook-ws-');
   try {
     const r = spawnSync(process.execPath, [join(HOOKS, 'session-start.ts')], {
       input: JSON.stringify({ session_id: 's1', source: 'startup', cwd: ws }),
@@ -1054,7 +1054,7 @@ test('real process: session-start with bd missing from PATH exits 0', () => {
 });
 
 test('real process budget: user-prompt-submit and stop with no binding, median under 2 s', () => {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-hook-ws-'));
+  const ws = tmpDir('strand-hook-ws-');
   try {
     const env = hookEnv({ PATH: '', Path: '', STRAND_WORKSPACE: ws });
     for (const [file, input] of [

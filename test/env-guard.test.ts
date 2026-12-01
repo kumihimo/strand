@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { baseEnv } from './fixtures/env.ts';
 
 const DIR = import.meta.dirname;
@@ -64,4 +65,11 @@ test('baseEnv drops STRAND_CONFIG_DIR and every SDLC_* in any case and keeps the
       else process.env[k] = saved[k];
     }
   }
+});
+
+test('every test process points GitButler at a throwaway data folder (npm test loads test/setup.ts)', () => {
+  const dir = process.env.E2E_TEST_APP_DATA_DIR;
+  assert.ok(dir, 'run the tests with npm test, or node --test --import ./test/setup.ts');
+  assert.ok(dir.startsWith(tmpdir()), `${dir} is not a temp folder`);
+  assert.equal(baseEnv().E2E_TEST_APP_DATA_DIR, dir, 'children must inherit it');
 });

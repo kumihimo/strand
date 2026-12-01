@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseEnv } from './fixtures/env.ts';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -16,6 +16,7 @@ import type { Snapshot } from '../src/core/snapshot.ts';
 import { DEADLINE_MS, buildGateDeps, repoOfUrl, runHook } from '../src/hooks/runtime.ts';
 import type { GateDeps, HookResult } from '../src/hooks/runtime.ts';
 import { onPreToolUse } from '../src/hooks/gate.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 // --- fixtures ---------------------------------------------------------------------------------
 
@@ -41,7 +42,7 @@ type World = {
 };
 
 function setup(w: World = {}) {
-  const trackerDir = mkdtempSync(join(tmpdir(), 'strand-gate-'));
+  const trackerDir = tmpDir('strand-gate-');
   const calls = { show: 0, snapshot: 0, git: 0 };
   const list = w.beads ?? [];
   const deps: GateDeps = {
@@ -807,7 +808,7 @@ test('WIP refuse: under the limit, or in warn mode, nothing is denied', async ()
 const PRE_TOOL_USE = fileURLToPath(new URL('../src/hooks/pre-tool-use.ts', import.meta.url));
 
 test('real process: pre-tool-use denies an Edit with no binding, exit 0, median under 300 ms', () => {
-  const home = mkdtempSync(join(tmpdir(), 'strand-gate-home-'));
+  const home = tmpDir('strand-gate-home-');
   try {
     const env: NodeJS.ProcessEnv = {
       ...baseEnv(),
@@ -868,7 +869,7 @@ test('buildGateDeps: git errors throw, so the gate fails open', async () => {
 });
 
 test('buildGateDeps: a git exit code is an answer', async () => {
-  const repo = mkdtempSync(join(tmpdir(), 'strand-gate-repo-'));
+  const repo = tmpDir('strand-gate-repo-');
   const git = (...args: string[]) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
   try {
     if (git('init', '-q', '-b', 'main').status !== 0) return; // git missing: nothing to check

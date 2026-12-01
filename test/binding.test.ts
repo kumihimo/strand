@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { bindingsFor, clearBinding, clearHandover, patchBinding, readBinding, readHandover, writeBinding, writeHandover } from '../src/core/binding.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 function tracker() {
-  return mkdtempSync(join(tmpdir(), 'strand-binding-'));
+  return tmpDir('strand-binding-');
 }
 
 test('a binding round-trips and leaves no temp file behind', () => {
@@ -121,7 +121,7 @@ test('two processes writing one handover at once both succeed and leave no temp 
 });
 
 test('handovers are kept per folder and are never listed as bindings', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'strand-handover-'));
+  const dir = tmpDir('strand-handover-');
   try {
     writeHandover(dir, { cwd: String.raw`C:\dev\a`, bead: 't-1', at: '2026-11-23T12:00:00.000Z' });
     writeHandover(dir, { cwd: String.raw`C:\dev\b`, bead: 't-1', at: '2026-11-23T12:00:01.000Z' });

@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeBinding } from '../src/core/binding.ts';
 import type { ListedBead } from '../src/core/bd.ts';
@@ -9,6 +8,7 @@ import type { Snapshot } from '../src/core/snapshot.ts';
 import { auditReport } from '../src/core/audit.ts';
 import type { StackHead } from '../src/core/audit.ts';
 import { parseStackHeads } from '../src/core/but.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 function bead(id: string, over: Partial<ListedBead> = {}): ListedBead {
   return { id, title: `title ${id}`, status: 'in_progress', priority: 2, issue_type: 'task', labels: [], dependencies: [], ...over };
@@ -94,7 +94,7 @@ test('audit: every problem gets a "!" line, and the header counts branches with 
 });
 
 test('audit: the chat column shows the bound session id prefix', async () => {
-  const trackerDir = mkdtempSync(join(tmpdir(), 'strand-audit-'));
+  const trackerDir = tmpDir('strand-audit-');
   try {
     writeBinding(trackerDir, '0123456789abcdef', { bead: 'sub-aa1' });
     const s = snap([bead('sub-aa1', { labels: ['branch:ada/top'] })]);

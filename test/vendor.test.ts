@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { bundledSessionPath, resolveTool, vendorPlatform, type Vendored } from '../src/core/vendor.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 function root(files: string[]): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'strand-vendor-'));
+  const dir = tmpDir('strand-vendor-');
   for (const f of files) {
     mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
     writeFileSync(path.join(dir, f), '');

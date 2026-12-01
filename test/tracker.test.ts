@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { CUSTOM_TYPES, initBeads, type BdRun } from '../src/core/tracker.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 type Call = { args: string[]; cwd: string; env: Record<string, string> };
 
@@ -20,7 +20,7 @@ function fakeBd(fail?: string): { bd: BdRun; calls: Call[] } {
 }
 
 test('initBeads makes the folder, runs bd init and sets the custom types, with BEADS_DIR on the tracker', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'strand-tracker-'));
+  const root = tmpDir('strand-tracker-');
   try {
     const dir = join(root, 'strand', 'tracker');
     const { bd, calls } = fakeBd();
@@ -37,7 +37,7 @@ test('initBeads makes the folder, runs bd init and sets the custom types, with B
 });
 
 test('initBeads leaves a tracker with .beads alone apart from the custom types', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'strand-tracker-'));
+  const dir = tmpDir('strand-tracker-');
   try {
     mkdirSync(join(dir, '.beads'));
     const { bd, calls } = fakeBd();
@@ -49,7 +49,7 @@ test('initBeads leaves a tracker with .beads alone apart from the custom types',
 });
 
 test('initBeads throws with bd\'s message when bd init fails', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'strand-tracker-'));
+  const dir = tmpDir('strand-tracker-');
   try {
     await assert.rejects(initBeads(dir, fakeBd('init')), /bd init failed: boom/);
     assert.equal(existsSync(join(dir, '.beads')), false);

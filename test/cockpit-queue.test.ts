@@ -1,14 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseEnv } from './fixtures/env.ts';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildCtx } from '../src/cli/ctx.ts';
 import { createServer } from '../src/cockpit/server.ts';
 import { WorkQueue } from '../src/cockpit/queue-runner.ts';
 import { BdError, type ListedBead } from '../src/core/bd.ts';
 import { readQueue } from '../src/core/queue-store.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const TOKEN = 'q'.repeat(64);
 const H = { 'x-strand-key': TOKEN };
@@ -16,7 +15,7 @@ const H = { 'x-strand-key': TOKEN };
 const row = (id: string, status: string): ListedBead => ({ id, title: id, status, priority: 2, issue_type: 'task', labels: ['repo:app'], dependencies: [] });
 
 function sandboxEnv(): NodeJS.ProcessEnv {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-queue-api-'));
+  const ws = tmpDir('strand-queue-api-');
   const cfg = join(ws, 'config');
   const env: NodeJS.ProcessEnv = { ...baseEnv(), STRAND_WORKSPACE: ws, XDG_CONFIG_HOME: cfg, APPDATA: cfg, HOME: cfg, USERPROFILE: cfg };
   delete env.STRAND_GITEA_URL;
@@ -25,7 +24,7 @@ function sandboxEnv(): NodeJS.ProcessEnv {
 }
 
 async function setup(o: { beadsDown?: boolean; noQueue?: boolean } = {}) {
-  const file = join(mkdtempSync(join(tmpdir(), 'strand-queue-api-')), 'queue.json');
+  const file = join(tmpDir('strand-queue-api-'), 'queue.json');
   const beads = new Map([row('t-1', 'open'), row('t-2', 'open'), row('t-3', 'open'), row('t-wip', 'in_progress')].map((b) => [b.id, b]));
   const queue = new WorkQueue({
     file,

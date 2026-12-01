@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Bead } from '../src/core/bd.ts';
 import { criteriaHash } from '../src/core/criteria-hash.ts';
@@ -9,6 +8,7 @@ import { criteriaChanged } from '../src/core/approve.ts';
 import { StaleEditError, beadVersion, editBead } from '../src/core/edit-bead.ts';
 import { mergeAcceptance, mergeCriteria } from '../src/core/facts.ts';
 import { readBinding, writeBinding } from '../src/core/binding.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const STORY = 'As a dev, I want x, so that y';
 const NOW = new Date('2026-11-23T10:00:00.000Z');
@@ -91,7 +91,7 @@ function fake(initial: Row) {
 }
 
 function ctxFor(f: ReturnType<typeof fake>) {
-  const trackerDir = mkdtempSync(join(tmpdir(), 'strand-edit-'));
+  const trackerDir = tmpDir('strand-edit-');
   return { c: { beads: f.beads, config: { trackerDir } } as never, trackerDir, done: () => rmSync(trackerDir, { recursive: true, force: true }) };
 }
 

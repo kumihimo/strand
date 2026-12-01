@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseEnv, runWith } from './fixtures/env.ts';
 import { createServer, type Server } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from '../src/core/exec.ts';
@@ -12,6 +12,7 @@ import { buildCtx } from '../src/cli/ctx.ts';
 import { recordEnd, recordStart } from '../src/core/sessions.ts';
 import { runCli } from '../src/cli/strand.ts';
 import { main as pr } from '../src/cli/commands/pr.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const hasBd = await run('bd', ['--version']).then((r) => r.code === 0, () => false);
 const skip = hasBd ? false : 'bd not on PATH';
@@ -34,7 +35,7 @@ const APPROVED = 'plan-approved 2026-11-20T10:00:00.000Z';
 
 before(async () => {
   if (!hasBd) return;
-  ws = mkdtempSync(join(tmpdir(), 'strand-cli-'));
+  ws = tmpDir('strand-cli-');
   tracker = join(ws, 'tracker');
   repoDir = join(ws, 'orders-service');
   const cfg = join(ws, 'config');
@@ -110,7 +111,7 @@ const spawnCli = (args: string[], entry = STRAND, e: NodeJS.ProcessEnv = env) =>
 test('spawnCli gives the child exactly the sandbox env: no STRAND_CONFIG_DIR, BEADS_DIR or BEADS_ACTOR from the shell', async () => {
   const keys = ['STRAND_CONFIG_DIR', 'BEADS_DIR', 'BEADS_ACTOR'] as const;
   const saved = keys.map((k) => process.env[k]);
-  const dir = mkdtempSync(join(tmpdir(), 'strand-env-probe-'));
+  const dir = tmpDir('strand-env-probe-');
   const probe = join(dir, 'print-env.mjs');
   writeFileSync(probe, `process.stdout.write(JSON.stringify(${JSON.stringify(keys)}.map((k) => process.env[k] ?? null)));\n`);
   try {

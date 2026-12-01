@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseEnv } from './fixtures/env.ts';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { run } from '../src/core/exec.ts';
 import { buildCtx } from '../src/cli/ctx.ts';
 import { Model } from '../src/cockpit/model.ts';
 import { seedDemo, startCommands, tinyPng } from '../scripts/seed-demo.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const hasBd = await run('bd', ['--version']).then((r) => r.code === 0, () => false);
 
@@ -42,7 +42,7 @@ test('startCommands quotes paths for POSIX shells and PowerShell', () => {
 });
 
 test('seed-demo builds a workspace whose board shows the expected stages', { skip: hasBd ? false : 'bd not on PATH' }, async (t) => {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-seed-'));
+  const ws = tmpDir('strand-seed-');
   t.after(() => rmSync(ws, { recursive: true, force: true }));
   const ids = await seedDemo(ws);
   await assert.rejects(seedDemo(ws), /already exists/);

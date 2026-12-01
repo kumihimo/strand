@@ -1,18 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { sha256sums, writeSha256sums } from '../scripts/checksums.ts';
 import { baseEnv, runWith } from './fixtures/env.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const script = join(import.meta.dirname, '..', 'scripts', 'checksums.ts');
 const hex = (s: string) => createHash('sha256').update(s).digest('hex');
 
 function sandbox() {
-  const dir = mkdtempSync(join(tmpdir(), 'strand-sums-'));
+  const dir = tmpDir('strand-sums-');
   return { dir, done: () => rmSync(dir, { recursive: true, force: true }) };
 }
 

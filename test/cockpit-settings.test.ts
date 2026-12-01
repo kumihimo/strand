@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { baseEnv } from './fixtures/env.ts';
 import { buildCtx, type Ctx } from '../src/cli/ctx.ts';
 import { createServer } from '../src/cockpit/server.ts';
 import { Model } from '../src/cockpit/model.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const TOKEN = 'd'.repeat(64);
 const H = { 'x-strand-key': TOKEN };
@@ -14,7 +14,7 @@ const HOST = '127.0.0.1:4100';
 
 /** A sandboxed workspace and config folder; the config file starts as `file`. */
 function sandbox(file: unknown = { wip: { build: 3, review: 3, mode: 'warn' } }, extra: NodeJS.ProcessEnv = {}) {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-cockpit-settings-'));
+  const ws = tmpDir('strand-cockpit-settings-');
   const cfgDir = join(ws, 'cfg');
   mkdirSync(cfgDir);
   mkdirSync(join(ws, 'tracker'));
