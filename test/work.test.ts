@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { liveSessions, recordEnd, recordStart } from '../src/core/sessions.ts';
+import { liveSessions, recordEnd, recordStart, sessionsFor } from '../src/core/sessions.ts';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -487,6 +487,25 @@ test('work refuses a closed, unknown or repo-less bead', async () => {
     await assert.rejects(work(['sub-zz'], t.ctx), /bead sub-zz not found/);
     await assert.rejects(work(['sub-n1'], t.ctx), /bead sub-n1 has no repo: label/);
     assert.deepEqual(t.calls.filter((c) => c !== 'listAll'), []);
+  } finally {
+    t.done();
+  }
+});
+
+test('work stores STRAND_HOST_ID in the index entry when it is 32 lower-case hex, and ignores anything else', async () => {
+  const t = workCtx([bead('sub-a1', { status: 'in_progress' })]);
+  try {
+    const tracker = join(t.ws, 'tracker');
+    const host = 'ab'.repeat(16);
+    t.ctx.env.STRAND_HOST_ID = host;
+    await work(['sub-a1', '--session-id', SID_A, '--json'], t.ctx);
+    assert.equal(sessionsFor(tracker, 'sub-a1').find((s) => s.sessionId === SID_A)!.host, host);
+    t.ctx.env.STRAND_HOST_ID = 'NOT-A-HOST';
+    await work(['sub-a1', '--session-id', SID_B, '--json'], t.ctx);
+    assert.equal(sessionsFor(tracker, 'sub-a1').find((s) => s.sessionId === SID_B)!.host, undefined);
+    t.ctx.env.STRAND_HOST_ID = 'cd'.repeat(16);
+    await work(['sub-a1', '--resume', SID_A, '--json'], t.ctx);
+    assert.equal(sessionsFor(tracker, 'sub-a1').find((s) => s.sessionId === SID_A)!.host, 'cd'.repeat(16));
   } finally {
     t.done();
   }

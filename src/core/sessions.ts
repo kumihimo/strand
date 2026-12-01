@@ -14,7 +14,11 @@ export type SessionEntry = {
   replaces?: string;
   /** ISO time since when the session has stopped and waits for the engineer. Absent while it works, and once it ended. */
   needsYou?: string;
+  /** The id (32 lower-case hex) of the session host that runs the session, so a later host can tell its sessions from a dead host's. */
+  host?: string;
 };
+
+const HOST_ID = /^[0-9a-f]{32}$/;
 
 const SUB = 'sessions';
 
@@ -59,6 +63,8 @@ function readEntry(file: string): SessionEntry | undefined {
       assertSafeSegment(e.sessionId, 'session id');
       assertSafeSegment(e.beadId, 'bead id');
       if (e.replaces !== undefined) assertSafeSegment(e.replaces, 'session id');
+      // A malformed host is dropped, not the entry: the session stays visible.
+      if (e.host !== undefined && !(typeof e.host === 'string' && HOST_ID.test(e.host))) delete e.host;
       return e as SessionEntry;
     }
   } catch {
@@ -75,12 +81,13 @@ export function writeEntry(trackerDir: string, e: SessionEntry): void {
   writeFileSync(file, JSON.stringify(e, null, 2) + '\n');
 }
 
-export function recordStart(trackerDir: string, e: { sessionId: string; beadId: string; branch?: string; replaces?: string }): void {
+export function recordStart(trackerDir: string, e: { sessionId: string; beadId: string; branch?: string; replaces?: string; host?: string }): void {
   assertSafeSegment(e.beadId, 'bead id');
   if (e.replaces !== undefined) assertSafeSegment(e.replaces, 'session id');
   const entry: SessionEntry = { sessionId: e.sessionId, beadId: e.beadId, startedAt: new Date().toISOString() };
   if (e.branch) entry.branch = e.branch;
   if (e.replaces) entry.replaces = e.replaces;
+  if (e.host && HOST_ID.test(e.host)) entry.host = e.host;
   writeEntry(trackerDir, entry);
 }
 
@@ -101,11 +108,16 @@ export function recordEnd(
   return next;
 }
 
-/** A resumed session is live again: clear its end, and its archive mark so the longer transcript is archived on the next end. */
-export function recordResume(trackerDir: string, sessionId: string): SessionEntry | undefined {
+/**
+ * A resumed session is live again: clear its end, and its archive mark so the longer transcript is archived on the next end.
+ * `host` is the host that runs it now and replaces the old one; without a valid one the old host is dropped,
+ * since it no longer runs the session.
+ */
+export function recordResume(trackerDir: string, sessionId: string, host?: string): SessionEntry | undefined {
   const cur = readEntry(entryPath(trackerDir, sessionId));
   if (!cur) return undefined;
-  const { endedAt: _ended, archived: _archived, needsYou: _waiting, ...next } = cur;
+  const { endedAt: _ended, archived: _archived, needsYou: _waiting, host: _oldHost, ...rest } = cur;
+  const next: SessionEntry = host && HOST_ID.test(host) ? { ...rest, host } : rest;
   writeEntry(trackerDir, next);
   return next;
 }

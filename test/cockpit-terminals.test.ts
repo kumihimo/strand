@@ -9,9 +9,11 @@ import { join } from 'node:path';
 import WebSocket from 'ws';
 import { buildCtx } from '../src/cli/ctx.ts';
 import { createServer } from '../src/cockpit/server.ts';
-import { Terminals, type PtyProcess, type SpawnPty } from '../src/cockpit/pty.ts';
+import { Terminals, type PtyProcess, type SpawnPty } from '../src/host/terminals.ts';
 import { BdError, type ListedBead } from '../src/core/bd.ts';
 import { tmpDir } from './fixtures/tmp.ts';
+import { inProcess } from './fixtures/terminals.ts';
+import type { CockpitTerminals } from '../src/host/client.ts';
 
 const TOKEN = 'e'.repeat(64);
 const COOKIE = `strand_key=${TOKEN}`;
@@ -76,8 +78,21 @@ class RecordingTerminals extends Terminals {
   }
 }
 
-/** A real server on 127.0.0.1 port 0 over the real Terminals class and a fake spawn. */
-async function setup(t: TestContext, o: { maxSessions?: number; unavailable?: string; spawnError?: Error; listError?: Error } = {}) {
+/** The terminals with each attach held until `gate` resolves, as a slow host would answer; each attach's onClose goes into `closes`. */
+function gated(c: CockpitTerminals, gate?: Promise<void>, closes?: (() => void)[]): CockpitTerminals {
+  if (!gate && !closes) return c;
+  return {
+    ...c,
+    attach: async (id, onData, onExit, onClose) => {
+      await gate;
+      if (onClose) closes?.push(onClose);
+      return c.attach(id, onData, onExit, onClose);
+    },
+  };
+}
+
+/** A real server on 127.0.0.1 port 0 over the real Terminals class and a fake spawn, served async as the host serves them. */
+async function setup(t: TestContext, o: { maxSessions?: number; unavailable?: boolean; attachGate?: Promise<void>; attachCloses?: (() => void)[]; spawnError?: Error; listError?: Error } = {}) {
   const ws = tmpDir('strand-term-');
   mkdirSync(join(ws, 'app'));
   const cfg = join(ws, 'config');
@@ -104,7 +119,7 @@ async function setup(t: TestContext, o: { maxSessions?: number; unavailable?: st
   const hosts: string[] = [];
   // A UI folder that does not exist, so unknown paths get Fastify's own 404 on every PC.
   const uiDir = join(ws, 'no-ui');
-  const app = await createServer({ ctx, token: TOKEN, uiDir, allowedHosts: hosts, model: { invalidate() {} } as never, terminals, terminalsUnavailable: o.unavailable });
+  const app = await createServer({ ctx, token: TOKEN, uiDir, allowedHosts: hosts, model: { invalidate() {} } as never, terminals: terminals && gated(inProcess(terminals), o.attachGate, o.attachCloses) });
   await app.listen({ host: '127.0.0.1', port: 0 });
   // Close even when an assertion fails, so a failing test cannot keep the process alive.
   t.after(() => app.close());
@@ -323,14 +338,14 @@ test('DELETE /api/terminals/:tid stops a terminal; an unknown one is 404', async
   assert.equal((await s.api('/api/terminals/x', { method: 'DELETE' })).status, 404);
 });
 
-test('terminals unavailable: list says why, session is 503, the socket closes 1008', async (t) => {
-  const s = await setup(t, { unavailable: 'node-pty failed to load' });
+test('no terminals: list says so, session is 503, the socket closes 1008', async (t) => {
+  const s = await setup(t, { unavailable: true });
   const list = await s.api('/api/terminals');
   assert.equal(list.status, 200);
-  assert.deepEqual(await list.json(), { available: false, reason: 'node-pty failed to load', terminals: [] });
+  assert.deepEqual(await list.json(), { available: false, reason: 'terminals are not available', terminals: [] });
   const r = await s.start('t-1', { mode: 'work' });
   assert.equal(r.status, 503);
-  assert.deepEqual(await r.json(), { error: 'node-pty failed to load' });
+  assert.deepEqual(await r.json(), { error: 'terminals are not available' });
   const c = await open(s, SID);
   assert.equal((await c.closed).code, 1008);
 });
@@ -477,6 +492,21 @@ test('every socket that goes away is detached exactly once, whatever way it goes
   assert.equal((await s.api('/api/terminals')).status, 200);
 });
 
+test('a socket that closes while the attach is in flight is detached once the attach answers', async (t) => {
+  let release = () => {};
+  const s = await setup(t, { attachGate: new Promise<void>((r) => (release = r)) });
+  const { tid, pty, term } = await startOne(s);
+  const c = await open(s, tid);
+  c.sock.close();
+  await c.closed;
+  assert.equal(term.attaches, 0);
+  release();
+  await until(() => term.detaches === 1, 'detach after the late attach');
+  pty.emit('late');
+  assert.equal(term.attaches, 1);
+  assert.deepEqual(s.errs, []);
+});
+
 test('a reader that does not drain is closed with 1013, detached once, and the server keeps answering', async (t) => {
   const s = await setup(t);
   const errors = t.mock.method(console, 'error', () => {});
@@ -521,6 +551,19 @@ test('a reader that does not drain is closed with 1013, detached once, and the s
   } finally {
     sock.terminate();
   }
+});
+
+test('a host stream that closes while the terminal is live closes the socket 1013 and detaches it once', async (t) => {
+  const closes: (() => void)[] = [];
+  const s = await setup(t, { attachCloses: closes });
+  const { tid, pty, term } = await startOne(s);
+  pty.emit('hello');
+  const c = await open(s, tid);
+  await until(() => c.frames.length >= 1 && closes.length === 1, 'the scrollback');
+  closes[0]!();
+  assert.deepEqual(await c.closed, { code: 1013, reason: 'reconnect' });
+  await until(() => term.detaches === 1, 'the detach');
+  assert.equal(term.attaches, 1);
 });
 
 test('at most 8 sockets watch one terminal; the 9th closes 1013 "too many viewers"', async (t) => {
@@ -606,29 +649,4 @@ test('every terminal HTTP route needs the cookie and the cockpit Origin', async 
   assert.equal((await s.api(`/api/terminals/${SID}`, { method: 'DELETE', headers: noCookie })).status, 401);
   assert.equal((await s.api('/api/beads/t-1/session', { method: 'POST', body: { mode: 'work' }, headers: { origin: 'http://evil.test' } })).status, 403);
   assert.deepEqual(s.started, []);
-});
-
-test('AT-11 a cockpit terminal finds the tools setup installed off PATH', async () => {
-  const { cockpitTerminals } = await import('../src/cli/commands/cockpit.ts');
-  const { writeFileSync } = await import('node:fs');
-  const ws = tmpDir('strand-term-tools-');
-  const cfg = join(ws, 'cfg');
-  mkdirSync(cfg);
-  mkdirSync(join(ws, 'tracker'));
-  const but = join(ws, 'gb', 'but');
-  writeFileSync(join(cfg, 'config.json'), JSON.stringify({ butPath: but, ghPath: join(cfg, 'tools', 'gh', 'bin', 'gh') }));
-  const env = { ...baseEnv(), STRAND_WORKSPACE: ws, STRAND_CONFIG_DIR: cfg, HOME: ws, USERPROFILE: ws, XDG_CONFIG_HOME: join(ws, 'xdg'), APPDATA: join(ws, 'xdg') };
-  const ctx = buildCtx(env, { out: () => {}, err: () => {} });
-  const envs: NodeJS.ProcessEnv[] = [];
-  const spawn: SpawnPty = (_file, _args, opts) => (envs.push(opts.env), new FakePty());
-  const { terminals } = cockpitTerminals(ctx, spawn);
-  terminals.start({ beadId: 'b-1', cwd: ctx.config.trackerDir, mode: 'work' });
-  const sep = process.platform === 'win32' ? ';' : ':';
-  const key = Object.keys(envs[0]!).find((k) => k.toUpperCase() === 'PATH')!;
-  // A checkout with vendor/ fetched puts the bundled bd first (ADR 0031); the configured tools follow.
-  const { PLUGIN_ROOT } = await import('../src/core/vendor.ts');
-  const dirs = envs[0]![key]!.split(sep).filter((d) => d !== join(PLUGIN_ROOT, 'vendor', 'bd'));
-  assert.equal(dirs[0], join(ws, 'gb'));
-  assert.equal(dirs[1], join(cfg, 'tools', 'gh', 'bin'));
-  terminals.killAll();
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { TerminalInfo } from '../../src/cockpit/pty.ts';
+import type { TerminalInfo } from '../../src/host/terminals.ts';
 import { ApiError, getBoard, getSetup, getTerminals, type TerminalList } from './api.ts';
 import { notifyChanged, useOnChanged } from './changes.ts';
 import { NewBead } from './components/NewBead.tsx';

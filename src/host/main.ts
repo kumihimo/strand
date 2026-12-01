@@ -1,0 +1,330 @@
+// The session host process (RFC 0005): one per config dir. It owns the node-pty terminals, serves
+// them over a user-only Unix socket or named pipe, and exits when it has had no live session for
+// the idle time. Its entry is src/host/run.ts.
+import { randomBytes } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { createConnection, createServer, type Server, type Socket } from 'node:net';
+import { userInfo } from 'node:os';
+import path from 'node:path';
+import { Beads } from '../core/bd.ts';
+import { loadConfig, type Config } from '../core/config.ts';
+import { strandVersion } from '../core/version.ts';
+import { connectHost } from './client.ts';
+import { readHostFile, removeHostFile, writeHostFile } from './hostfile.ts';
+import { pidAlive, sweepDeadHosts, writeJournal, type JournalEntry } from './journal.ts';
+import { createLog } from './log.ts';
+import { ensurePrivateDir, hostFile, journalFile, logFile, pipePath, runDir } from './paths.ts';
+import { createRecords } from './records.ts';
+import { createHostServer, type HostServer } from './server.ts';
+import { loadNodePty, oneLine, Terminals } from './terminals.ts';
+
+/** How long the host waits with no live session before it exits. */
+export const DEFAULT_IDLE_MS = 10_000;
+/** How long a stop waits for terminals to exit and their transcripts to be archived. */
+const SETTLE_MS = 1500;
+/** How long the probe of a socket already in use waits for a host to answer. */
+const PROBE_MS = 2000;
+
+const USAGE = 'usage: node src/host/run.ts --config-dir <absolute dir> --root <absolute dir> [--idle-ms <ms>]';
+
+/** The host's arguments. */
+export type HostArgs = { configDir: string; root: string; idleMs: number };
+
+/** Parse the arguments, or return why they are bad. */
+export function parseArgs(argv: string[]): HostArgs | { error: string } {
+  const named = new Map<string, string>();
+  for (let i = 0; i < argv.length; i += 2) {
+    const k = argv[i]!;
+    const v = argv[i + 1];
+    if (!['--config-dir', '--root', '--idle-ms'].includes(k) || v === undefined || named.has(k)) return { error: `bad argument ${k}` };
+    named.set(k, v);
+  }
+  const configDir = named.get('--config-dir');
+  const root = named.get('--root');
+  if (!configDir || !path.isAbsolute(configDir)) return { error: '--config-dir must be an absolute folder' };
+  if (!root || !path.isAbsolute(root)) return { error: '--root must be an absolute folder' };
+  const idle = named.get('--idle-ms');
+  const idleMs = idle === undefined ? DEFAULT_IDLE_MS : /^\d+$/.test(idle) ? Number(idle) : NaN;
+  if (!Number.isSafeInteger(idleMs)) return { error: '--idle-ms must be a whole number of milliseconds' };
+  return { configDir: path.resolve(configDir), root: path.resolve(root), idleMs };
+}
+
+/** Listen on `pipe`; rejects with the listen error. */
+function listen(server: Server, pipe: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onError = (e: Error) => {
+      server.off('listening', onListening);
+      reject(e);
+    };
+    const onListening = () => {
+      server.off('error', onError);
+      resolve();
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(pipe);
+  });
+}
+
+/** Whether anything accepts a connection on `pipe`: `dead` only for ECONNREFUSED or ENOENT. */
+function probe(pipe: string): Promise<'alive' | 'dead' | 'unknown'> {
+  return new Promise((resolve) => {
+    const s = createConnection(pipe);
+    const timer = setTimeout(() => {
+      s.destroy();
+      resolve('unknown');
+    }, PROBE_MS);
+    s.once('connect', () => {
+      clearTimeout(timer);
+      s.destroy();
+      resolve('alive');
+    });
+    s.once('error', (e: NodeJS.ErrnoException) => {
+      clearTimeout(timer);
+      resolve(e.code === 'ECONNREFUSED' || e.code === 'ENOENT' ? 'dead' : 'unknown');
+    });
+  });
+}
+
+/** Whether a host answers on `pipe` with the key in `host.json`: a handshake and a ping within PROBE_MS. */
+async function answers(pipe: string, key: string | undefined): Promise<boolean> {
+  if (!key) return false;
+  let timer: NodeJS.Timeout | undefined;
+  const attempt = connectHost(pipe, { key }, 'control').then(async (c) => {
+    try {
+      return (await c.request('ping')).ok === true;
+    } finally {
+      c.close();
+    }
+  });
+  attempt.catch(() => {});
+  const limit = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), PROBE_MS)));
+  try {
+    return await Promise.race([attempt, limit]);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Take the pipe. On EADDRINUSE: a host that answers means this one is not needed (`running`). On
+ * POSIX a socket that refuses connections is stale: it is removed once and the listen tried again.
+ * Anything else, a second EADDRINUSE, or EADDRINUSE on win32 with no host answering, is `failed`.
+ */
+async function own(server: Server, pipe: string, configDir: string, log: (m: string) => void): Promise<'owned' | 'running' | 'failed'> {
+  const file = hostFile(configDir);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await listen(server, pipe);
+      return 'owned';
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') {
+        log(`listen on ${pipe} failed: ${oneLine(e)}`);
+        return 'failed';
+      }
+    }
+    const before = readHostFile(file)?.key;
+    if (await answers(pipe, before)) return 'running';
+    // A host that was starting may have written its file meanwhile.
+    const after = readHostFile(file)?.key;
+    if (after !== before && (await answers(pipe, after))) return 'running';
+    if (process.platform === 'win32') {
+      log(`the pipe ${pipe} is in use and no host answers on it`);
+      return 'failed';
+    }
+    if (attempt > 0) {
+      log(`the socket ${pipe} is still in use after removing it`);
+      return 'failed';
+    }
+    const state = await probe(pipe);
+    if (state !== 'dead') {
+      log(`another process holds the socket ${pipe} and does not answer as a host`);
+      return 'failed';
+    }
+    log(`removing the stale socket ${pipe}`);
+    rmSync(pipe, { force: true });
+  }
+}
+
+/** Run the host. Resolves only when it fails to start; a running host ends with `process.exit`. */
+export async function main(argv: string[]): Promise<void> {
+  const args = parseArgs(argv);
+  if ('error' in args) {
+    process.stderr.write(`${args.error}\n${USAGE}\n`);
+    process.exit(2);
+  }
+  const { configDir, root, idleMs } = args;
+  const platform = process.platform;
+  // The host and its sessions read the same config.
+  process.env.STRAND_CONFIG_DIR = configDir;
+
+  let config: Config;
+  let pipe: string;
+  try {
+    config = loadConfig({ env: process.env });
+    pipe = pipePath({ platform, env: process.env, configDir, user: userInfo().username });
+    ensurePrivateDir(runDir(configDir));
+    if (platform !== 'win32') ensurePrivateDir(path.dirname(pipe));
+  } catch (e) {
+    process.stderr.write(`strand host: ${oneLine(e)}\n`);
+    process.exit(1);
+  }
+  const log = createLog(logFile(configDir));
+  const jf = journalFile(configDir);
+  const hf = hostFile(configDir);
+
+  const hostId = randomBytes(16).toString('hex');
+  const key = randomBytes(32).toString('hex');
+  const version = strandVersion();
+
+  // Connections are held, paused, until the sweep is done and host.json names this host.
+  const sockets = new Set<Socket>();
+  const held: Socket[] = [];
+  let host: HostServer | undefined;
+  const gate = createServer({ pauseOnConnect: true }, (socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+    socket.on('error', () => {});
+    if (host) serve(socket);
+    else held.push(socket);
+  });
+  const serve = (socket: Socket) => {
+    host!.server.emit('connection', socket);
+    socket.resume();
+  };
+
+  let owned = false;
+  let terminals: Terminals | undefined;
+  let settle: ((ms: number) => Promise<void>) | undefined;
+  let idle: NodeJS.Timeout | undefined;
+  let stopping: Promise<void> | undefined;
+  let journalEntries: () => JournalEntry[] = () => [];
+
+  const stop = (code: number, why: string): Promise<void> => {
+    stopping ??= (async () => {
+      log(`stopping: ${why}`);
+      clearTimeout(idle);
+      // No start from here on: killAll below must see every session there will be.
+      host?.refuseStarts();
+      const before = host ? journalEntries() : [];
+      const step = async (what: string, fn: () => unknown) => {
+        try {
+          await fn();
+        } catch (e) {
+          log(`${what} failed: ${oneLine(e)}`);
+        }
+      };
+      // killAll records each end and asks each process to stop; settle waits a bounded moment for the exits.
+      if (terminals) await step('ending the sessions', () => terminals!.killAll());
+      if (settle) await step('waiting for the sessions', () => settle!(SETTLE_MS));
+      if (host) await step('closing the server', () => host!.close());
+      for (const s of sockets) s.destroy();
+      await step('closing the listener', () => new Promise<void>((resolve) => (gate.listening ? gate.close(() => resolve()) : resolve())));
+      // A session still alive after the settle stays in the journal, so the next host's sweep can end it. Before
+      // `host` is set (a signal during the start sweep) this host has no sessions and the journal is left as it is.
+      if (owned && host) await step('writing the journal', () => writeJournal(jf, before.filter((e) => pidAlive(e.pid))));
+      // Closing the listener removed its socket file; removing the path again could delete a newer host's socket.
+      if (owned) removeHostFile(hf, process.pid);
+      log('exit');
+      process.exit(code);
+    })();
+    return stopping;
+  };
+
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => void stop(0, sig));
+  process.on('uncaughtException', (e) => {
+    log(`uncaught exception: ${oneLine(e)}`);
+    void stop(1, 'uncaught exception');
+  });
+  process.on('unhandledRejection', (e) => {
+    log(`unhandled rejection: ${oneLine(e)}`);
+    void stop(1, 'unhandled rejection');
+  });
+
+  const pty = await loadNodePty();
+  if ('error' in pty) {
+    log(`node-pty could not load: ${pty.error}`);
+    return stop(1, 'no node-pty');
+  }
+
+  const taken = await own(gate, pipe, configDir, log);
+  if (taken === 'running') {
+    log('a host is already running for this config; this one exits');
+    return stop(0, 'already running');
+  }
+  if (taken === 'failed') return stop(1, 'could not listen');
+  owned = true;
+
+  // This process owns the pipe: settle what a dead host left before anyone is served. A host started with
+  // another environment can listen on another path; while the pid in host.json is alive, its sessions are kept.
+  const keep = [hostId];
+  const other = readHostFile(hf);
+  if (other && other.pid !== process.pid && pidAlive(other.pid)) {
+    keep.push(other.id);
+    log(`host ${other.id} named in host.json is alive (pid ${other.pid}); its sessions are not swept`);
+  }
+  await sweepDeadHosts({ configDir, keepHostIds: keep, log, env: process.env, platform });
+
+  const beads = new Beads(config.trackerDir);
+  const records = createRecords({
+    trackerDir: config.trackerDir,
+    artefactsVcs: config.artefactsVcs,
+    env: process.env,
+    comment: (id, text) => beads.comment(id, text),
+    warn: log,
+  });
+  settle = records.settle;
+  terminals = new Terminals({
+    spawn: pty.spawn,
+    nodePath: process.execPath,
+    cliPath: path.join(root, 'src', 'cli', 'strand.ts'),
+    maxSessions: config.cockpit.maxSessions,
+    env: process.env,
+    onEnded: (t) => {
+      log(`ended session ${t.sessionId} of bead ${t.beadId}`);
+      records.onEnded(t);
+    },
+    onExited: records.onExited,
+  });
+
+  /** This host's live sessions as journal entries. */
+  journalEntries = () =>
+    host!.liveSessions().map((s) => {
+      const e: JournalEntry = { hostId, sessionId: s.sessionId, beadId: s.beadId, startedAt: s.startedAt, trackerDir: config.trackerDir, pid: s.pid };
+      // node-pty makes the child a session leader on linux and darwin, so its pid is its process group.
+      if (platform !== 'win32') e.pgid = s.pid;
+      return e;
+    });
+  const arm = () => {
+    clearTimeout(idle);
+    idle = setTimeout(() => void stop(0, 'idle'), idleMs);
+  };
+  const sessionsChanged = () => {
+    if (stopping) return;
+    const entries = journalEntries();
+    if (entries.length === 0) arm();
+    else clearTimeout(idle);
+    try {
+      writeJournal(jf, entries);
+    } catch (e) {
+      log(`writing the journal failed: ${oneLine(e)}`);
+    }
+  };
+
+  host = createHostServer({
+    terminals,
+    key,
+    hostId,
+    pipe,
+    maxSessions: () => loadConfig({ env: process.env }).cockpit.maxSessions,
+    log,
+    onSessionsChanged: sessionsChanged,
+    version,
+  });
+  writeHostFile(hf, { protocol: 1, version, pid: process.pid, key, id: hostId, startedAt: new Date().toISOString() });
+  log(`started host ${hostId}, pid ${process.pid}, version ${version}, on ${pipe}`);
+  for (const s of held.splice(0)) if (!s.destroyed) serve(s);
+  arm();
+}

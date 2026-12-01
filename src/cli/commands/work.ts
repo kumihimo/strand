@@ -143,8 +143,11 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
 
   if (bead.status === 'open') await ctx.beads.claim(id);
   const sessionId = resume ?? given ?? randomUUID();
-  if (resume === undefined) recordStart(tracker, { sessionId, beadId: id, branch: beadBranch(bead) });
-  else recordResume(tracker, sessionId);
+  // The host that runs this terminal names itself in the environment; anything but 32 lower-case hex is ignored.
+  const hostEnv = ctx.env.STRAND_HOST_ID;
+  const host = hostEnv !== undefined && /^[0-9a-f]{32}$/.test(hostEnv) ? hostEnv : undefined;
+  if (resume === undefined) recordStart(tracker, { sessionId, beadId: id, branch: beadBranch(bead), host });
+  else recordResume(tracker, sessionId, host);
   // lastStage is the stage after the claim, so the first prompt after an approval says the stage changed.
   const claimed = bead.status === 'open' ? { ...bead, status: 'in_progress' } : bead;
   writeBinding(tracker, sessionId, { bead: id, lastStage: localStage(claimed) });

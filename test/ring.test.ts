@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Ring } from '../src/cockpit/ring.ts';
+import { Ring } from '../src/host/ring.ts';
 
 test('under the limit keeps everything in order', () => {
   const r = new Ring(10);

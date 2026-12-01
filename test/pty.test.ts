@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseEnv } from './fixtures/env.ts';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { basename, join, sep } from 'node:path';
 import {
   Terminals,
   TerminalLimitError,
@@ -12,7 +13,11 @@ import {
   type HelperFs,
   type PtyProcess,
   type SpawnPty,
-} from '../src/cockpit/pty.ts';
+} from '../src/host/terminals.ts';
+import { tmpDir } from './fixtures/tmp.ts';
+
+/** A real folder: start refuses one that does not exist. */
+const DIR = tmpDir('strand-pty-');
 
 type Call = { file: string; args: string[]; opts: { cwd: string; env: NodeJS.ProcessEnv; cols: number; rows: number } };
 
@@ -75,9 +80,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 test('command line is built from the mode only; a new session gets a session id made here', () => {
   const { t, calls } = setup();
-  t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
-  t.start({ beadId: 'b-2', cwd: 'C:/r', mode: 'specify' });
-  t.start({ beadId: 'b-3', cwd: 'C:/r', mode: 'resume', sessionId: SID });
+  t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
+  t.start({ beadId: 'b-2', cwd: DIR, mode: 'specify' });
+  t.start({ beadId: 'b-3', cwd: DIR, mode: 'resume', sessionId: SID });
   const made = [calls[0]!.args[4]!, calls[1]!.args[4]!];
   for (const id of made) assert.match(id, UUID);
   assert.notEqual(made[0], made[1]);
@@ -86,7 +91,7 @@ test('command line is built from the mode only; a new session gets a session id 
     ['NODE', ['CLI', 'work', 'b-2', '--session-id', made[1], '--specify']],
     ['NODE', ['CLI', 'work', 'b-3', '--resume', SID]],
   ]);
-  assert.equal(calls[0]!.opts.cwd, 'C:/r');
+  assert.equal(calls[0]!.opts.cwd, DIR);
   assert.equal(calls[0]!.opts.cols, 80);
   assert.equal(calls[0]!.opts.rows, 24);
   assert.equal(calls[0]!.opts.env.PATH, 'p');
@@ -104,13 +109,14 @@ test('the child environment drops CLAUDECODE and CLAUDE_CODE_ENTRYPOINT only, in
     maxSessions: 4,
     env: { PATH: 'p', CLAUDECODE: '1', claude_code_entrypoint: 'cli', CLAUDE_CONFIG_DIR: 'C:/cfg', CLAUDE_CODE_SSE_PORT: '9', STRAND_WORKSPACE: 'C:/w' },
   });
-  t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   assert.deepEqual(calls[0]!.opts.env, { PATH: 'p', CLAUDE_CONFIG_DIR: 'C:/cfg', CLAUDE_CODE_SSE_PORT: '9', STRAND_WORKSPACE: 'C:/w' });
 });
 
 test('start returns info and list/get/liveFor find it', () => {
   const { t } = setup();
-  const info = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const { sessionId, ...info } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
+  assert.match(sessionId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.equal(info.beadId, 'b-1');
   assert.equal(info.mode, 'work');
   assert.equal(info.exited, undefined);
@@ -122,24 +128,55 @@ test('start returns info and list/get/liveFor find it', () => {
   assert.equal(t.liveFor('other'), undefined);
 });
 
+test('a relative, missing, `..` or non-folder cwd throws invalid folder and nothing is spawned', () => {
+  const { t, calls } = setup();
+  const file = join(DIR, 'f.txt');
+  writeFileSync(file, 'x');
+  for (const cwd of ['r', '.', '../r', `${DIR}${sep}..${sep}${basename(DIR)}`, join(DIR, 'missing'), file, '']) {
+    assert.throws(() => t.start({ beadId: 'b-1', cwd, mode: 'work' }), { name: 'TerminalInputError', message: 'invalid folder' });
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('env extras are merged over the child env; setMaxSessions applies from the next start', () => {
+  const { t, calls } = setup({ maxSessions: 1 });
+  t.start({ beadId: 'b-1', cwd: DIR, mode: 'work', env: { STRAND_HOST_ID: 'h', PATH: 'q' } });
+  assert.equal(calls[0]!.opts.env.STRAND_HOST_ID, 'h');
+  assert.equal(calls[0]!.opts.env.PATH, 'q');
+  assert.throws(() => t.start({ beadId: 'b-2', cwd: DIR, mode: 'work' }), TerminalLimitError);
+  t.setMaxSessions(2);
+  t.start({ beadId: 'b-2', cwd: DIR, mode: 'work' });
+  assert.equal(calls[1]!.opts.env.STRAND_HOST_ID, undefined);
+  assert.deepEqual(t.liveSessions().map((s) => [s.beadId, s.pid]), [['b-1', 1234], ['b-2', 1234]]);
+});
+
+test('setMaxSessions refuses a value that is not a positive whole number and keeps the last', () => {
+  const { t } = setup({ maxSessions: 1 });
+  for (const n of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '2' as unknown as number]) {
+    assert.throws(() => t.setMaxSessions(n), /positive whole number/);
+  }
+  t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
+  assert.throws(() => t.start({ beadId: 'b-2', cwd: DIR, mode: 'work' }), TerminalLimitError);
+});
+
 test('bad ids throw and nothing is spawned', () => {
   const { t, calls } = setup();
   for (const beadId of ['x --resume y', '-rf', '', 'a b', '../x', 'a'.repeat(65)]) {
-    assert.throws(() => t.start({ beadId, cwd: 'C:/r', mode: 'work' }), { message: 'invalid bead id' });
+    assert.throws(() => t.start({ beadId, cwd: DIR, mode: 'work' }), { message: 'invalid bead id' });
   }
   for (const sessionId of ['x y', '--help', 'short', SID + 'a', '-' + 'a'.repeat(35), 'a'.repeat(36), undefined]) {
-    assert.throws(() => t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'resume', sessionId }), { message: 'invalid session id' });
+    assert.throws(() => t.start({ beadId: 'b-1', cwd: DIR, mode: 'resume', sessionId }), { message: 'invalid session id' });
   }
   for (const mode of ['', 'shell', 'WORK', undefined] as const) {
-    assert.throws(() => t.start({ beadId: 'b-1', cwd: 'C:/r', mode: mode as never }), { message: 'invalid mode' });
+    assert.throws(() => t.start({ beadId: 'b-1', cwd: DIR, mode: mode as never }), { message: 'invalid mode' });
   }
   assert.equal(calls.length, 0);
 });
 
 test('a session id from the caller is ignored outside resume mode', () => {
   const { t, calls } = setup();
-  t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work', sessionId: 'bad id' });
-  t.start({ beadId: 'b-2', cwd: 'C:/r', mode: 'specify', sessionId: SID });
+  t.start({ beadId: 'b-1', cwd: DIR, mode: 'work', sessionId: 'bad id' });
+  t.start({ beadId: 'b-2', cwd: DIR, mode: 'specify', sessionId: SID });
   assert.match(calls[0]!.args[4]!, UUID);
   assert.notEqual(calls[1]!.args[4], SID);
   assert.match(calls[1]!.args[4]!, UUID);
@@ -147,20 +184,20 @@ test('a session id from the caller is ignored outside resume mode', () => {
 
 test('the limit and one live terminal per bead', () => {
   const { t, calls, ptys } = setup({ maxSessions: 2 });
-  t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
-  assert.throws(() => t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' }), TerminalBusyError);
-  t.start({ beadId: 'b-2', cwd: 'C:/r', mode: 'work' });
-  assert.throws(() => t.start({ beadId: 'b-3', cwd: 'C:/r', mode: 'work' }), TerminalLimitError);
+  t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
+  assert.throws(() => t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' }), TerminalBusyError);
+  t.start({ beadId: 'b-2', cwd: DIR, mode: 'work' });
+  assert.throws(() => t.start({ beadId: 'b-3', cwd: DIR, mode: 'work' }), TerminalLimitError);
   assert.equal(calls.length, 2);
   // An exited terminal frees its slot and its bead.
   ptys[0]!.exit(0);
-  t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   assert.equal(calls.length, 3);
 });
 
 test('output reaches an attached listener and the ring; a late attach gets scrollback', () => {
   const { t, ptys } = setup();
-  const { id } = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const { id } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   const got: string[] = [];
   const a = t.attach(id, (c) => got.push(c.toString()), () => {})!;
   assert.equal(a.scrollback.length, 0);
@@ -173,7 +210,7 @@ test('output reaches an attached listener and the ring; a late attach gets scrol
 
 test('detach stops delivery and is safe to repeat', () => {
   const { t, ptys } = setup();
-  const { id } = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const { id } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   const got: string[] = [];
   const a = t.attach(id, (c) => got.push(c.toString()), () => {})!;
   ptys[0]!.emit('one');
@@ -190,7 +227,7 @@ test('attach to an unknown id is undefined', () => {
 
 test('exit marks the terminal, notifies listeners, then it is dropped after keepExitedMs', () => {
   const { t, ptys, tick } = setup({ keepExitedMs: 600_000 });
-  const { id } = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const { id } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   const codes: number[] = [];
   t.attach(id, () => {}, (c) => codes.push(c));
   ptys[0]!.emit('bye');
@@ -211,7 +248,7 @@ test('exit marks the terminal, notifies listeners, then it is dropped after keep
 
 test('a listener that attaches after exit is told the code at once, no throw', () => {
   const { t, ptys } = setup();
-  const { id } = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const { id } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   ptys[0]!.exit(7);
   const codes: number[] = [];
   const a = t.attach(id, () => {}, (c) => codes.push(c));
@@ -223,7 +260,7 @@ test('a listener that attaches after exit is told the code at once, no throw', (
 test('a listener that throws does not stop others or the terminal', (ctx) => {
   ctx.mock.method(console, 'error', () => {});
   const { t, ptys } = setup();
-  const { id } = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const { id } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   const got: string[] = [];
   t.attach(id, () => {
     throw new Error('socket closed');
@@ -239,7 +276,7 @@ test('a listener that throws does not stop others or the terminal', (ctx) => {
 test('a listener that throws is detached on the first throw and reported once', (ctx) => {
   const err = ctx.mock.method(console, 'error', () => {});
   const { t, ptys } = setup();
-  const { id } = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const { id } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   let calls = 0;
   t.attach(id, () => {
     calls++;
@@ -255,11 +292,11 @@ test('a listener that throws is detached on the first throw and reported once', 
 
 test('starting a bead again drops its earlier exited entries', () => {
   const { t, ptys } = setup();
-  const first = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
-  t.start({ beadId: 'b-2', cwd: 'C:/r', mode: 'work' });
+  const first = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
+  t.start({ beadId: 'b-2', cwd: DIR, mode: 'work' });
   ptys[0]!.exit(0);
   ptys[1]!.exit(0);
-  const again = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const again = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   assert.equal(t.get(first.id), undefined);
   assert.deepEqual(t.list().map((i) => i.id).sort(), [again.id, t.list().find((i) => i.beadId === 'b-2')!.id].sort());
   assert.equal(t.list().length, 2);
@@ -269,7 +306,7 @@ test('at most 20 exited entries are kept, oldest dropped first', () => {
   const { t, ptys, tick } = setup({ maxSessions: 1 });
   const ids: string[] = [];
   for (let i = 0; i < 25; i++) {
-    ids.push(t.start({ beadId: `b-${i}`, cwd: 'C:/r', mode: 'work' }).id);
+    ids.push(t.start({ beadId: `b-${i}`, cwd: DIR, mode: 'work' }).id);
     tick(10);
     ptys[i]!.exit(0);
     tick(10);
@@ -281,7 +318,7 @@ test('at most 20 exited entries are kept, oldest dropped first', () => {
 
 test('a listener detaching from inside the data callback leaves no leak and no skip', () => {
   const { t, ptys } = setup();
-  const { id } = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const { id } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   const got: string[] = [];
   let first: { detach(): void } | undefined;
   first = t.attach(id, () => first?.detach(), () => {});
@@ -293,7 +330,7 @@ test('a listener detaching from inside the data callback leaves no leak and no s
 
 test('write after exit is false; unknown is false; oversize input throws', () => {
   const { t, ptys } = setup();
-  const { id } = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const { id } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   assert.equal(t.write(id, 'ls\r'), true);
   assert.deepEqual(ptys[0]!.written, ['ls\r']);
   assert.equal(t.write('nope', 'x'), false);
@@ -305,7 +342,7 @@ test('write after exit is false; unknown is false; oversize input throws', () =>
 
 test('resize checks its bounds', () => {
   const { t, ptys } = setup();
-  const { id } = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const { id } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   assert.equal(t.resize(id, 100, 30), true);
   assert.equal(t.resize(id, 2, 1), true);
   assert.equal(t.resize(id, 500, 300), true);
@@ -320,7 +357,7 @@ test('resize checks its bounds', () => {
 
 test('kill returns at once and calls kill once; unknown or exited is false', () => {
   const { t, ptys } = setup();
-  const { id } = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const { id } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   assert.equal(t.kill(id), true);
   assert.equal(ptys[0]!.killed, 1);
   // The terminal stays listed until the exit event arrives.
@@ -333,8 +370,8 @@ test('kill returns at once and calls kill once; unknown or exited is false', () 
 
 test('typeLine strips control characters and counts live terminals of the bead', () => {
   const { t, ptys } = setup();
-  t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
-  t.start({ beadId: 'b-2', cwd: 'C:/r', mode: 'work' });
+  t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
+  t.start({ beadId: 'b-2', cwd: DIR, mode: 'work' });
   assert.equal(t.typeLine('b-1', 'hello\u0003 world\u007f!'), 1);
   assert.deepEqual(ptys[0]!.written, ['hello world!\r']);
   assert.deepEqual(ptys[1]!.written, []);
@@ -350,8 +387,8 @@ test('typeLine strips control characters and counts live terminals of the bead',
 
 test('killAll kills every live terminal', () => {
   const { t, ptys } = setup();
-  t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
-  t.start({ beadId: 'b-2', cwd: 'C:/r', mode: 'work' });
+  t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
+  t.start({ beadId: 'b-2', cwd: DIR, mode: 'work' });
   ptys[1]!.exit(0);
   t.killAll();
   assert.equal(ptys[0]!.killed, 1);
@@ -375,8 +412,8 @@ test('onEnded reports a terminal once: on exit, or at killAll before the kill', 
     now: () => 5_000,
     onEnded: (e) => ended.push(e),
   });
-  const a = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
-  t.start({ beadId: 'b-2', cwd: 'C:/r', mode: 'resume', sessionId: SID });
+  const a = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
+  t.start({ beadId: 'b-2', cwd: DIR, mode: 'resume', sessionId: SID });
   ptys[0]!.exit(0);
   // The session id the terminal made and passed to `strand work`.
   assert.deepEqual(ended, [{ beadId: 'b-1', startedAt: a.startedAt, sessionId: args[0]![4] }]);
@@ -404,8 +441,8 @@ test('onExited follows every exit, after onEnded, also one that comes after kill
     onEnded: (e) => events.push(`ended ${e.beadId}`),
     onExited: (e) => events.push(`exited ${e.beadId}`),
   });
-  t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
-  t.start({ beadId: 'b-2', cwd: 'C:/r', mode: 'work' });
+  t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
+  t.start({ beadId: 'b-2', cwd: DIR, mode: 'work' });
   ptys[0]!.exit(0);
   t.killAll();
   assert.deepEqual(events, ['ended b-1', 'exited b-1', 'ended b-2']);
@@ -429,14 +466,14 @@ test('a throwing onEnded does not stop the exit', (ctx) => {
       throw new Error('disk full');
     },
   });
-  const { id } = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const { id } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   ptys[0]!.exit(0);
   assert.equal(t.get(id)?.exited?.code, 0);
 });
 
 test('a second kill before the exit asks the process again', () => {
   const { t, ptys } = setup();
-  const { id } = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const { id } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   assert.equal(t.kill(id), true);
   assert.equal(t.kill(id), true);
   assert.equal(ptys[0]!.killed, 2);
@@ -444,7 +481,7 @@ test('a second kill before the exit asks the process again', () => {
 
 test('a 10 MB burst stays bounded by the ring', () => {
   const { t, ptys } = setup({ ringBytes: 1024 * 1024 });
-  const { id } = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const { id } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   let delivered = 0;
   t.attach(id, (c) => (delivered += c.length), () => {});
   const chunk = 'x'.repeat(64 * 1024);
@@ -456,7 +493,7 @@ test('a 10 MB burst stays bounded by the ring', () => {
 
 test('ids are uuids', () => {
   const { t } = setup();
-  const { id } = t.start({ beadId: 'b-1', cwd: 'C:/r', mode: 'work' });
+  const { id } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
   assert.match(id, /^[0-9a-f-]{36}$/);
   assert.notEqual(id, randomUUID());
 });

@@ -205,7 +205,7 @@ export function unloadPrompt(o: { closing: boolean; owned: boolean }): UnloadPro
   if (!o.owned) return undefined;
   return {
     message: 'A Claude Code session is still running.',
-    detail: 'Quitting Strand stops the cockpit server and ends the session. It can be resumed later.',
+    detail: 'Quitting Strand stops the cockpit server. The session keeps running in the session host; reopen it from its bead.',
     buttons: ['Quit', 'Cancel'],
   };
 }

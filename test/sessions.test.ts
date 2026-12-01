@@ -247,3 +247,35 @@ test('listings merge .strand and .sdlc entries, each session once', () => {
   assert.deepEqual(sessionsFor(dir, 'b-1').map((e) => e.sessionId), ['a', 'c']);
   assert.deepEqual(sessionsFor(dir, 'b-2').map((e) => e.sessionId), ['b']);
 });
+
+const HOST = 'ab'.repeat(16);
+
+test('recordStart keeps a host id and readEntry round-trips it', () => {
+  recordStart(dir, { sessionId: 's1', beadId: 'bd-1', host: HOST });
+  assert.equal(sessionsFor(dir, 'bd-1')[0]!.host, HOST);
+  recordStart(dir, { sessionId: 's2', beadId: 'bd-1' });
+  assert.equal(sessionsFor(dir, 'bd-1').find((e) => e.sessionId === 's2')!.host, undefined);
+});
+
+test('an entry whose host is malformed stays visible, without the host', () => {
+  for (const host of ['ABCD'.repeat(8), 'ab', 5, null]) {
+    mkdirSync(join(dir, '.strand', 'sessions'), { recursive: true });
+    writeFileSync(join(dir, '.strand', 'sessions', 'bad.json'), JSON.stringify({ sessionId: 'bad', beadId: 'bd-1', startedAt: 'x', host }));
+    assert.equal(beadForSession(dir, 'bad'), 'bd-1', String(host));
+    assert.equal(sessionsFor(dir, 'bd-1').find((e) => e.sessionId === 'bad')!.host, undefined, String(host));
+  }
+});
+
+test('recordStart and recordResume ignore a malformed host', () => {
+  recordStart(dir, { sessionId: 's1', beadId: 'bd-1', host: 'nope' });
+  assert.equal(sessionsFor(dir, 'bd-1')[0]!.host, undefined);
+  recordStart(dir, { sessionId: 's2', beadId: 'bd-1', host: HOST });
+  assert.equal(recordResume(dir, 's2', 'nope')?.host, undefined, 'a malformed host drops the old one');
+});
+
+test('recordResume sets the host of the host that runs the session now, and drops the old one without it', () => {
+  recordStart(dir, { sessionId: 's1', beadId: 'bd-1', host: 'cd'.repeat(16) });
+  assert.equal(recordResume(dir, 's1', HOST)?.host, HOST);
+  assert.equal(recordResume(dir, 's1')?.host, undefined, 'a resume outside a host is not run by the old host');
+  assert.equal(sessionsFor(dir, 'bd-1')[0]!.host, undefined);
+});

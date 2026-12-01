@@ -10,7 +10,7 @@ import { StaleEditError, beadVersion, editBead, editProblem, type BeadEdit } fro
 import type { RepoCache } from '../core/repos.ts';
 import { checkUrl, contentTypeFor, resolveArtefact } from './actions.ts';
 import { openTarget, type TargetOpener } from './open.ts';
-import type { Terminals } from './pty.ts';
+import type { CockpitTerminals } from '../host/client.ts';
 import type { CockpitModel } from './server.ts';
 
 /** Register the read-only JSON API over the model. */
@@ -48,17 +48,17 @@ export function registerActionRoutes(
   ctx: Ctx,
   repos: RepoCache,
   opener?: TargetOpener,
-  terminals?: Pick<Terminals, 'typeLine' | 'liveFor'>,
+  terminals?: Pick<CockpitTerminals, 'typeLine' | 'liveFor'>,
 ): void {
   // The repo list, read at startup and held in memory; refresh reads the workspace again.
   app.get('/api/repos', async () => repos.list());
   app.post('/api/repos/refresh', async () => repos.refresh());
 
   /** Type a line into the bead's live terminals. The gate is already written, so a failure here is logged and counts as 0. */
-  const typeInto = (id: string, line: string): number => {
+  const typeInto = async (id: string, line: string): Promise<number> => {
     if (!terminals) return 0;
     try {
-      return terminals.typeLine(id, line);
+      return await terminals.typeLine(id, line);
     } catch (e) {
       ctx.err(`cockpit: could not type into the terminal: ${e instanceof Error ? e.message : String(e)}`);
       return 0;
@@ -77,7 +77,7 @@ export function registerActionRoutes(
         return reply.code(409).send({ error: STALE, current: await model.detail(id) });
       }
       const r = await approveSpec(ctx, id, { by: 'cockpit' });
-      const typed = typeInto(id, 'Spec approved. Start Build.');
+      const typed = await typeInto(id, 'Spec approved. Start Build.');
       return r.warn ? { approved: true, warn: r.warn, typed } : { approved: true, typed };
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
@@ -98,7 +98,7 @@ export function registerActionRoutes(
     if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'bead not found' });
     try {
       // Ask the terminal manager: the client's idea of "no session" is not trusted.
-      const { failed } = await releaseClaim(ctx, id, { hasLiveTerminal: terminals?.liveFor(id) !== undefined });
+      const { failed } = await releaseClaim(ctx, id, { hasLiveTerminal: (await terminals?.liveFor(id)) !== undefined });
       return failed > 0 ? { released: true, warning: `Released. ${failed} session binding(s) could not be cleared.` } : { released: true };
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
@@ -153,7 +153,7 @@ export function registerActionRoutes(
     }
     try {
       await requestChanges(ctx, id, note);
-      return { ok: true, typed: typeInto(id, `Changes requested: ${note}`) };
+      return { ok: true, typed: await typeInto(id, `Changes requested: ${note}`) };
     } catch (e) {
       if (e instanceof BdError && /no issue found matching/.test(e.message + e.stderr)) return reply.code(404).send({ error: `bead ${id} not found` });
       throw e;

@@ -8,6 +8,7 @@ import { beadIdsIn } from './facts.ts';
 import { localStage } from './snapshot.ts';
 import type { Snapshot } from './snapshot.ts';
 import { titleState } from './stage.ts';
+import type { SessionEntry } from './sessions.ts';
 import { stateFile } from './state.ts';
 
 export type StackHead = { stack: number; name: string };
@@ -94,4 +95,25 @@ export async function auditReport(repoDir: string, s: Snapshot, opts: AuditOptio
     return ['Branches and beads: no drift.', ...out].join('\n');
   }
   return [`Branches and beads: ${problems} with drift. Fix with but reword, bd update --add-label branch:<name>, bd dep add.`, ...out].join('\n');
+}
+
+/**
+ * Lines for live index entries that ran in a session host which is gone: the entry names a `host` that is
+ * neither the running host's id nor the host of any journal entry. Entries without a `host` (made by a
+ * terminal outside a host) are never reported. No lines when there is no problem.
+ */
+export function goneHostLines(
+  live: readonly Pick<SessionEntry, 'sessionId' | 'beadId' | 'endedAt' | 'host'>[],
+  runningHostId: string | undefined,
+  journalHostIds: Iterable<string>,
+): string[] {
+  const known = new Set(journalHostIds);
+  if (runningHostId !== undefined) known.add(runningHostId);
+  const out: string[] = [];
+  for (const e of live) {
+    if (e.endedAt || e.host === undefined || known.has(e.host)) continue;
+    out.push(`  ! session ${e.sessionId.slice(0, 8)} of bead ${e.beadId} ran in a session host that is gone (host ${e.host.slice(0, 8)})`);
+    out.push(`    Resume it from the cockpit, or run \`strand work ${e.beadId} --resume ${e.sessionId}\` and end it.`);
+  }
+  return out;
 }

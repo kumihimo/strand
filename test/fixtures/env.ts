@@ -24,20 +24,30 @@ export function baseEnv(): NodeJS.ProcessEnv {
 
 /**
  * Run a command with exactly `env`, no shell. `run()` in src/core/exec.ts merges its env over `process.env`,
- * so a key a test removed would come back; this does not merge. Build `env` from `baseEnv()`.
+ * so a key a test removed would come back; this does not merge. Build `env` from `baseEnv()`. `onSpawn` gets the
+ * child's pid, for a test that must kill a long-running child. `detached` makes the child lead its own process
+ * group on POSIX. `signal` is the signal that ended the child, if one did.
  */
 export function runWith(
   cmd: string,
   args: string[],
-  opts: { env: NodeJS.ProcessEnv; cwd?: string },
-): Promise<{ code: number; stdout: string; stderr: string }> {
+  opts: { env: NodeJS.ProcessEnv; cwd?: string; onSpawn?: (pid: number) => void; detached?: boolean },
+): Promise<{ code: number; stdout: string; stderr: string; signal: NodeJS.Signals | null }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { shell: false, windowsHide: true, cwd: opts.cwd, env: opts.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(cmd, args, {
+      shell: false,
+      windowsHide: true,
+      cwd: opts.cwd,
+      env: opts.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: opts.detached === true,
+    });
+    if (child.pid !== undefined) opts.onSpawn?.(child.pid);
     let stdout = '';
     let stderr = '';
     child.stdout?.on('data', (d: Buffer) => (stdout += d.toString('utf8')));
     child.stderr?.on('data', (d: Buffer) => (stderr += d.toString('utf8')));
     child.on('error', reject);
-    child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
+    child.on('close', (code, signal) => resolve({ code: code ?? 1, stdout, stderr, signal }));
   });
 }

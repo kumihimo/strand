@@ -13,6 +13,10 @@ import { recordEnd, recordStart } from '../src/core/sessions.ts';
 import { runCli } from '../src/cli/strand.ts';
 import { main as pr } from '../src/cli/commands/pr.ts';
 import { tmpDir } from './fixtures/tmp.ts';
+import { randomUUID } from 'node:crypto';
+import { writeHostFile } from '../src/host/hostfile.ts';
+import { writeJournal } from '../src/host/journal.ts';
+import { hostFile, journalFile } from '../src/host/paths.ts';
 
 const hasBd = await run('bd', ['--version']).then((r) => r.code === 0, () => false);
 const skip = hasBd ? false : 'bd not on PATH';
@@ -502,6 +506,37 @@ test('audit on a folder that is not a GitButler project prints nothing', { skip 
   const r = await cli(['audit', repoDir]);
   assert.equal(r.code, 0, r.err);
   assert.equal(r.out, '');
+});
+
+/** `strand audit` (real process) with a sandboxed config folder whose host.json names `pid`, an empty journal, and a live index entry of that host. */
+async function auditWithHost(pid: number) {
+  const configDir = tmpDir('strand-audit-cfg-');
+  writeFileSync(join(configDir, 'config.json'), JSON.stringify({ trackerDir: tracker, workspaceRoot: ws }));
+  const host = 'f'.repeat(32);
+  writeHostFile(hostFile(configDir), { protocol: 1, version: '0.0.0', pid, key: 'e'.repeat(64), id: host, startedAt: new Date().toISOString() });
+  writeJournal(journalFile(configDir), []);
+  const sessionId = randomUUID();
+  recordStart(tracker, { sessionId, beadId: 't-gonehost', host });
+  try {
+    const r = await spawnCli(['audit', repoDir], STRAND, { ...env, STRAND_CONFIG_DIR: configDir });
+    assert.equal(r.code, 0, r.stderr);
+    return { out: r.stdout, sessionId };
+  } finally {
+    recordEnd(tracker, { sessionId });
+  }
+}
+
+test('audit (real process) reports a live session whose host.json pid is dead, with its full session id', { skip }, async () => {
+  let pid = 0;
+  await runWith(process.execPath, ['-e', ''], { env, onSpawn: (p) => (pid = p) });
+  const { out, sessionId } = await auditWithHost(pid);
+  assert.match(out, new RegExp(`! session ${sessionId.slice(0, 8)} of bead t-gonehost ran in a session host that is gone`));
+  assert.ok(out.includes(`strand work t-gonehost --resume ${sessionId}`), out);
+});
+
+test('audit (real process) says nothing of a session whose host.json pid is alive', { skip }, async () => {
+  const { out } = await auditWithHost(process.pid);
+  assert.ok(!out.includes('t-gonehost'), out);
 });
 
 test('work writes the binding for the session it starts', { skip }, async () => {

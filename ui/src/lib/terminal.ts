@@ -1,5 +1,5 @@
 import type { BeadDetail } from '../../../src/cockpit/model.ts';
-import type { TerminalInfo } from '../../../src/cockpit/pty.ts';
+import type { TerminalInfo } from '../../../src/host/terminals.ts';
 import { externalUrl } from '../../../src/core/links.ts';
 import { SESSION_ID, TERMINAL_COLS, TERMINAL_ROWS } from '../../../src/core/naming.ts';
 const RESUME_MAX = 5;

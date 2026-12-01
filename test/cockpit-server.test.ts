@@ -5,14 +5,13 @@ import assert from 'node:assert/strict';
 import { baseEnv } from './fixtures/env.ts';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { dirname, join } from 'node:path';
 import { buildCtx } from '../src/cli/ctx.ts';
 import { createServer, REPO_ROOT, uiNotBuiltHint } from '../src/cockpit/server.ts';
 import { newToken, tokenMatches } from '../src/cockpit/auth.ts';
-import { startCockpit, main, cockpitTerminals } from '../src/cli/commands/cockpit.ts';
-import { Terminals, type SpawnPty } from '../src/cockpit/pty.ts';
-import { recordEnd, recordStart, sessionsFor, writeEntry } from '../src/core/sessions.ts';
+import { startCockpit, main } from '../src/cli/commands/cockpit.ts';
+import { hostFile } from '../src/host/paths.ts';
+import { configPath, homeDir } from '../src/core/config.ts';
 import { instanceFile, readInstance, writeInstance } from '../src/cockpit/instance.ts';
 import type { DesktopApp, SpawnDesktop } from '../src/cockpit/desktop.ts';
 import type { BdRun } from '../src/core/tracker.ts';
@@ -23,7 +22,7 @@ function sandboxEnv(): NodeJS.ProcessEnv {
   // An existing install: the workspace's tracker has its Beads folder (no bd runs against it here).
   mkdirSync(join(ws, 'tracker', '.beads'), { recursive: true });
   const cfg = join(ws, 'config');
-  const env: NodeJS.ProcessEnv = { ...baseEnv(), STRAND_WORKSPACE: ws, XDG_CONFIG_HOME: cfg, APPDATA: cfg, HOME: cfg, USERPROFILE: cfg };
+  const env: NodeJS.ProcessEnv = { ...baseEnv(), STRAND_WORKSPACE: ws, XDG_CONFIG_HOME: cfg, APPDATA: cfg, HOME: cfg, USERPROFILE: cfg, XDG_RUNTIME_DIR: join(ws, 'run') };
   delete env.STRAND_GITEA_URL;
   delete env.STRAND_GITEA_TOKEN;
   delete env.STRAND_ARTEFACTS_VCS;
@@ -191,169 +190,14 @@ test('startCockpit never creates a tracker the config named; it says the tracker
   assert.ok(errs.some((l) => l.includes(join(env.STRAND_WORKSPACE!, 'tracker')) && /no \.beads/.test(l)), errs.join('\n'));
 });
 
-test('startCockpit builds terminals from the pty loader and kills them all on close', async (t) => {
-  const killAll = t.mock.method(Terminals.prototype, 'killAll');
-  const { url, close } = await startCockpit({
-    ctx: buildCtx(sandboxEnv()),
-    port: 0,
-    open: false,
-    loadPty: async () => ({ spawn: () => { throw new Error('no spawn in this test'); } }),
-  });
+test('startCockpit lists the session host terminals: none, and no host starts for a list', async () => {
+  const env = sandboxEnv();
+  const { url, close } = await startCockpit({ ctx: buildCtx(env), port: 0, open: false, hostRoot: join(env.STRAND_WORKSPACE!, 'no-root') });
   const [base, key] = url.split('/?key=');
   const list = await fetch(`${base}/api/terminals`, { headers: { 'x-strand-key': key! } });
   assert.deepEqual(await list.json(), { available: true, terminals: [] });
-  assert.equal(killAll.mock.callCount(), 0);
   await close();
-  assert.equal(killAll.mock.callCount(), 1);
-});
-
-test('a cockpit terminal that ends, or is stopped with the server, ends its session in the index', () => {
-  const ctx = buildCtx(sandboxEnv());
-  const exits: (() => void)[] = [];
-  const argv: string[][] = [];
-  const spawn: SpawnPty = (_file, args) => (argv.push(args), {
-    pid: 1,
-    write() {},
-    resize() {},
-    kill() {},
-    onData() {},
-    onExit(cb) {
-      exits.push(() => cb({ exitCode: 0 }));
-    },
-  });
-  const { terminals } = cockpitTerminals(ctx, spawn);
-  const dir = ctx.config.trackerDir;
-  const SID = '0123abcd-0123-4abc-8def-0123456789ab';
-  writeEntry(dir, { sessionId: SID, beadId: 'b-2', startedAt: '2020-01-01T00:00:00.000Z' });
-  terminals.start({ beadId: 'b-1', cwd: dir, mode: 'work' });
-  terminals.start({ beadId: 'b-2', cwd: dir, mode: 'resume', sessionId: SID });
-  // What `strand work --session-id <id>` writes when the new session starts.
-  const made = argv[0]![argv[0]!.indexOf('--session-id') + 1]!;
-  recordStart(dir, { sessionId: made, beadId: 'b-1' });
-  // A desktop session on the same bead, started after the terminal: it must stay live.
-  recordStart(dir, { sessionId: 'desktop-1', beadId: 'b-1' });
-  exits[0]!();
-  const b1 = sessionsFor(dir, 'b-1');
-  assert.ok(b1.find((s) => s.sessionId === made)!.endedAt);
-  assert.equal(b1.find((s) => s.sessionId === 'desktop-1')!.endedAt, undefined);
-  assert.equal(sessionsFor(dir, 'b-2')[0]!.endedAt, undefined);
-  terminals.killAll();
-  assert.ok(sessionsFor(dir, 'b-2')[0]!.endedAt);
-});
-
-/**
- * The cockpit's terminal manager over fake ptys, a sandboxed home for Claude Code's transcripts and a fake
- * bead comment. `start` starts a work terminal for the bead and records its session as `strand work` would.
- */
-function transcriptRig() {
-  const env = sandboxEnv();
-  const ctx = { ...buildCtx(env) };
-  const comments: string[] = [];
-  ctx.beads = { comment: async (id: string, text: string) => void comments.push(`${id} ${text}`) } as never;
-  const exits: (() => void)[] = [];
-  const argv: string[][] = [];
-  const spawn: SpawnPty = (_file, args) => (argv.push(args), {
-    pid: 1,
-    write() {},
-    resize() {},
-    kill() {},
-    onData() {},
-    onExit(cb) {
-      exits.push(() => cb({ exitCode: 0 }));
-    },
-  });
-  const { terminals, settle } = cockpitTerminals(ctx, spawn);
-  const dir = ctx.config.trackerDir;
-  const projects = join(env.USERPROFILE!, '.claude', 'projects', 'C--x-app');
-  mkdirSync(projects, { recursive: true });
-  const start = (beadId: string): string => {
-    terminals.start({ beadId, cwd: dir, mode: 'work' });
-    const a = argv.at(-1)!;
-    const sid = a[a.indexOf('--session-id') + 1]!;
-    recordStart(dir, { sessionId: sid, beadId });
-    return sid;
-  };
-  /** Claude Code's transcript for a session, under the sandboxed home. */
-  const transcript = (sid: string, text = '{"a":1}\n'): string => {
-    const file = join(projects, `${sid}.jsonl`);
-    writeFileSync(file, text);
-    return file;
-  };
-  const gz = (beadId: string, sid: string) => join(dir, 'artefacts', beadId, 'sessions', `${sid}.jsonl.gz`);
-  return { dir, exits, terminals, settle, comments, start, transcript, gz };
-}
-
-test('a stop archives a transcript only after the terminal has exited', async () => {
-  const r = transcriptRig();
-  const s1 = r.start('b-1');
-  r.transcript(s1);
-  r.terminals.killAll();
-  // The end is recorded at once, with the path; Claude may still be writing, so nothing is archived yet.
-  assert.ok(sessionsFor(r.dir, 'b-1')[0]!.endedAt);
-  await new Promise((res) => setTimeout(res, 20));
-  assert.equal(existsSync(r.gz('b-1', s1)), false);
-  r.exits[0]!();
-  await r.settle(2000);
-  assert.equal(sessionsFor(r.dir, 'b-1')[0]!.archived, true);
-  assert.ok(existsSync(r.gz('b-1', s1)));
-});
-
-test('a terminal that exits after a /clear ends and archives the session that replaced its first one', async () => {
-  const r = transcriptRig();
-  const s1 = r.start('b-1');
-  // What the hooks write on /clear: the end of s1, then s2 linked to it.
-  recordEnd(r.dir, { sessionId: s1 });
-  const s2 = '11111111-2222-4333-8444-555555555555';
-  recordStart(r.dir, { sessionId: s2, beadId: 'b-1', replaces: s1 });
-  r.transcript(s2);
-  r.exits[0]!();
-  await r.settle(2000);
-  const e2 = sessionsFor(r.dir, 'b-1').find((e) => e.sessionId === s2)!;
-  assert.ok(e2.endedAt);
-  assert.equal(e2.archived, true);
-  assert.ok(existsSync(r.gz('b-1', s2)));
-});
-
-test('a stop whose terminal does not exit in time leaves the transcript for strand archive', async () => {
-  const r = transcriptRig();
-  const s1 = r.start('b-1');
-  const file = r.transcript(s1);
-  r.terminals.killAll();
-  await r.settle(30);
-  const e = sessionsFor(r.dir, 'b-1')[0]!;
-  assert.equal(e.transcriptPath, file);
-  assert.equal(e.archived, undefined);
-  // A late exit after the bound does not archive either: the server is going away.
-  r.exits[0]!();
-  await new Promise((res) => setTimeout(res, 20));
-  assert.equal(existsSync(r.gz('b-1', s1)), false);
-  assert.equal(sessionsFor(r.dir, 'b-1')[0]!.archived, undefined);
-});
-
-test('a session the cockpit ends gets its transcript path and is archived off the request path', async () => {
-  const { dir, exits, settle, comments, start, transcript: write } = transcriptRig();
-  const s1 = start('b-1');
-  start('b-2');
-  // A transcript for s1 only.
-  const transcript = write(s1);
-  exits[0]!();
-  exits[1]!();
-  const e1 = sessionsFor(dir, 'b-1')[0]!;
-  assert.equal(e1.transcriptPath, transcript);
-  assert.equal(sessionsFor(dir, 'b-2')[0]!.transcriptPath, undefined, 'no file: no path');
-  await settle(2000);
-  const gz = join(dir, 'artefacts', 'b-1', 'sessions', `${s1}.jsonl.gz`);
-  assert.equal(gunzipSync(readFileSync(gz)).toString(), '{"a":1}\n');
-  assert.equal(sessionsFor(dir, 'b-1')[0]!.archived, true);
-  assert.deepEqual(comments, [`b-1 session ${s1} archived`]);
-});
-
-test('startCockpit stays up when the pty module cannot load, and says why', async () => {
-  const { url, close } = await startCockpit({ ctx: buildCtx(sandboxEnv()), port: 0, open: false, loadPty: async () => ({ error: 'no binary' }) });
-  const [base, key] = url.split('/?key=');
-  const list = await fetch(`${base}/api/terminals`, { headers: { 'x-strand-key': key! } });
-  assert.deepEqual(await list.json(), { available: false, reason: 'node-pty could not load: no binary', terminals: [] });
-  await close();
+  assert.equal(existsSync(hostFile(dirname(configPath(process.platform, env, homeDir(env))))), false);
 });
 
 test('strand cockpit prints exactly one Cockpit: line and returns 0 on abort', async () => {
@@ -593,23 +437,15 @@ test('GET /api/ping answers this process id, behind the key', async () => {
   await s.close();
 });
 
-function fakeTerminals(live: number, exited: number) {
-  const list = [
-    ...Array.from({ length: live }, (_, i) => ({ id: `l${i}`, beadId: 'b', mode: 'work', startedAt: '' })),
-    ...Array.from({ length: exited }, (_, i) => ({ id: `e${i}`, beadId: 'b', mode: 'work', startedAt: '', exited: { code: 0, at: '' } })),
-  ];
-  return { list: () => list, killAll: () => {} } as unknown as Terminals;
-}
-
-test('POST /api/quit is behind the key, answers the live terminal count, then quits on a later tick', async () => {
+test('POST /api/quit is behind the key, answers that it ends no session, then quits on a later tick', async () => {
   let quits = 0;
-  const s = await createServer({ ctx: buildCtx(sandboxEnv()), token: TOKEN, allowedHosts: 'any', terminals: fakeTerminals(2, 1), onQuit: () => quits++ });
+  const s = await createServer({ ctx: buildCtx(sandboxEnv()), token: TOKEN, allowedHosts: 'any', onQuit: () => quits++ });
   assert.equal((await s.inject({ method: 'POST', url: '/api/quit' })).statusCode, 401);
   assert.equal((await s.inject({ method: 'GET', url: '/api/quit', headers: cookie })).statusCode, 404);
   assert.equal(quits, 0);
   const r = await s.inject({ method: 'POST', url: '/api/quit', headers: cookie });
   assert.equal(r.statusCode, 200);
-  assert.deepEqual(r.json(), { ending: 2 });
+  assert.deepEqual(r.json(), { ending: 0 });
   await new Promise((res) => setImmediate(res));
   await new Promise((res) => setImmediate(res));
   assert.equal(quits, 1);
@@ -786,12 +622,11 @@ test('a stale or forged key file is replaced by a new server', async () => {
   }
 });
 
-test('the quit route ends strand cockpit: terminals killed, key file removed, exit 0', async (t) => {
-  const killAll = t.mock.method(Terminals.prototype, 'killAll');
+test('the quit route ends strand cockpit: key file removed, exit 0', async () => {
   const env = sandboxEnv();
   const lines: string[] = [];
   const done = main(['--port', '0', '--window', 'none'], { ...buildCtx(env), out: (l) => lines.push(l) }, {
-    start: (o) => startCockpit({ ...o, loadPty: async () => ({ spawn: () => assert.fail('no spawn') }) }),
+    start: (o) => startCockpit({ ...o, hostRoot: join(env.STRAND_WORKSPACE!, 'no-root') }),
   });
   await untilLine(lines);
   const url = new URL(lines[0]!.replace(/^Cockpit: /, ''));
@@ -799,7 +634,6 @@ test('the quit route ends strand cockpit: terminals killed, key file removed, ex
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { ending: 0 });
   assert.equal(await done, 0);
-  assert.equal(killAll.mock.callCount(), 1);
   assert.equal(existsSync(fileOf(env)), false);
   await assert.rejects(fetch(new URL('/api/health', url)));
 });

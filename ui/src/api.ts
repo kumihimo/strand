@@ -4,7 +4,7 @@ import type { InstallState, SetupView } from '../../src/cockpit/setup-routes.ts'
 import type { OfferedTool } from '../../src/core/offered.ts';
 import { ApiError, errorFromResponse } from './lib/errors.ts';
 import type { Brief } from '../../src/cli/commands/brief.ts';
-import type { TerminalInfo } from '../../src/cockpit/pty.ts';
+import type { TerminalInfo } from '../../src/host/terminals.ts';
 import { socketUrl } from './lib/terminal.ts';
 
 export { ApiError };
