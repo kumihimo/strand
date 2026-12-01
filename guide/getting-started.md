@@ -25,7 +25,7 @@ Then sign in to Claude Code once from a terminal (`claude`), so sessions started
 
 ## 3. Set up the workflow
 
-The Claude Code plugin is what makes a session follow the workflow: the `/strand:*` commands, the hooks and the work skill. Today the source installer registers it. The app does not do this yet.
+The Claude Code plugin is what makes a session follow the workflow: the `/strand:*` commands, the hooks and the work skill. The app carries it and loads it into every session it starts, with `--plugin-dir`. Nothing is installed at user scope, so a `claude` you start yourself, and the Claude app, do not get Strand's commands, hooks or skill.
 
 The installer runs on the Node, Git, Beads, GitButler and Claude Code found on your `PATH`, not the copies inside the app. Install Node 24 or newer and [Beads](https://github.com/steveyegge/beads) first. Then:
 
@@ -42,7 +42,7 @@ The installer:
 - writes the config, asking for the workspace folder, the Gitea address and your branch prefix (branches are named `<prefix>/<topic>`); `--tracker-dir <path>` points it at an existing Beads database;
 - sets up the tracker and docs folders (it never runs `bd init` on an existing database);
 - runs `npm install` when needed, builds the cockpit UI and puts `strand` on your `PATH` with `npm link`;
-- registers the `strand` Claude Code plugin from the checkout;
+- removes the `strand` plugin an earlier installer registered at user scope, since `strand work` now loads the plugin from the checkout into each session;
 - keeps Claude Code transcripts for 365 days (`cleanupPeriodDays`), after backing up `settings.json`;
 - lists the workspace repos whose `CLAUDE.md` has no `Test command` line.
 

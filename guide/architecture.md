@@ -3,7 +3,7 @@
 Strand has four parts. All of them share one core library in `src/core/`, so each rule lives in one place:
 
 - **The `strand` CLI** (`src/cli/`): files, starts, approves and opens PRs for beads.
-- **The Claude Code plugin** (`.claude-plugin/`, `commands/`, `skills/`, `hooks/hooks.json`): the `/strand:*` commands, the stage-aware work skill, and the hooks that keep a session to the workflow.
+- **The Claude Code plugin** (`.claude-plugin/`, `commands/`, `skills/`, `hooks/hooks.json`): the `/strand:*` commands, the stage-aware work skill, and the hooks that keep a session to the workflow. `strand work` loads it into each session it starts with `--plugin-dir`, from the folder the CLI runs from; nothing is installed at user scope.
 - **The cockpit server** (`src/cockpit/`): a Fastify server on localhost that serves the UI in `ui/` and runs the terminal sessions.
 - **The desktop app** (`electron/`): starts the cockpit server on the Node it carries and shows it in a native window.
 

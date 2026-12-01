@@ -5,8 +5,8 @@
 If you set up the workflow from a checkout ([getting started](getting-started.md#3-set-up-the-workflow)):
 
 1. In the checkout, run `git pull`.
-2. Re-run the installer (`installer/install.sh` or `installer\install.ps1`). It keeps your config. It installs dependencies only when `node_modules` is missing or older than `package-lock.json`, rebuilds the UI, re-links `strand` and refreshes the plugin (`claude plugin update`).
-3. Start a new Claude Code session, or run `/reload-plugins`, to load the new plugin version.
+2. Re-run the installer (`installer/install.sh` or `installer\install.ps1`). It keeps your config. It installs dependencies only when `node_modules` is missing or older than `package-lock.json`, rebuilds the UI, re-links `strand` and removes the user-scope `strand` plugin an earlier installer registered. Strand loads the plugin from the checkout into each session it starts.
+3. Start a new session from Strand to load the new plugin version.
 
 The desktop app updates itself ([updates](updates.md)).
 
@@ -34,7 +34,7 @@ The app used to be called sdlc (the `sdlc` CLI, the `sdlc` plugin, the `sdlc-coc
 - `SDLC_*` environment variables, for one release, with a warning;
 - the tracker's `.sdlc/` folder.
 
-It writes only the new names. The installer replaces the old plugin registration.
+It writes only the new names. The installer removes the old plugin registration.
 
 ## Renaming the bead prefix
 

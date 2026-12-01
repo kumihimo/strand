@@ -16,7 +16,7 @@ It then prints the command that starts the cockpit against the demo, for a POSIX
 
 - `STRAND_WORKSPACE` to the demo folder;
 - `STRAND_CONFIG_DIR` to a config folder inside it (it holds `config.json` and the cockpit key file);
-- `STRAND_PLUGIN_DIR` to the checkout, so each demo session loads the plugin with `--plugin-dir` and the slash commands and hooks work without setup;
+- `STRAND_PLUGIN_DIR` to the checkout, the plugin each demo session loads with `--plugin-dir` (the default too, named here so the demo does not depend on it), so the slash commands and hooks work without setup;
 - `STRAND_COCKPIT_DRY_OPEN=1`, so opening an artefact only reports what it would open.
 
 `APPDATA` and `XDG_CONFIG_HOME` stay real, so Claude Code in a demo terminal keeps its own login.

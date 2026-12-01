@@ -45,6 +45,6 @@ For `claudeModel` and `claudeEffort`, the value `default` passes no flag, so Cla
 | `STRAND_NO_UPDATE=1` | turns off the update check ([updates](updates.md)) |
 | `STRAND_NODE` | the Node the desktop app runs its server with, instead of the one it carries |
 | `STRAND_NO_SHELL_ENV` | on Linux and macOS, stops the app reading `PATH` from your login shell |
-| `STRAND_PLUGIN_DIR` | an absolute folder holding the plugin, loaded with `--plugin-dir` (used by the [demo](demo.md)) |
+| `STRAND_PLUGIN_DIR` | an absolute folder holding the plugin, loaded with `--plugin-dir` in place of the one beside the CLI (the checkout, or the app's own); used by the [demo](demo.md) |
 | `STRAND_DRY_RUN_CLAUDE=1` | `strand work` prints the Claude command instead of running it |
 | `STRAND_COCKPIT_DRY_OPEN=1` | opening an artefact or link from the cockpit only reports what it would open |
