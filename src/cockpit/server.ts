@@ -9,6 +9,7 @@ import { strandVersion } from '../core/version.ts';
 import { createRepoCache, type RepoCache } from '../core/repos.ts';
 import type { Model } from './model.ts';
 import { registerActionRoutes, registerReadRoutes } from './routes.ts';
+import { registerBeadActionRoutes } from './bead-routes.ts';
 import { registerTerminalRoutes } from './terminal-routes.ts';
 import { registerQueueRoutes } from './queue-routes.ts';
 import { registerSettingsRoutes } from './settings-routes.ts';
@@ -151,6 +152,7 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
     // The tracker holds `.beads` and is a git repo, but it is not a repo a bead works in.
     const repos = o.repos ?? createRepoCache(o.ctx.config.workspaceRoot, undefined, [o.ctx.config.trackerDir].filter(Boolean));
     registerActionRoutes(app, o.model, o.ctx, repos, o.opener, o.terminals);
+    registerBeadActionRoutes(app, o.model, o.ctx, o.terminals, o.queue);
   }
   registerTerminalRoutes(app, o.ctx, o.terminals);
   registerQueueRoutes(app, o.queue);

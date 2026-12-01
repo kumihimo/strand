@@ -38,6 +38,7 @@ import {
   sidebarPinToggle,
   sidebarToggle,
 } from '../ui/src/lib/views.ts';
+import { closeReasonProblem, closeVerdict, commentProblem, deleteVerdict, linkProblem, reopenVerdict, type ActionFacts } from '../src/core/bead-rules.ts';
 
 const card = (o: Partial<BeadCard>): BeadCard => ({
   id: 'b-1', title: 't', type: 'task', priority: 2, status: 'open', stage: 'backlog',
@@ -400,4 +401,54 @@ test('the sidebar footer toggle pins a hover-expanded sidebar open, and unpinnin
   assert.deepEqual(sidebarPinToggle({ pinned: false, peek: false }), { pinned: true, peek: false });
   assert.deepEqual(sidebarPinToggle({ pinned: true, peek: true }), { pinned: false, peek: false });
   assert.deepEqual(sidebarPinToggle({ pinned: true, peek: false }), { pinned: false, peek: false });
+});
+
+/* ---------- bead actions: the rules the Actions menu and the server share ---------- */
+
+const facts = (o: Partial<ActionFacts> = {}): ActionFacts => ({ status: 'open', hasBranch: false, hasPr: false, live: false, children: 0, dependents: 0, ...o });
+
+test('deleteVerdict: only a bead nothing points at can be deleted, with the first reason', () => {
+  assert.deepEqual(deleteVerdict(facts()), { ok: true });
+  assert.deepEqual(deleteVerdict(facts({ status: 'closed' })), { ok: true });
+  assert.deepEqual(deleteVerdict(facts({ hasBranch: true, hasPr: true })), { ok: false, reason: 'Has a branch.' });
+  assert.deepEqual(deleteVerdict(facts({ hasPr: true })), { ok: false, reason: 'Has a PR.' });
+  assert.deepEqual(deleteVerdict(facts({ live: true })), { ok: false, reason: 'Stop the session first.' });
+  assert.deepEqual(deleteVerdict(facts({ children: 1 })), { ok: false, reason: 'Has 1 child bead.' });
+  assert.deepEqual(deleteVerdict(facts({ children: 3 })), { ok: false, reason: 'Has 3 child beads.' });
+  assert.deepEqual(deleteVerdict(facts({ dependents: 1 })), { ok: false, reason: '1 bead depends on it.' });
+  assert.deepEqual(deleteVerdict(facts({ dependents: 2 })), { ok: false, reason: '2 beads depend on it.' });
+});
+
+test('closeVerdict and reopenVerdict: a bead with a branch closes only by its merge and stays closed', () => {
+  assert.deepEqual(closeVerdict(facts()), { ok: true });
+  assert.deepEqual(closeVerdict(facts({ status: 'in_progress' })), { ok: true });
+  assert.deepEqual(closeVerdict(facts({ status: 'closed' })), { ok: false, reason: 'Already closed.' });
+  assert.deepEqual(closeVerdict(facts({ hasBranch: true })), { ok: false, reason: 'Has a branch.' });
+  assert.deepEqual(closeVerdict(facts({ hasPr: true })), { ok: false, reason: 'Has a PR.' });
+  assert.deepEqual(closeVerdict(facts({ live: true })), { ok: false, reason: 'Stop the session first.' });
+  assert.deepEqual(reopenVerdict(facts({ status: 'closed' })), { ok: true });
+  assert.deepEqual(reopenVerdict(facts()), { ok: false, reason: 'Not closed.' });
+  assert.deepEqual(reopenVerdict(facts({ status: 'closed', hasBranch: true })), { ok: false, reason: 'Has a branch.' });
+});
+
+test('linkProblem checks the shape of a link edit', () => {
+  assert.equal(linkProblem('t-1', { action: 'add', kind: 'blocks', target: 't-2' }), undefined);
+  assert.equal(linkProblem('t-1', { action: 'remove', kind: 'discovered-from', target: 't-2' }), undefined);
+  assert.equal(linkProblem('t-1', { action: 'add', kind: 'discovered-from', target: 't-2' }), 'a discovered-from link can only be removed');
+  assert.equal(linkProblem('t-1', { action: 'add', kind: 'blocks', target: 't-1' }), 'a bead cannot link to itself');
+  assert.equal(linkProblem('t-1', { action: 'add', kind: 'parent-child', target: 't-2' }), 'invalid kind');
+  assert.equal(linkProblem('t-1', { action: 'swap', kind: 'blocks', target: 't-2' }), 'invalid action');
+  assert.equal(linkProblem('t-1', { action: 'add', kind: 'blocks', target: '--help' }), 'enter a bead id');
+  assert.equal(linkProblem('t-1', { action: 'add', kind: 'blocks', target: '' }), 'enter a bead id');
+  assert.equal(linkProblem('t-1', { action: 'add', kind: 'blocks', target: 5 }), 'enter a bead id');
+});
+
+test('commentProblem and closeReasonProblem refuse blank and over-long text', () => {
+  assert.equal(commentProblem('looks good'), undefined);
+  assert.equal(commentProblem('  \n '), 'Write a comment.');
+  assert.equal(commentProblem(7), 'Write a comment.');
+  assert.equal(commentProblem('x'.repeat(10_001)), 'A comment can be at most 10000 characters.');
+  assert.equal(closeReasonProblem('superseded'), undefined);
+  assert.equal(closeReasonProblem(' '), 'Say why it will not be done.');
+  assert.equal(closeReasonProblem('x'.repeat(501)), 'A reason can be at most 500 characters.');
 });

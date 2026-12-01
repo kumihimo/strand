@@ -1,10 +1,11 @@
 import type { Ctx } from '../cli/ctx.ts';
 import type { Bead } from './bd.ts';
+import { BEAD_ID } from './bead-rules.ts';
 import { captureProblems } from './facts.ts';
 import { sameRepoName } from './folders.ts';
 import { isRepoLabelName } from './naming.ts';
 
-export const BEAD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export { BEAD_ID };
 const TYPE = /^[a-z][a-z0-9-]{0,31}$/;
 
 export type NewBeadInput = {

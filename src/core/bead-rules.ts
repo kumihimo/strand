@@ -1,0 +1,109 @@
+// The rules for the bead actions (delete, close as won't do, reopen, links, comments). Pure, with no Node imports:
+// the cockpit UI imports them to show the same verdict the server enforces.
+import type { ListedBead } from './bd.ts';
+import { branchesOf, prsOf } from './facts.ts';
+
+/** A bead id as the routes and bd take it. */
+export const BEAD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+/** What the action rules read about a bead. `live` comes from the terminal manager, never from a client. */
+export type ActionFacts = {
+  status: string;
+  hasBranch: boolean;
+  hasPr: boolean;
+  live: boolean;
+  children: number;
+  /** Beads that depend on this one (a `blocks` dependency on it). */
+  dependents: number;
+};
+
+export type Verdict = { ok: true } | { ok: false; reason: string };
+
+/** A refused or failed bead action. The routes map `code` to a status: 404, 409 or 400. */
+export class ActionError extends Error {
+  code: 'not-found' | 'refused' | 'invalid';
+  constructor(code: ActionError['code'], message: string) {
+    super(message);
+    this.name = 'ActionError';
+    this.code = code;
+  }
+}
+
+const no = (reason: string): Verdict => ({ ok: false, reason });
+const OK: Verdict = { ok: true };
+
+/** The reasons a branch, a PR or a live session block an action, in that order. */
+function workVerdict(f: ActionFacts): Verdict {
+  if (f.hasBranch) return no('Has a branch.');
+  if (f.hasPr) return no('Has a PR.');
+  if (f.live) return no('Stop the session first.');
+  return OK;
+}
+
+/** `bd delete` cannot be undone: only a bead nothing points at goes. */
+export function deleteVerdict(f: ActionFacts): Verdict {
+  const work = workVerdict(f);
+  if (!work.ok) return work;
+  if (f.children > 0) return no(`Has ${f.children} child bead${f.children === 1 ? '' : 's'}.`);
+  if (f.dependents > 0) return no(f.dependents === 1 ? '1 bead depends on it.' : `${f.dependents} beads depend on it.`);
+  return OK;
+}
+
+/** Close as won't do. A bead with a branch closes only when its PR merges (RFC 0003). */
+export function closeVerdict(f: ActionFacts): Verdict {
+  if (f.status === 'closed') return no('Already closed.');
+  return workVerdict(f);
+}
+
+/** A closed bead with a branch was closed by its merge, and stays closed. */
+export function reopenVerdict(f: ActionFacts): Verdict {
+  if (f.status !== 'closed') return no('Not closed.');
+  if (f.hasBranch) return no('Has a branch.');
+  return OK;
+}
+
+/** The facts for `b`, from every bead of one snapshot. */
+export function actionFacts(beads: ReadonlyMap<string, ListedBead>, b: ListedBead, live: boolean): ActionFacts {
+  let children = 0;
+  let dependents = 0;
+  for (const o of beads.values()) {
+    if (o.id === b.id) continue;
+    if (o.parent === b.id || o.dependencies.some((d) => d.type === 'parent-child' && d.depends_on_id === b.id)) children++;
+    else if (o.dependencies.some((d) => d.type === 'blocks' && d.depends_on_id === b.id)) dependents++;
+  }
+  return { status: b.status, hasBranch: branchesOf(b.labels).length > 0, hasPr: prsOf(b.labels).length > 0, live, children, dependents };
+}
+
+/**
+ * The link kinds, seen from the bead the edit is on: it `blocks` the target, it is `blocked-by` the target, it is
+ * `related` to the target, or it was discovered from the target (that one is only removed). Parent and children
+ * change through Edit.
+ */
+export const LINK_KINDS = ['blocks', 'blocked-by', 'related', 'discovered-from'] as const;
+export type LinkKind = (typeof LINK_KINDS)[number];
+export type LinkEdit = { action: 'add' | 'remove'; kind: LinkKind; target: string };
+
+/** The first thing wrong with the shape of a link edit on bead `id`, or undefined. */
+export function linkProblem(id: string, l: { action?: unknown; kind?: unknown; target?: unknown }): string | undefined {
+  if (l.action !== 'add' && l.action !== 'remove') return 'invalid action';
+  if (!LINK_KINDS.includes(l.kind as LinkKind)) return 'invalid kind';
+  if (typeof l.target !== 'string' || !BEAD_ID.test(l.target)) return 'enter a bead id';
+  if (l.target === id) return 'a bead cannot link to itself';
+  if (l.action === 'add' && l.kind === 'discovered-from') return 'a discovered-from link can only be removed';
+  return undefined;
+}
+
+export const COMMENT_MAX = 10_000;
+export const REASON_MAX = 500;
+
+export function commentProblem(text: unknown): string | undefined {
+  if (typeof text !== 'string' || !text.trim()) return 'Write a comment.';
+  if (text.length > COMMENT_MAX) return `A comment can be at most ${COMMENT_MAX} characters.`;
+  return undefined;
+}
+
+export function closeReasonProblem(reason: unknown): string | undefined {
+  if (typeof reason !== 'string' || !reason.trim()) return 'Say why it will not be done.';
+  if (reason.length > REASON_MAX) return `A reason can be at most ${REASON_MAX} characters.`;
+  return undefined;
+}
