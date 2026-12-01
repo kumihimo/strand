@@ -33,8 +33,10 @@ src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tool
 src/cli/         strand CLI: strand.ts dispatches to commands/<name>.ts -> main(args, ctx)
 src/hooks/       Claude Code hooks: one entry file per event; parse.ts (shell parser), gate.ts (PreToolUse),
                  track.ts (PostToolUse), prompt.ts, session.ts, stop.ts, common.ts, runtime.ts (runHook)
-src/cockpit/     Fastify server, auth, routes, actions (open), read model; pty.ts + ring.ts (terminal
-                 manager), terminal-routes.ts (session routes, WebSocket), instance.ts (key file, probe),
+src/host/        the session host (RFC 0005): terminals + ring (node-pty sessions and their output ring), paths (pipe and file names), hostfile + atomic
+                 (host.json, user-only atomic writes), protocol + server + client (framing, handshake, the pipe server and the client), launch
+                 (start lock, spawn, find or start the host), journal (sessions it runs, sweep of a dead host's), records (session index ends), log, main + run (the detached process)
+src/cockpit/     Fastify server, auth, routes, actions (open), read model; terminal-routes.ts (session routes, WebSocket), instance.ts (key file, probe),
                  desktop.ts (launches the desktop app)
 electron/        the desktop app's main process: main.ts (starts strand cockpit --ipc, sets the cookie, the
                  window, the menu) + handoff.ts (pure, unit-tested: IPC message, cookie, navigation, quit rules)

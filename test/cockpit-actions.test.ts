@@ -12,8 +12,9 @@ import { beadVersion } from '../src/core/edit-bead.ts';
 import { criteriaHash } from '../src/core/criteria-hash.ts';
 import type { ListedBead } from '../src/core/bd.ts';
 import { BdError } from '../src/core/bd.ts';
-import { Terminals, type SpawnPty } from '../src/cockpit/pty.ts';
+import { Terminals, type SpawnPty } from '../src/host/terminals.ts';
 import { tmpDir } from './fixtures/tmp.ts';
+import { inProcess } from './fixtures/terminals.ts';
 
 const TOKEN = 'd'.repeat(64);
 const H = { 'x-strand-key': TOKEN };
@@ -206,7 +207,7 @@ test('approve errors: closed, already approved, spec problems, refuse-mode WIP a
   await s.close();
 });
 
-/** A real Terminals over a fake spawn, with one live terminal for t-1 and one for t-2. */
+/** A real Terminals over a fake spawn, served async as the host serves them, with one live terminal for t-1 and one for t-2. */
 function liveTerminals() {
   const written: [string, string][] = [];
   const spawn: SpawnPty = (_file, args) => ({
@@ -218,9 +219,9 @@ function liveTerminals() {
     onExit() {},
   });
   const terminals = new Terminals({ spawn, nodePath: 'NODE', cliPath: 'CLI', maxSessions: 4, env: {} });
-  terminals.start({ beadId: 't-1', cwd: '.', mode: 'work' });
-  terminals.start({ beadId: 't-2', cwd: '.', mode: 'work' });
-  return { terminals, written };
+  terminals.start({ beadId: 't-1', cwd: process.cwd(), mode: 'work' });
+  terminals.start({ beadId: 't-2', cwd: process.cwd(), mode: 'work' });
+  return { terminals: inProcess(terminals), written };
 }
 
 async function appWith(env: NodeJS.ProcessEnv, beads: Partial<FakeBeads>, terminals: unknown, errs: string[] = []) {

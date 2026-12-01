@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { chmodSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { BEAD_ID } from '../core/create-bead.ts';
 import { SESSION_ID, TERMINAL_MODES, validCols, validRows } from '../core/naming.ts';
 import { Ring } from './ring.ts';
@@ -43,6 +43,14 @@ export class TerminalLimitError extends Error {
   constructor(max: number) {
     super(`terminal limit reached (${max})`);
     this.name = 'TerminalLimitError';
+  }
+}
+
+/** A start or input the manager refuses because a value is malformed: a bead id, mode, session id, folder or size. */
+export class TerminalInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TerminalInputError';
   }
 }
 
@@ -203,12 +211,28 @@ type Entry = {
 /** What `onEnded` is told about a terminal that ended. */
 export type EndedTerminal = { beadId: string; startedAt: string; sessionId: string };
 
+/** What `start` returns: the terminal and the Claude session it runs. */
+export type StartedTerminal = TerminalInfo & { sessionId: string };
+
+/** A live terminal as the host's journal records it. */
+export type LiveSession = { terminalId: string; sessionId: string; beadId: string; startedAt: string; pid: number };
+
+/** Whether `dir` is an absolute path, with no `..` part, to an existing folder. */
+function usableFolder(dir: unknown): boolean {
+  if (typeof dir !== 'string' || !isAbsolute(dir)) return false;
+  if (dir.split(/[\\/]/).includes('..')) return false;
+  try {
+    return statSync(dir, { throwIfNoEntry: false })?.isDirectory() === true;
+  } catch {
+    return false;
+  }
+}
+
 export class Terminals {
   readonly #o: {
     spawn: SpawnPty;
     nodePath: string;
     cliPath: string;
-    maxSessions: number;
     ringBytes: number;
     keepExitedMs: number;
     now: () => number;
@@ -217,6 +241,7 @@ export class Terminals {
     onExited?: (t: EndedTerminal) => void;
   };
   readonly #entries = new Map<string, Entry>();
+  #maxSessions: number;
 
   constructor(o: {
     spawn: SpawnPty;
@@ -236,7 +261,6 @@ export class Terminals {
       spawn: o.spawn,
       nodePath: o.nodePath,
       cliPath: o.cliPath,
-      maxSessions: o.maxSessions,
       ringBytes: o.ringBytes ?? DEFAULT_RING_BYTES,
       keepExitedMs: o.keepExitedMs ?? DEFAULT_KEEP_EXITED_MS,
       now: o.now ?? Date.now,
@@ -244,6 +268,13 @@ export class Terminals {
       onEnded: o.onEnded,
       onExited: o.onExited,
     };
+    this.#maxSessions = o.maxSessions;
+  }
+
+  /** Change the live terminal limit; it applies from the next start. Throws, keeping the last limit, unless `n` is a positive whole number. */
+  setMaxSessions(n: number): void {
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 1) throw new Error(`the session limit must be a positive whole number, got ${String(n)}`);
+    this.#maxSessions = n;
   }
 
   #ended(e: Entry): EndedTerminal {
@@ -302,13 +333,25 @@ export class Terminals {
     return e.info.exited ? { ...e.info, exited: { ...e.info.exited } } : { ...e.info };
   }
 
-  start(o: { beadId: string; cwd: string; mode: TerminalMode; sessionId?: string; cols?: number; rows?: number }): TerminalInfo {
-    if (typeof o.beadId !== 'string' || !BEAD_ID.test(o.beadId)) throw new Error('invalid bead id');
-    if (!MODES.includes(o.mode)) throw new Error('invalid mode');
+  /**
+   * Start `strand work` for a bead in `cwd`, which must be an absolute path to an existing folder.
+   * `env` is merged over the child's environment (the host's per-session variables).
+   */
+  start(o: {
+    beadId: string;
+    cwd: string;
+    mode: TerminalMode;
+    sessionId?: string;
+    cols?: number;
+    rows?: number;
+    env?: Record<string, string>;
+  }): StartedTerminal {
+    if (typeof o.beadId !== 'string' || !BEAD_ID.test(o.beadId)) throw new TerminalInputError('invalid bead id');
+    if (!MODES.includes(o.mode)) throw new TerminalInputError('invalid mode');
     const args = [this.#o.cliPath, 'work', o.beadId];
     let sessionId: string;
     if (o.mode === 'resume') {
-      if (typeof o.sessionId !== 'string' || !SESSION_ID.test(o.sessionId)) throw new Error('invalid session id');
+      if (typeof o.sessionId !== 'string' || !SESSION_ID.test(o.sessionId)) throw new TerminalInputError('invalid session id');
       sessionId = o.sessionId;
       args.push('--resume', sessionId);
     } else {
@@ -317,13 +360,14 @@ export class Terminals {
       args.push('--session-id', sessionId);
       if (o.mode === 'specify') args.push('--specify');
     }
+    if (!usableFolder(o.cwd)) throw new TerminalInputError('invalid folder');
     const live = this.#liveEntries();
     if (live.some((e) => e.info.beadId === o.beadId)) throw new TerminalBusyError();
-    if (live.length >= this.#o.maxSessions) throw new TerminalLimitError(this.#o.maxSessions);
+    if (live.length >= this.#maxSessions) throw new TerminalLimitError(this.#maxSessions);
 
     const cols = o.cols !== undefined && validCols(o.cols) ? o.cols : DEFAULT_COLS;
     const rows = o.rows !== undefined && validRows(o.rows) ? o.rows : DEFAULT_ROWS;
-    const pty = this.#o.spawn(this.#o.nodePath, args, { cwd: o.cwd, env: childEnv(this.#o.env), cols, rows });
+    const pty = this.#o.spawn(this.#o.nodePath, args, { cwd: o.cwd, env: { ...childEnv(this.#o.env), ...o.env }, cols, rows });
     const entry: Entry = {
       info: { id: randomUUID(), beadId: o.beadId, mode: o.mode, startedAt: new Date(this.#o.now()).toISOString() },
       pty,
@@ -371,7 +415,18 @@ export class Terminals {
       this.#reportExited(entry);
       this.#trimExited();
     });
-    return this.#snapshot(entry);
+    return { ...this.#snapshot(entry), sessionId };
+  }
+
+  /** Every live terminal with its session id and process id. */
+  liveSessions(): LiveSession[] {
+    return this.#liveEntries().map((e) => ({
+      terminalId: e.info.id,
+      sessionId: e.sessionId,
+      beadId: e.info.beadId,
+      startedAt: e.info.startedAt,
+      pid: e.pty.pid,
+    }));
   }
 
   list(): TerminalInfo[] {
@@ -420,7 +475,7 @@ export class Terminals {
   }
 
   write(id: string, data: string): boolean {
-    if (Buffer.byteLength(data, 'utf8') > MAX_INPUT_BYTES) throw new Error('input too large');
+    if (Buffer.byteLength(data, 'utf8') > MAX_INPUT_BYTES) throw new TerminalInputError('input too large');
     const e = this.#live(id);
     if (!e) return false;
     return safely(() => e.pty.write(data));
@@ -446,7 +501,7 @@ export class Terminals {
 
   /** Type a line into every live terminal of the bead. Control characters are removed first. */
   typeLine(beadId: string, text: string): number {
-    if (Buffer.byteLength(text, 'utf8') > MAX_INPUT_BYTES) throw new Error('input too large');
+    if (Buffer.byteLength(text, 'utf8') > MAX_INPUT_BYTES) throw new TerminalInputError('input too large');
     // A line break or tab becomes one space, so words do not join and no second line is submitted.
     const clean = text.replace(/[\r\n\t]+/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
     let n = 0;

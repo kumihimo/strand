@@ -1,10 +1,11 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import type { Ctx } from '../cli/ctx.ts';
+import { strandVersion } from '../core/version.ts';
 import { createRepoCache, type RepoCache } from '../core/repos.ts';
 import type { Model } from './model.ts';
 import { registerActionRoutes, registerReadRoutes } from './routes.ts';
@@ -13,7 +14,8 @@ import { registerQueueRoutes } from './queue-routes.ts';
 import { registerSettingsRoutes } from './settings-routes.ts';
 import { registerSetupRoutes, type SetupDeps } from './setup-routes.ts';
 import type { WorkQueue } from './queue-runner.ts';
-import { MAX_INPUT_BYTES, type Terminals } from './pty.ts';
+import { MAX_INPUT_BYTES } from '../host/terminals.ts';
+import type { CockpitTerminals } from '../host/client.ts';
 import type { TargetOpener } from './open.ts';
 import { COOKIE_NAME, HEADER_NAME, readCookie, sessionCookie, tokenMatches } from './auth.ts';
 
@@ -34,14 +36,6 @@ const NOT_BUILT_PAGE =
   '<!doctype html><meta charset="utf-8"><title>Cockpit</title>' +
   `<h1>The cockpit UI is not built yet</h1><p><code>${escapeHtml(uiNotBuiltHint())}</code></p><p>Then reload this page.</p>`;
 
-function version(): string {
-  try {
-    return JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).version ?? '0.0.0';
-  } catch {
-    return '0.0.0';
-  }
-}
-
 /** The public face of Model, so tests can pass a fake. */
 export type CockpitModel = Pick<Model, 'board' | 'detail' | 'epics' | 'reviewQueue' | 'brief' | 'invalidate'>;
 
@@ -58,10 +52,8 @@ export type ServerOptions = {
   opener?: TargetOpener;
   /** Registers API routes before the server starts. */
   routes?: (app: FastifyInstance) => void | Promise<void>;
-  /** The terminal manager. Without it the terminal routes answer that terminals are unavailable. */
-  terminals?: Terminals;
-  /** Why terminals are unavailable (node-pty did not load), shown by GET /api/terminals. */
-  terminalsUnavailable?: string;
+  /** The session host's terminals. Without them the terminal routes answer that terminals are unavailable. */
+  terminals?: CockpitTerminals;
   /** The work queue (ADR 0023). Without it GET /api/queue says it is unavailable and edits are 503. */
   queue?: WorkQueue;
   /** The workspace repo list; defaults to one read from the config's workspace root. */
@@ -160,12 +152,12 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
     const repos = o.repos ?? createRepoCache(o.ctx.config.workspaceRoot, undefined, [o.ctx.config.trackerDir].filter(Boolean));
     registerActionRoutes(app, o.model, o.ctx, repos, o.opener, o.terminals);
   }
-  registerTerminalRoutes(app, o.ctx, o.terminals, o.terminalsUnavailable);
+  registerTerminalRoutes(app, o.ctx, o.terminals);
   registerQueueRoutes(app, o.queue);
   registerSettingsRoutes(app, o.ctx);
   registerSetupRoutes(app, o.ctx, o.setup);
   await o.routes?.(app);
-  app.get('/api/health', async () => ({ ok: true, version: version() }));
+  app.get('/api/health', async () => ({ ok: true, version: strandVersion() }));
   // A second `strand cockpit` checks that the port in the key file is this process.
   app.get('/api/ping', async () => ({ pid: process.pid }));
   const onQuit = o.onQuit;
@@ -179,7 +171,8 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
         payload.once('error', (e) => done(e, undefined));
       });
       scope.post('/api/quit', async (_req, reply) => {
-        const ending = (o.terminals?.list() ?? []).filter((t) => !t.exited).length;
+        // Sessions run in the session host and outlive the cockpit: a quit ends none.
+        const ending = 0;
         // Stop only after the answer is on its way.
         let fired = false;
         const quit = () => {

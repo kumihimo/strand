@@ -7,7 +7,7 @@ The cockpit is the Strand desktop app's window: a local web UI over the same dat
 Start the desktop app. From a source checkout you can also run `strand cockpit` (or `npm run cockpit`; build the UI first with `npm run build:ui`):
 
 - It prints `Cockpit: http://127.0.0.1:<port>/` and opens the desktop app, which finds the server and gets its key itself. Without the app it prints a link with the key, `http://127.0.0.1:<port>/?key=...`, and opens it in a normal browser tab.
-- The console keeps running, because it is the server. Ctrl+C there stops it and ends any live terminals.
+- The console keeps running, because it is the server. Ctrl+C there stops it. On Linux and macOS your terminals keep running in the session host, a detached process, and can be resumed or reopened from the bead.
 - Start the cockpit or the app again and it brings the running window to the front (`Cockpit already running: <link>`) instead of starting a second server. Quitting an app that started its own server stops that server. An app opened on a server started from a console leaves it running.
 
 Options: `--port <n>` (default 4747), `--window app|tab|none` for this run, `--no-open` to print the link only. See [configuration](configuration.md) for the matching settings.
@@ -41,10 +41,10 @@ Tick the repos the bead needs. The first ticked is the **primary repo**: the ses
 The Session pane in the bead detail runs a real Claude Code session for the bead:
 
 - **Start specifying** (Backlog) starts with `/strand:work <id>`. Claude asks its questions, saves the story and criteria to the bead and stops for **Approve spec**.
-- **Start session**, **Resume** and **Stop**. Resume lists the bead's sessions, including one ended by Stop or by stopping the cockpit. One the tracker lists as live in another window is marked "(live elsewhere)".
+- **Start session**, **Resume** and **Stop**. Resume lists the bead's sessions, including one ended by Stop. One the tracker lists as live in another window is marked "(live elsewhere)".
 - Each starts `strand work`, so the WIP check, claim, binding and hooks are the same as from a terminal.
 - **Approve spec** types `Spec approved. Start Build.` into the bead's live session. **Request changes** types `Changes requested: <note>`.
-- Sessions belong to the server. Reload the page or close the window and they reattach with recent output. At most 4 live terminals, one per bead. A card with a live terminal shows a "Terminal open" dot.
+- Sessions belong to the session host, not to the window or the server. Reload the page and the pane reconnects. Close the window or restart the cockpit or the app, and the sessions keep running in the session host; resume or reopen one from its bead. The host exits 10 s after its last session ends. At most 4 live terminals, one per bead. A card with a live terminal shows a "Terminal open" dot.
 - Ctrl+Shift+F6 moves the keyboard focus out of the terminal. Tab and Escape go to Claude.
 - If `node-pty` cannot load, the pane shows the `strand work <id>` command to copy into a terminal, with the reason.
 

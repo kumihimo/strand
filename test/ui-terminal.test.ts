@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { contrast, hexToRgb, tokenBlock } from './fixtures/oklch.ts';
 import type { BeadDetail } from '../src/cockpit/model.ts';
-import type { TerminalInfo } from '../src/cockpit/pty.ts';
+import type { TerminalInfo } from '../src/host/terminals.ts';
 import {
   chunkInput,
   clampSize,

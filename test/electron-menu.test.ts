@@ -97,6 +97,7 @@ test('AT-9 unloadPrompt: a reload always asks with reload wording; a close asks 
   assert.equal(unloadPrompt({ closing: false, owned: true })?.message, 'Reload Strand?');
   assert.deepEqual(unloadPrompt({ closing: false, owned: false })?.buttons, ['Reload', 'Cancel']);
   assert.equal(unloadPrompt({ closing: true, owned: true })?.message, 'A Claude Code session is still running.');
+  assert.equal(unloadPrompt({ closing: true, owned: true })?.detail, 'Quitting Strand stops the cockpit server. The session keeps running in the session host; reopen it from its bead.');
   assert.deepEqual(unloadPrompt({ closing: true, owned: true })?.buttons, ['Quit', 'Cancel']);
   assert.equal(unloadPrompt({ closing: true, owned: false }), undefined);
 });

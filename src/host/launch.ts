@@ -1,0 +1,310 @@
+// Finding and starting the session host (RFC 0005 sections 1 and 3). Any Strand client starts the
+// host through here, under the start lock, so two clients never spawn two hosts. Nothing here
+// imports the cockpit or Electron.
+import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { closeSync, linkSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createConnection } from 'node:net';
+import { userInfo } from 'node:os';
+import path from 'node:path';
+import { connectHost, type HostClient } from './client.ts';
+import { readHostFile, removeHostFile } from './hostfile.ts';
+import { pidAlive, sweepDeadHosts } from './journal.ts';
+import { createLog } from './log.ts';
+import { ensurePrivateDir, hostFile, lockFile, logFile, pipePath, runDir } from './paths.ts';
+
+/** A start lock older than this is stale, whatever its pid. */
+export const STALE_LOCK_MS = 30_000;
+/** A lock that cannot be read yet may be one another launcher is still writing: it is stale only after this. */
+const UNREADABLE_GRACE_MS = 1000;
+/** How long a launcher waits for a host by default, its own or another launcher's. */
+export const DEFAULT_WAIT_MS = 10_000;
+const POLL_MS = 100;
+/** How long the check of a host's pipe waits for a connect. */
+const PROBE_MS = 2000;
+
+/** Spawns the host process; `child_process.spawn` by default. */
+export type SpawnHost = (command: string, args: string[], options: SpawnOptions) => ChildProcess;
+
+/** Options for {@link ensureHost}. */
+export type EnsureHostOptions = {
+  configDir: string;
+  /** The folder holding `src/host/run.ts` and `src/cli/strand.ts`. */
+  root: string;
+  /** The host's environment, and where the pipe path is derived from. */
+  env: NodeJS.ProcessEnv;
+  /** The Node that runs the host (default `process.execPath`). */
+  node?: string;
+  spawn?: SpawnHost;
+  platform?: NodeJS.Platform;
+  /** The clock for the lock's time and age (ms). */
+  now?: () => number;
+  /** How long to wait for a host to answer (default 10 s). */
+  waitMs?: number;
+  /** A test seam: called after a lock was judged stale and before it is cleared. */
+  beforeClear?: () => void;
+};
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The host's pipe for this config and user, or undefined when no valid path exists. */
+function pipeFor(configDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | undefined {
+  try {
+    return pipePath({ platform, env, configDir, user: userInfo().username });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A control connection to the running host of `configDir`, or undefined when `host.json` is missing
+ * or bad or the connect or handshake fails. It never starts anything.
+ */
+export async function findHost(configDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): Promise<HostClient | undefined> {
+  const info = readHostFile(hostFile(configDir));
+  const pipe = pipeFor(configDir, env, platform);
+  if (!info || !pipe) return undefined;
+  try {
+    return await connectHost(pipe, { key: info.key }, 'control');
+  } catch {
+    return undefined;
+  }
+}
+
+type Lock = { taken: true; body: string } | { taken: false; stale: boolean; text?: string };
+
+/**
+ * Whether the lock is stale: unreadable (after a grace), older than STALE_LOCK_MS, or of a dead
+ * pid; our own pid is not. `text` is the body judged, undefined when the file was gone.
+ */
+function lockStale(file: string, now: () => number): { stale: boolean; text?: string } {
+  let text: string;
+  let mtime: number;
+  try {
+    text = readFileSync(file, 'utf8');
+    mtime = statSync(file).mtimeMs;
+  } catch {
+    // Gone meanwhile: the next take decides.
+    return { stale: true };
+  }
+  let lock: { pid?: unknown; at?: unknown } | undefined;
+  try {
+    lock = JSON.parse(text) as typeof lock;
+  } catch {
+    lock = undefined;
+  }
+  const pid = lock?.pid;
+  const at = typeof lock?.at === 'string' ? Date.parse(lock.at) : NaN;
+  if (!Number.isInteger(pid) || (pid as number) <= 0 || !Number.isFinite(at)) return { stale: now() - mtime > UNREADABLE_GRACE_MS, text };
+  if (now() - at > STALE_LOCK_MS) return { stale: true, text };
+  if (pid === process.pid) return { stale: false, text };
+  return { stale: !pidAlive(pid as number), text };
+}
+
+/** Create the lock exclusively, user-only, holding our pid and the time; or say whether the one there is stale. */
+function takeLock(file: string, now: () => number): Lock {
+  const body = JSON.stringify({ pid: process.pid, at: new Date(now()).toISOString() });
+  try {
+    writeFileSync(file, body, { flag: 'wx', mode: 0o600 });
+    return { taken: true, body };
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+  }
+  return { taken: false, ...lockStale(file, now) };
+}
+
+/** Remove the lock, but only while it is still the one we wrote. */
+function releaseLock(file: string, body: string): void {
+  try {
+    if (readFileSync(file, 'utf8') === body) rmSync(file, { force: true });
+  } catch {
+    // Gone already.
+  }
+}
+
+/**
+ * Remove the stale lock whose body was `judged`, and nothing else. Another launcher may have
+ * cleared the same stale lock and taken its own meanwhile, so the lock is first renamed aside and
+ * read: a different body is put back (without overwriting a newer lock) and counts as not cleared.
+ */
+function clearStale(file: string, judged: string): boolean {
+  const aside = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.stale`;
+  try {
+    renameSync(file, aside);
+  } catch {
+    // Gone: someone else cleared it.
+    return false;
+  }
+  try {
+    if (readFileSync(aside, 'utf8') === judged) return true;
+    try {
+      // A hard link does not overwrite: a lock taken since stays.
+      linkSync(aside, file);
+    } catch {
+      // A newer lock is in place; theirs is lost, and its holder's release finds nothing to remove.
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    rmSync(aside, { force: true });
+  }
+}
+
+/** Take the lock, clearing a stale one once (`cleared` records that it was). */
+function takeOrClear(file: string, now: () => number, cleared: { done: boolean }, beforeClear?: () => void): Lock {
+  const l = takeLock(file, now);
+  if (l.taken || !l.stale || cleared.done) return l;
+  cleared.done = true;
+  beforeClear?.();
+  // A lock that vanished needs no clearing; one replaced since we judged it is not ours to remove.
+  if (l.text !== undefined && !clearStale(file, l.text)) return { taken: false, stale: false };
+  return takeLock(file, now);
+}
+
+/** With the lock held: spawn the host detached, its output to the host log, and wait for it to answer. */
+async function spawnHost(o: EnsureHostOptions, platform: NodeJS.Platform, waitMs: number): Promise<HostClient> {
+  const find = () => findHost(o.configDir, o.env, platform);
+  // Another launcher may have finished between our first look and the lock.
+  const ready = await find();
+  if (ready) return ready;
+  const configDir = path.resolve(o.configDir);
+  const root = path.resolve(o.root);
+  const log = logFile(configDir);
+  createLog(log)(`launcher ${process.pid}: starting the host`);
+  const fd = openSync(log, 'a', 0o600);
+  let child: ChildProcess;
+  try {
+    const spawn = o.spawn ?? ((cmd, args, opts) => nodeSpawn(cmd, args, opts));
+    child = spawn(o.node ?? process.execPath, [path.join(root, 'src', 'host', 'run.ts'), '--config-dir', configDir, '--root', root], {
+      detached: true,
+      windowsHide: true,
+      stdio: ['ignore', fd, fd],
+      env: o.env,
+      shell: false,
+    });
+  } finally {
+    // The child has its own copy of the descriptor.
+    closeSync(fd);
+  }
+  let ended: string | undefined;
+  child.once('error', (e) => (ended = `could not be started (${e.message})`));
+  child.once('exit', (code, signal) => (ended = `exited (${code ?? signal})`));
+  child.unref();
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const c = await find();
+    if (c) return c;
+    if (ended !== undefined) throw new Error(`The session host ${ended} before it answered; see ${log}`);
+    if (Date.now() >= deadline) throw new Error(`The session host did not answer within ${waitMs} ms; see ${log}`);
+    await sleep(POLL_MS);
+  }
+}
+
+async function launch(o: EnsureHostOptions): Promise<HostClient> {
+  const platform = o.platform ?? process.platform;
+  const now = o.now ?? Date.now;
+  const waitMs = o.waitMs ?? DEFAULT_WAIT_MS;
+  const find = () => findHost(o.configDir, o.env, platform);
+  const running = await find();
+  if (running) return running;
+  ensurePrivateDir(runDir(o.configDir));
+  const file = lockFile(o.configDir);
+  const cleared = { done: false };
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const l = takeOrClear(file, now, cleared, o.beforeClear);
+    if (l.taken) {
+      try {
+        return await spawnHost(o, platform, waitMs);
+      } finally {
+        releaseLock(file, l.body);
+      }
+    }
+    // Another launcher is starting the host: use it once it answers.
+    const c = await find();
+    if (c) return c;
+    if (Date.now() >= deadline) {
+      throw new Error(`Another Strand process is starting the session host, and it did not answer within ${waitMs} ms (the start lock is ${file})`);
+    }
+    await sleep(POLL_MS);
+  }
+}
+
+/** Launches in flight in this process, by resolved config dir. */
+const inflight = new Map<string, Promise<HostClient>>();
+
+/**
+ * A control connection to the host of `configDir`, starting the host when none answers. The start
+ * runs under `<run>/host.lock` (created exclusively, holding our pid and the time): a lock of
+ * another live launcher means wait for its host; a lock of a dead pid, an unreadable one or one
+ * older than 30 s is removed once. Then the host is spawned detached and waited for. Concurrent
+ * calls in one process share one start; each caller gets its own connection.
+ */
+export async function ensureHost(o: EnsureHostOptions): Promise<HostClient> {
+  const key = path.resolve(o.configDir);
+  const pending = inflight.get(key);
+  if (pending) {
+    await pending;
+    const c = await findHost(o.configDir, o.env, o.platform);
+    if (!c) throw new Error('The session host stopped answering just after it started');
+    return c;
+  }
+  const p = launch(o);
+  inflight.set(key, p);
+  try {
+    return await p;
+  } finally {
+    inflight.delete(key);
+  }
+}
+
+/** Whether nothing listens on `pipe`: true only for ENOENT or ECONNREFUSED, the marks of a host that died. */
+function refuses(pipe: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = createConnection(pipe);
+    const timer = setTimeout(() => {
+      s.destroy();
+      resolve(false);
+    }, PROBE_MS);
+    s.once('connect', () => {
+      clearTimeout(timer);
+      s.destroy();
+      resolve(false);
+    });
+    s.once('error', (e: NodeJS.ErrnoException) => {
+      clearTimeout(timer);
+      resolve(e.code === 'ENOENT' || e.code === 'ECONNREFUSED');
+    });
+  });
+}
+
+/**
+ * Settle a host that died hard: when `host.json` names a pid that is gone, or a pipe that refuses
+ * connections, end its own sessions as a starting host would (`sweepDeadHosts`) and remove the file.
+ * It runs under the start lock; while another launcher holds it, that launcher's host sweeps
+ * instead. Returns whether it swept. It never starts anything.
+ */
+export async function sweepIfDead(configDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): Promise<boolean> {
+  const file = hostFile(configDir);
+  const info = readHostFile(file);
+  if (!info) return false;
+  const pipe = pipeFor(configDir, env, platform);
+  if (pidAlive(info.pid) && (pipe === undefined || !(await refuses(pipe)))) return false;
+  ensurePrivateDir(runDir(configDir));
+  const lock = lockFile(configDir);
+  const l = takeOrClear(lock, Date.now, { done: false });
+  if (!l.taken) return false;
+  try {
+    // A new host may have written its file meanwhile.
+    if (readHostFile(file)?.pid !== info.pid) return false;
+    const log = createLog(logFile(configDir));
+    log(`host ${info.pid} is gone; sweeping its sessions`);
+    // Only the dead host's own sessions: an entry of another host is not this one's to end.
+    await sweepDeadHosts({ configDir, onlyHostId: info.id, log, env, platform });
+    removeHostFile(file, info.pid);
+    return true;
+  } finally {
+    releaseLock(lock, l.body);
+  }
+}

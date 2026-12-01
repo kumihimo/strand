@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Ctx } from '../ctx.ts';
-import { appTrackerDir, COCKPIT_WINDOWS, homeDir, type CockpitWindow } from '../../core/config.ts';
+import { appTrackerDir, COCKPIT_WINDOWS, configPath, homeDir, type CockpitWindow } from '../../core/config.ts';
 import { sameFolder } from '../../core/folders.ts';
 import { initBeads, type BdRun } from '../../core/tracker.ts';
 import { newToken } from '../../cockpit/auth.ts';
@@ -12,9 +12,9 @@ import { WorkQueue } from '../../cockpit/queue-runner.ts';
 import { queueFile } from '../../core/queue-store.ts';
 import { loadSnapshot } from '../../core/snapshot.ts';
 import { repoDirFor } from './work.ts';
-import { loadNodePty, Terminals, type SpawnPty } from '../../cockpit/pty.ts';
-import { archiveTranscript, findTranscript } from '../../core/archive.ts';
-import { endTerminalSession, type SessionEntry } from '../../core/sessions.ts';
+import { HostTerminals, type CockpitTerminals } from '../../host/client.ts';
+import { sweepIfDead } from '../../host/launch.ts';
+import { oneLine } from '../../host/terminals.ts';
 import { createServer, DEFAULT_UI_DIR, REPO_ROOT, uiNotBuiltHint } from '../../cockpit/server.ts';
 import { assertCockpitUrl, findDesktopApp, launchDesktop, type DesktopApp, type SpawnDesktop } from '../../cockpit/desktop.ts';
 
@@ -66,8 +66,8 @@ export type CockpitOptions = WindowDeps & {
   /** How to open when `open` is true; defaults to `cockpit.window` from the config. */
   window?: CockpitWindow;
   uiDir?: string;
-  /** Loads the pseudo-terminal module; defaults to node-pty. Tests pass a fake. */
-  loadPty?: typeof loadNodePty;
+  /** The folder whose `src/cli/strand.ts` the session host runs; defaults to this checkout. Tests pass a fake. */
+  hostRoot?: string;
   /** Called by POST /api/quit. Without it the quit route closes the server itself. */
   onQuit?: () => void;
   /** Runs bd to create a fresh install's tracker; defaults to the bundled bd. Tests pass a fake. */
@@ -124,78 +124,11 @@ async function showCockpit(label: string, port: number, key: string, ctx: Ctx, m
   }
 }
 
-/** How long a server stop waits for its terminals to exit and their transcripts to be archived. */
-const ARCHIVE_WAIT_MS = 1500;
-
-/**
- * The cockpit's terminal manager. A terminal that ends, or is stopped with the server, gets its session's end
- * recorded in the index at once: a kill ends the SessionEnd hook too, and an unended session cannot be resumed.
- * The end carries the transcript path when Claude Code's file exists. The transcript is archived on a later tick
- * once the process has exited, so Claude is no longer writing it. With the artefacts under git it is left for
- * `strand archive` (the next SessionStart), so a stop does no git work.
- * `settle` waits, at most `ms`, for stopped terminals to exit and for archives in flight. After it no archive
- * starts: a terminal that exits later keeps its path and stays unarchived, for `strand archive`.
- */
-export function cockpitTerminals(ctx: Ctx, spawn: SpawnPty, onExit?: () => void): { terminals: Terminals; settle: (ms: number) => Promise<void> } {
-  const pending = new Set<Promise<void>>();
-  /** Terminals whose sessions are ended but whose process has not exited yet, by session id, with what to archive. */
-  const waiting = new Map<string, { entries: SessionEntry[]; exited: () => void; done: Promise<void> }>();
-  let closed = false;
-  const archive = (e: SessionEntry) => {
-    if (closed || !e.transcriptPath || ctx.config.artefactsVcs !== 'none') return;
-    const p = new Promise<void>((resolve) => setImmediate(resolve))
-      .then(() => archiveTranscript(ctx.config.trackerDir, e, { vcs: 'none', comment: (id, text) => ctx.beads.comment(id, text) }))
-      .then(
-        () => undefined,
-        (err: unknown) => console.error(`strand: archive ${e.sessionId} failed: ${err instanceof Error ? err.message : String(err)}`),
-      )
-      .finally(() => pending.delete(p));
-    pending.add(p);
-  };
-  const terminals = new Terminals({
-    spawn,
-    nodePath: process.execPath,
-    cliPath: join(REPO_ROOT, 'src', 'cli', 'strand.ts'),
-    maxSessions: ctx.config.cockpit.maxSessions,
-    // strand work puts the bundled Node and bd on the session's PATH (ADR 0031).
-    env: ctx.env,
-    onEnded: (t) => {
-      const entries = endTerminalSession(ctx.config.trackerDir, t, (sid) => findTranscript(ctx.env, sid));
-      let exited = () => {};
-      const done = new Promise<void>((resolve) => (exited = resolve));
-      waiting.set(t.sessionId, { entries, exited, done });
-    },
-    onExited: (t) => {
-      onExit?.();
-      const w = waiting.get(t.sessionId);
-      if (!w) return;
-      waiting.delete(t.sessionId);
-      for (const e of w.entries) archive(e);
-      w.exited();
-    },
-  });
-  const settle = async (ms: number) => {
-    let timer: NodeJS.Timeout | undefined;
-    const limit = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, ms);
-      timer.unref();
-    });
-    const work = (async () => {
-      await Promise.allSettled([...waiting.values()].map((w) => w.done));
-      await Promise.allSettled([...pending]);
-    })();
-    await Promise.race([work, limit]);
-    clearTimeout(timer);
-    closed = true;
-  };
-  return { terminals, settle };
-}
-
 /**
  * The work queue (ADR 0023): queued Backlog beads start in Specify terminals while fewer than `wip.build` beads
  * are in progress. It runs only while this server runs.
  */
-export function cockpitQueue(ctx: Ctx, terminals: Terminals, model: Pick<Model, 'invalidate'>): WorkQueue {
+export function cockpitQueue(ctx: Ctx, terminals: CockpitTerminals, model: Pick<Model, 'invalidate'>): WorkQueue {
   return new WorkQueue({
     file: queueFile(ctx.env, process.platform, homeDir(ctx.env)),
     limit: () => ctx.config.wip.build,
@@ -227,35 +160,37 @@ async function ensureAppTracker(ctx: Ctx, bd: BdRun | undefined): Promise<void> 
   }
 }
 
-/** Start the server on 127.0.0.1 and return the launch URL, its port and key, plus a close function. */
+/**
+ * Start the server on 127.0.0.1 and return the launch URL, its port and key, plus a close function. Terminals run in
+ * the session host (RFC 0005), which outlives this server: `close` ends no session.
+ */
 export async function startCockpit(o: CockpitOptions): Promise<Started> {
   await ensureAppTracker(o.ctx, o.bd);
   const token = newToken();
   const allowedHosts: string[] = [];
-  // A missing or broken node-pty leaves the server up; the UI falls back to the copyable command.
-  const pty = await (o.loadPty ?? loadNodePty)();
-  // A terminal that exits may free a slot: the queue looks at once.
-  let wakeQueue = () => {};
-  const managed = 'spawn' in pty ? cockpitTerminals(o.ctx, pty.spawn, () => wakeQueue()) : undefined;
-  const terminals = managed?.terminals;
-  const terminalsUnavailable = 'error' in pty ? `node-pty could not load: ${pty.error}` : undefined;
+  const env = o.ctx.env;
+  const configDir = dirname(configPath(process.platform, env, homeDir(env)));
+  // A host that died hard leaves sessions live in the index: settle them. Never fatal.
+  try {
+    await sweepIfDead(configDir, env);
+  } catch (e) {
+    o.ctx.err(`strand: could not settle a stopped session host: ${oneLine(e)}`);
+  }
+  const terminals = new HostTerminals({ configDir, root: o.hostRoot ?? REPO_ROOT, env });
   const model = new Model(o.ctx);
-  const queue = terminals && cockpitQueue(o.ctx, terminals, model);
-  if (queue) wakeQueue = () => void queue.tick();
+  const queue = cockpitQueue(o.ctx, terminals, model);
   const close = async () => {
-    queue?.stop();
-    // killAll records each end and asks each process to stop; it does not wait for the exits.
-    terminals?.killAll();
-    // Wait a bounded moment for the exits and the archives that follow them. node-pty on Windows can take
-    // about 5 s to finish a kill; a session not exited by then keeps its path for `strand archive`.
-    await managed?.settle(ARCHIVE_WAIT_MS);
+    queue.stop();
+    // Only this server's connection to the host closes; the sessions keep running.
+    terminals.close();
     return app.close();
   };
   const onQuit = o.onQuit ?? (() => void close());
-  const app = await createServer({ ctx: o.ctx, token, uiDir: o.uiDir, allowedHosts, model, terminals, terminalsUnavailable, queue, onQuit });
+  const app = await createServer({ ctx: o.ctx, token, uiDir: o.uiDir, allowedHosts, model, terminals, queue, onQuit });
   try {
     await app.listen({ host: '127.0.0.1', port: o.port });
   } catch (e) {
+    terminals.close();
     await app.close();
     // Usually a running cockpit whose probe failed: never suggest a second server on another port.
     if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') {
@@ -267,7 +202,7 @@ export async function startCockpit(o: CockpitOptions): Promise<Started> {
   const port = typeof addr === 'object' && addr ? addr.port : o.port;
   allowedHosts.push(`127.0.0.1:${port}`, `localhost:${port}`);
   // Only a listening server advances the queue: a second cockpit that failed to bind must not start beads.
-  queue?.start();
+  queue.start();
   const url = linkOf(port, token);
   if (!existsSync(join(o.uiDir ?? DEFAULT_UI_DIR, 'index.html'))) o.ctx.err(uiNotBuiltHint());
   if (o.open) await showCockpit('Cockpit', port, token, o.ctx, o.window ?? o.ctx.config.cockpit.window, o);

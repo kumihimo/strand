@@ -54,4 +54,6 @@ On an error or a timeout, a hook allows the action, writes the reason to stderr 
 
 ## Sessions
 
-Every session started by `strand work` runs Claude Code in the bead's primary repo folder, with its context folders passed as `--add-dir`. In the cockpit the server runs it in a pseudo-terminal (`node-pty`), and the terminal endpoint runs only `strand work` with a validated bead id. See [security](security.md).
+Every session started by `strand work` runs Claude Code in the bead's primary repo folder, with its context folders passed as `--add-dir`. In the cockpit a session host runs it in a pseudo-terminal (`node-pty`), and the terminal endpoint runs only `strand work` with a validated bead id. See [security](security.md).
+
+The session host is a small detached Node process that owns the terminals. It keeps them running when the cockpit or the app stops and starts again; a session can then be resumed or reopened from its bead. It exits 10 s after its last session ends. The cockpit finds it through `host.json` in the config folder and talks to it over a named pipe (Windows) or a Unix socket in a user-only folder, never a TCP port; a key handshake on every connection keeps other users out. `strand audit` reports a live session whose host is gone.

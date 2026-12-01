@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { writeBinding } from '../src/core/binding.ts';
 import type { ListedBead } from '../src/core/bd.ts';
 import type { Snapshot } from '../src/core/snapshot.ts';
-import { auditReport } from '../src/core/audit.ts';
+import { auditReport, goneHostLines } from '../src/core/audit.ts';
 import type { StackHead } from '../src/core/audit.ts';
 import { parseStackHeads } from '../src/core/but.ts';
 import { tmpDir } from './fixtures/tmp.ts';
@@ -112,4 +112,37 @@ test('audit: a failing but call prints nothing', async () => {
     },
   });
   assert.equal(out, '');
+});
+
+const HA = 'a'.repeat(32);
+const HB = 'b'.repeat(32);
+const HC = 'c'.repeat(32);
+const e = (sessionId: string, host?: string, endedAt?: string) => ({ sessionId, beadId: 'sub-aa1', host, endedAt });
+
+test('goneHostLines: reports a live entry whose host is neither running nor in the journal', () => {
+  const sid = '12345678-aaaa-4bbb-8ccc-0123456789ab';
+  const lines = goneHostLines([e(sid, HC)], HA, [HB]);
+  assert.deepEqual(lines, [
+    `  ! session 12345678 of bead sub-aa1 ran in a session host that is gone (host cccccccc)`,
+    `    Resume it from the cockpit, or run \`strand work sub-aa1 --resume ${sid}\` and end it.`,
+  ]);
+});
+
+test('goneHostLines: each gone session gets its own hint with its full session id', () => {
+  const lines = goneHostLines([e('s1-full-id', HC), e('s2-full-id', HC)], undefined, []);
+  assert.equal(lines.length, 4);
+  assert.match(lines[1]!, /--resume s1-full-id`/);
+  assert.match(lines[3]!, /--resume s2-full-id`/);
+});
+
+test('goneHostLines: the running host and journal hosts are fine', () => {
+  assert.deepEqual(goneHostLines([e('s1', HA), e('s2', HB)], HA, [HB]), []);
+});
+
+test('goneHostLines: no running host and no journal reports every hosted entry', () => {
+  assert.equal(goneHostLines([e('s1', HA)], undefined, []).length, 2);
+});
+
+test('goneHostLines: entries without a host or already ended are not reported', () => {
+  assert.deepEqual(goneHostLines([e('s1'), e('s2', HC, '2026-01-01T00:00:00Z')], HA, []), []);
 });

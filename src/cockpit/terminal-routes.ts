@@ -7,7 +7,8 @@ import { loadSnapshot, localStage } from '../core/snapshot.ts';
 import { isHeld } from '../core/stage.ts';
 import { BdError } from '../core/bd.ts';
 import { SESSION_ID, TERMINAL_MODES, validCols, validRows } from '../core/naming.ts';
-import { MAX_INPUT_BYTES, TerminalBusyError, TerminalLimitError, oneLine, type TerminalMode, type Terminals } from './pty.ts';
+import { MAX_INPUT_BYTES, TerminalBusyError, TerminalLimitError, oneLine, type TerminalMode } from '../host/terminals.ts';
+import type { CockpitTerminals } from '../host/client.ts';
 
 /** A socket that holds more unsent output than this is closed; the client reattaches and gets the scrollback. */
 const MAX_BUFFERED_BYTES = 2 * 1024 * 1024;
@@ -61,17 +62,17 @@ function parseFrame(text: string): { type: 'input'; data: string } | { type: 're
 // The manager's ranges, checked here too so a bad resize closes the socket instead of being ignored.
 
 /**
- * Terminal routes. Every input that reaches `Terminals.start` is checked here first: the bead id
- * against `BEAD_ID` and the tracker, the mode against a fixed list, the session id against
- * `SESSION_ID`. The folder comes from the bead's `repo:` label, never from the request.
+ * Terminal routes over the session host's terminals. Every input that reaches `start` is checked here
+ * first: the bead id against `BEAD_ID` and the tracker, the mode against a fixed list, the session id
+ * against `SESSION_ID`. The folder comes from the bead's `repo:` label, never from the request.
  */
-export function registerTerminalRoutes(app: FastifyInstance, ctx: Ctx, terminals: Terminals | undefined, unavailable?: string): void {
-  const reason = unavailable ?? 'terminals are not available';
+export function registerTerminalRoutes(app: FastifyInstance, ctx: Ctx, terminals: CockpitTerminals | undefined): void {
+  const reason = 'terminals are not available';
   /** Open sockets per terminal id. An entry is removed when its count reaches 0. */
   const viewers = new Map<string, number>();
 
   app.get('/api/terminals', async () =>
-    terminals ? { available: true, terminals: terminals.list() } : { available: false, reason, terminals: [] },
+    terminals ? { available: true, terminals: await terminals.list() } : { available: false, reason, terminals: [] },
   );
 
   app.post('/api/beads/:id/session', async (req, reply) => {
@@ -101,11 +102,11 @@ export function registerTerminalRoutes(app: FastifyInstance, ctx: Ctx, terminals
       return reply.code(404).send({ error: e instanceof Error ? e.message : String(e) });
     }
     try {
-      const terminal = terminals.start({ beadId: id, cwd, mode: body.mode, sessionId: body.sessionId });
+      const terminal = await terminals.start({ beadId: id, cwd, mode: body.mode, sessionId: body.sessionId });
       return reply.code(201).send({ terminal });
     } catch (e) {
       if (e instanceof TerminalLimitError || e instanceof TerminalBusyError) return reply.code(409).send({ error: e.message });
-      // The pty could not spawn: the pane shows why, as it does when node-pty does not load.
+      // The host or the pty could not start it: the pane shows why.
       ctx.err(`cockpit: terminal for ${id} did not start: ${oneLine(e)}`);
       return reply.code(503).send({ error: `could not start the terminal: ${oneLine(e)}` });
     }
@@ -113,12 +114,12 @@ export function registerTerminalRoutes(app: FastifyInstance, ctx: Ctx, terminals
 
   app.delete('/api/terminals/:tid', async (req, reply) => {
     const tid = (req.params as { tid: string }).tid;
-    if (!terminals?.get(tid)) return reply.code(404).send({ error: 'terminal not found' });
-    terminals.kill(tid);
+    if (!terminals || !(await terminals.get(tid))) return reply.code(404).send({ error: 'terminal not found' });
+    await terminals.kill(tid);
     return { stopping: true };
   });
 
-  app.get('/api/terminals/:tid/io', { websocket: true }, (socket: WebSocket, req) => {
+  app.get('/api/terminals/:tid/io', { websocket: true }, async (socket: WebSocket, req) => {
     const tid = (req.params as { tid: string }).tid;
     if (!terminals) return void socket.close(CLOSE_POLICY, 'terminals are not available');
     if ((viewers.get(tid) ?? 0) >= MAX_VIEWERS) return void socket.close(CLOSE_TRY_AGAIN, 'too many viewers');
@@ -138,6 +139,12 @@ export function registerTerminalRoutes(app: FastifyInstance, ctx: Ctx, terminals
       finish();
       socket.close(code, why);
     };
+    /** A failed call to the terminals closes this socket; the server keeps answering. */
+    const failed = (what: string) => (e: unknown) => {
+      if (done) return;
+      ctx.err(`cockpit: ${what}: ${e instanceof Error ? e.message : String(e)}`);
+      end(CLOSE_SERVER_ERROR, 'server error');
+    };
     socket.on('close', finish);
     socket.on('error', finish);
 
@@ -149,42 +156,65 @@ export function registerTerminalRoutes(app: FastifyInstance, ctx: Ctx, terminals
         const text = Buffer.isBuffer(raw) ? raw.toString('utf8') : Buffer.concat(raw as Buffer[]).toString('utf8');
         const frame = parseFrame(text);
         if (!frame) return end(CLOSE_UNSUPPORTED, 'unknown frame');
-        if (frame.type === 'resize') return void terminals.resize(tid, frame.cols, frame.rows);
-        // Keep this check above the write: `write` throws on oversize input, and the close code must be 1009.
+        if (frame.type === 'resize') return void terminals.resize(tid, frame.cols, frame.rows).catch(failed('terminal resize failed'));
+        // Keep this check above the write: `write` refuses oversize input, and the close code must be 1009.
         if (Buffer.byteLength(frame.data, 'utf8') > MAX_INPUT_BYTES) return end(CLOSE_TOO_BIG, 'input too large');
-        terminals.write(tid, frame.data);
+        // Writes are sent in the order they came; a refused one closes the socket.
+        void terminals.write(tid, frame.data).catch(failed('terminal input failed'));
       } catch (e) {
-        ctx.err(`cockpit: terminal input failed: ${e instanceof Error ? e.message : String(e)}`);
-        end(CLOSE_SERVER_ERROR, 'server error');
+        failed('terminal input failed')(e);
       }
     });
 
-    // `attach` calls onExit at once for a terminal that has already ended; hold it until the scrollback is sent.
+    // Output or an exit that comes before the scrollback is sent (a terminal that has already ended calls
+    // onExit at once) is held until it is. The socket may also close while attach is in flight.
     let attached = false;
     let exitCode: number | undefined;
+    // The host closed the stream with no exit (a slow viewer, a crash, a closed pipe): the client reattaches.
+    let hostClosed = false;
+    const reconnect = () => void (!done && end(CLOSE_TRY_AGAIN, 'reconnect'));
+    const early: Buffer[] = [];
+    let earlyBytes = 0;
     const sendExit = (code: number) => {
       if (done) return;
       socket.send(JSON.stringify({ type: 'exit', code }));
       end(CLOSE_NORMAL);
     };
-    const a = terminals.attach(
-      tid,
-      (chunk) => {
-        if (done) return;
-        // The manager calls this synchronously and ws buffers without limit: a slow reader is dropped.
-        if (socket.bufferedAmount > MAX_BUFFERED_BYTES) return end(CLOSE_TRY_AGAIN, 'output is too fast; reconnect');
-        socket.send(chunk, { binary: true });
-      },
-      (code) => {
-        if (attached) sendExit(code);
-        else exitCode = code;
-      },
-    );
+    const send = (chunk: Buffer) => {
+      if (done) return;
+      // ws buffers without limit: a slow reader is dropped.
+      if (socket.bufferedAmount > MAX_BUFFERED_BYTES) return end(CLOSE_TRY_AGAIN, 'output is too fast; reconnect');
+      socket.send(chunk, { binary: true });
+    };
+    let a;
+    try {
+      a = await terminals.attach(
+        tid,
+        (chunk) => {
+          if (attached) return send(chunk);
+          earlyBytes += chunk.length;
+          if (earlyBytes > MAX_BUFFERED_BYTES) return end(CLOSE_TRY_AGAIN, 'output is too fast; reconnect');
+          early.push(chunk);
+        },
+        (code) => {
+          if (attached) sendExit(code);
+          else exitCode = code;
+        },
+        () => {
+          if (attached) reconnect();
+          else hostClosed = true;
+        },
+      );
+    } catch (e) {
+      return failed('terminal attach failed')(e);
+    }
     if (!a) return end(CLOSE_POLICY, 'unknown terminal');
     attached = true;
     if (done) return a.detach();
     detach = a.detach;
-    socket.send(a.scrollback, { binary: true });
+    send(a.scrollback);
+    for (const chunk of early.splice(0)) send(chunk);
     if (exitCode !== undefined) sendExit(exitCode);
+    if (hostClosed) reconnect();
   });
 }

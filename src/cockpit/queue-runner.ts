@@ -3,7 +3,8 @@ import { dequeue, enqueue, freeSlots, prune, remove, reorder } from '../core/que
 import { readQueue, writeQueue } from '../core/queue-store.ts';
 import { localStage } from '../core/snapshot.ts';
 import { isHeld } from '../core/stage.ts';
-import { TerminalLimitError, oneLine, type TerminalInfo, type TerminalMode } from './pty.ts';
+import { HostUnavailableError } from '../host/client.ts';
+import { TerminalLimitError, oneLine, type TerminalInfo, type TerminalMode } from '../host/terminals.ts';
 
 /** How often the runner looks for room when nothing else wakes it. */
 export const TICK_MS = 15_000;
@@ -34,9 +35,10 @@ export type WorkQueueDeps = {
   beads: () => Promise<Map<string, ListedBead>>;
   /** The bead's repo folder; throws when it has none. */
   cwdFor: (b: ListedBead) => string;
+  /** The session host's terminals. Every call is awaited, so a test may pass plain functions. */
   terminals: {
-    list: () => TerminalInfo[];
-    start: (o: { beadId: string; cwd: string; mode: TerminalMode }) => TerminalInfo;
+    list: () => Promise<TerminalInfo[]> | TerminalInfo[];
+    start: (o: { beadId: string; cwd: string; mode: TerminalMode }) => Promise<TerminalInfo> | TerminalInfo;
   };
   comment: (id: string, text: string) => Promise<void>;
   /** Called after the queue or the beads changed, so the read model drops its cache. */
@@ -142,7 +144,7 @@ export class WorkQueue {
       const b = beads.get(id);
       return b !== undefined && queueable(b);
     });
-    const live = this.deps.terminals.list().filter((t) => !t.exited);
+    const live = (await this.deps.terminals.list()).filter((t) => !t.exited);
     const claimed = [...beads.values()].filter((b) => b.status === 'in_progress');
     // A terminal started on an open bead holds a slot before its hook claims the bead.
     const pending = new Set(live.map((t) => t.beadId).filter((id) => beads.get(id)?.status === 'open'));
@@ -152,10 +154,10 @@ export class WorkQueue {
       const { id, rest } = dequeue(q);
       const b = beads.get(id!)!;
       try {
-        this.deps.terminals.start({ beadId: b.id, cwd: this.deps.cwdFor(b), mode: 'specify' });
+        await this.deps.terminals.start({ beadId: b.id, cwd: this.deps.cwdFor(b), mode: 'specify' });
       } catch (e) {
-        // The cockpit's own terminal cap is passing: keep the bead at the front and try on a later tick.
-        if (e instanceof TerminalLimitError) break;
+        // The terminal cap, or a host that is stopping or out of reach, is passing: keep the bead at the front and try on a later tick.
+        if (e instanceof TerminalLimitError || e instanceof HostUnavailableError) break;
         q = rest;
         const reason = oneLine(e);
         this.#warn(`strand: queued bead ${b.id} did not start: ${reason}`);

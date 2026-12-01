@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useId, useRef, useState, type FormEvent, typ
 import { cn } from 'cn';
 import { createPortal } from 'react-dom';
 import type { BeadCard, BeadDetail as Detail } from '../../../src/cockpit/model.ts';
-import type { TerminalInfo } from '../../../src/cockpit/pty.ts';
+import type { TerminalInfo } from '../../../src/host/terminals.ts';
 import { ApiError, StaleBeadError, approveSpec, getBead, releaseBead, requestChanges, startSession, stopTerminal, type SessionBody, type TerminalList } from '../api.ts';
 import { Artefacts } from '../components/Artefacts.tsx';
 import { CopyCommand } from '../components/CopyCommand.tsx';

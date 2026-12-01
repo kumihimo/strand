@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { ListedBead } from '../src/core/bd.ts';
 import { readQueue, writeQueue } from '../src/core/queue-store.ts';
-import { TerminalLimitError, type TerminalInfo, type TerminalMode } from '../src/cockpit/pty.ts';
+import { TerminalLimitError, type TerminalInfo, type TerminalMode } from '../src/host/terminals.ts';
 import { WorkQueue, queueable } from '../src/cockpit/queue-runner.ts';
+import { HostUnavailableError } from '../src/host/client.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
 const APPROVED = 'plan-approved 2026-11-27T10:00:00Z';
@@ -145,6 +146,13 @@ test('AT-8 a spawn error is a failed start too', async () => {
 
 test('the terminal cap is not a failed start: the bead stays at the front and the tick stops', async () => {
   const h = harness([bead('A', 'open'), bead('B', 'open')], ['A', 'B'], { startFails: () => new TerminalLimitError(4) });
+  assert.deepEqual(await h.wq.tick(), []);
+  assert.deepEqual(h.wq.ids(), ['A', 'B']);
+  assert.deepEqual(h.comments, []);
+});
+
+test('a session host that is unavailable is not a failed start: the bead stays at the front and the tick stops', async () => {
+  const h = harness([bead('A', 'open'), bead('B', 'open')], ['A', 'B'], { startFails: () => new HostUnavailableError('the session host connection closed') });
   assert.deepEqual(await h.wq.tick(), []);
   assert.deepEqual(h.wq.ids(), ['A', 'B']);
   assert.deepEqual(h.comments, []);
