@@ -53,7 +53,10 @@ export type BeadCard = {
 export type Relations = {
   parent?: string;
   children: string[];
+  /** Open blockers only, the same rule as the card. */
   blockedBy: string[];
+  /** Every bead this one depends on with a `blocks` link, open or closed: what the Relations dialog can remove. */
+  blockers: string[];
   blocks: string[];
   related: string[];
   discoveredFrom: string[];
@@ -336,6 +339,7 @@ export class Model {
     const relations: Relations = {
       children: [...(s.children.get(id) ?? [])].sort(),
       blockedBy: card.blockedBy,
+      blockers: listed.dependencies.filter((d) => d.type === 'blocks').map((d) => d.depends_on_id).sort(),
       blocks: [...(s.blocks.get(id) ?? [])].sort(),
       related: [...(s.related.get(id) ?? [])].sort(),
       discoveredFrom: listed.dependencies.filter((d) => d.type === 'discovered-from').map((d) => d.depends_on_id),
@@ -480,7 +484,8 @@ export class Model {
         const to = d.depends_on_id;
         if (d.type === 'parent-child' && !b.parent) push(children, to, b.id);
         else if (d.type === 'blocks') push(blocks, to, b.id);
-        else if (d.type === 'related') {
+        else if (d.type === 'related' || d.type === 'relates-to') {
+          // `bd dep relate` writes `relates-to` one row each way; `dep add --type related` writes one row.
           push(related, b.id, to);
           push(related, to, b.id);
         } else if (d.type === 'discovered-from') push(spawned, to, b.id);
