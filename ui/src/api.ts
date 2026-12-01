@@ -2,6 +2,7 @@ import type { Board, BeadCard, BeadDetail, Epic } from '../../src/cockpit/model.
 import type { SettingsView } from '../../src/core/settings.ts';
 import type { InstallState, SetupView } from '../../src/cockpit/setup-routes.ts';
 import type { OfferedTool } from '../../src/core/offered.ts';
+import type { LinkKind } from '../../src/core/bead-rules.ts';
 import { ApiError, errorFromResponse } from './lib/errors.ts';
 import type { Brief } from '../../src/cli/commands/brief.ts';
 import type { TerminalInfo } from '../../src/host/terminals.ts';
@@ -82,6 +83,13 @@ export const approveSpec = (id: string, version?: string) =>
   call<{ approved: true; warn?: string }>(`/api/beads/${enc(id)}/approve`, { method: 'POST', body: version === undefined ? {} : { version } });
 /** 200 { released, warning? }. `warning` says some session bindings were not cleared. A 409 (not in Specify any more, or a live session) throws an ApiError with the server's message. */
 export const releaseBead = (id: string) => call<{ released: true; warning?: string }>(`/api/beads/${enc(id)}/release`, { method: 'POST', body: {} });
+export const deleteBead = (id: string) => call<{ deleted: true; warning?: string }>(`/api/beads/${enc(id)}`, { method: 'DELETE' });
+export const editLink = (id: string, body: { action: 'add' | 'remove'; kind: LinkKind; target: string }) =>
+  call<{ ok: true }>(`/api/beads/${enc(id)}/links`, { method: 'POST', body });
+export const addComment = (id: string, text: string) => call<{ ok: true }>(`/api/beads/${enc(id)}/comments`, { method: 'POST', body: { text } });
+export const closeBead = (id: string, reason: string) =>
+  call<{ closed: true; warning?: string }>(`/api/beads/${enc(id)}/close`, { method: 'POST', body: { reason } });
+export const reopenBead = (id: string) => call<{ status: 'open' | 'in_progress' }>(`/api/beads/${enc(id)}/reopen`, { method: 'POST', body: {} });
 export const requestChanges = (id: string, note: string) =>
   call<{ ok: true }>(`/api/beads/${enc(id)}/request-changes`, { method: 'POST', body: { note } });
 export const createBead = (input: NewBead) => call<CreatedBead>('/api/beads', { method: 'POST', body: input });

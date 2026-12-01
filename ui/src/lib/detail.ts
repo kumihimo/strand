@@ -2,6 +2,7 @@ import type { ArtefactFile, ArtefactList, BeadCard, BeadDetail, Relations } from
 import type { Comment } from '../../../src/core/bd.ts';
 import { CRITERION_FORM, captureProblems, criterionKey, hasEvidence, mergeCriteria, parseCriteria, specProblems } from '../../../src/core/facts.ts';
 import type { Criterion } from '../../../src/core/facts.ts';
+import type { ActionFacts, LinkKind } from '../../../src/core/bead-rules.ts';
 import type { ColumnKey } from './format.ts';
 import { NEEDS_PRIMARY, NO_PRIMARY, fieldOf, lacksPrimary } from './views.ts';
 
@@ -387,3 +388,34 @@ export function openResultText(result: unknown, name: string): string {
   if (r.dryRun === true && typeof r.target === 'string') return `Would open ${r.target}`;
   return `Opened ${name}`;
 }
+
+/* ---------- bead actions ---------- */
+
+/** The facts the action rules read, from the detail. `live` is whether the cockpit has a live terminal for the bead. */
+export function actionFactsOf(d: Pick<BeadDetail, 'status' | 'branch' | 'pr' | 'relations'>, live: boolean): ActionFacts {
+  return {
+    status: d.status,
+    hasBranch: d.branch !== undefined,
+    hasPr: d.pr !== undefined,
+    live,
+    children: d.relations.children.length,
+    dependents: d.relations.blocks.length,
+  };
+}
+
+/** The links the Relations dialog can remove, one group per kind, empty ones kept. Blocked by lists closed blockers too. */
+export function linkGroups(r: Relations): { kind: LinkKind; label: string; ids: string[] }[] {
+  return [
+    { kind: 'blocks', label: 'Blocks', ids: r.blocks },
+    { kind: 'blocked-by', label: 'Blocked by', ids: r.blockers },
+    { kind: 'related', label: 'Related', ids: r.related },
+    { kind: 'discovered-from', label: 'Discovered from', ids: r.discoveredFrom },
+  ];
+}
+
+/** The kinds a link can be added as (a discovered-from link is only removed). */
+export const ADD_LINK_KINDS: readonly (readonly [LinkKind, string])[] = [
+  ['blocks', 'Blocks'],
+  ['blocked-by', 'Blocked by'],
+  ['related', 'Related to'],
+];

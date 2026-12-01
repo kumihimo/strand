@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ADD_LINK_KINDS,
   COLUMNS,
+  actionFactsOf,
+  linkGroups,
   approveState,
   criteriaRows,
   prRef,
@@ -488,4 +491,22 @@ test('clampText: a long single line is cut at the character limit, never inside 
     const last = x.charCodeAt(x.length - 1);
     assert.ok(!(last >= 0xd800 && last <= 0xdbff), `high surrogate at end for ${n}`);
   }
+});
+
+test('actionFactsOf reads the bead detail the way the server reads the tracker', () => {
+  const d = { status: 'open', branch: undefined, pr: undefined, relations: { ...none, children: ['c1', 'c2'], blocks: ['b1'] } };
+  assert.deepEqual(actionFactsOf(d, false), { status: 'open', hasBranch: false, hasPr: false, live: false, children: 2, dependents: 1 });
+  const worked = { status: 'closed', branch: 'kmg/x', pr: { owner: 'o', repo: 'r', number: 3 }, relations: none };
+  assert.deepEqual(actionFactsOf(worked, true), { status: 'closed', hasBranch: true, hasPr: true, live: true, children: 0, dependents: 0 });
+});
+
+test('linkGroups: the four kinds the Relations dialog edits, every blocker included, empty groups kept', () => {
+  const r: Relations = { ...none, parent: 'e', children: ['c'], blockedBy: ['open-1'], blockers: ['closed-1', 'open-1'], blocks: ['b'], related: ['r'], spawned: ['s'] };
+  assert.deepEqual(linkGroups(r), [
+    { kind: 'blocks', label: 'Blocks', ids: ['b'] },
+    { kind: 'blocked-by', label: 'Blocked by', ids: ['closed-1', 'open-1'] },
+    { kind: 'related', label: 'Related', ids: ['r'] },
+    { kind: 'discovered-from', label: 'Discovered from', ids: [] },
+  ]);
+  assert.deepEqual(ADD_LINK_KINDS.map(([k]) => k), ['blocks', 'blocked-by', 'related']);
 });
