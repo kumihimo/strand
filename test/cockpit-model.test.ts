@@ -162,6 +162,8 @@ before(async () => {
   await bd(['dep', 'add', ids.E2, ids.E3]);
   await bd(['dep', 'add', ids.X, ids.E1, '--type', 'related']);
   await bd(['dep', 'add', ids.Y, ids.E1, '--type', 'discovered-from']);
+  // `bd dep relate` stores `relates-to`, one row each way: X and Y are related once, not twice.
+  await bd(['dep', 'relate', ids.X, ids.Y]);
 });
 
 after(async () => {
@@ -251,11 +253,13 @@ test('detail: relations, criteria, approval, comments, command', { skip }, async
   assert.deepEqual((await m.detail(ids.E2)).specProblems, ['description must open "As <role>, I want ..., so that ..."']);
 
   const x = await m.detail(ids.X);
-  assert.deepEqual(x.relations.related, [ids.E1]);
+  assert.deepEqual(x.relations.related, [ids.E1, ids.Y].sort());
   const y = await m.detail(ids.Y);
   assert.deepEqual(y.relations.discoveredFrom, [ids.E1]);
+  assert.deepEqual(y.relations.related, [ids.X]);
   const e2 = await m.detail(ids.E2);
   assert.deepEqual(e2.relations.blockedBy, [ids.E1], 'closed blocker E3 left out, same rule as the card');
+  assert.deepEqual(e2.relations.blockers, [ids.E1, ids.E3].sort(), 'every blocker, open or closed, for the Relations dialog');
   assert.deepEqual(e2.blockedBy, [ids.E1]);
   const e = await m.detail(ids.E);
   assert.deepEqual(e.relations.children, [ids.E1, ids.E2, ids.E3, ids.E4, ids.E5, ids.E6, ids.E7].sort());

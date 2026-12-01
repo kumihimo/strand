@@ -432,14 +432,14 @@ test('freshnessOutcome: approve only a mounted form whose version still matches'
   assert.equal(freshnessOutcome(false, 'v2', 'v1'), 'gone');
 });
 
-const none: Relations = { children: [], blockedBy: [], blocks: [], related: [], discoveredFrom: [], spawned: [] };
+const none: Relations = { children: [], blockedBy: [], blockers: [], blocks: [], related: [], discoveredFrom: [], spawned: [] };
 
 test('relationGroups: nothing for a bead without relations', () => {
   assert.deepEqual(relationGroups(none), []);
 });
 
 test('relationGroups: only filled groups, in the fixed order', () => {
-  const r: Relations = { parent: 'e', children: ['c'], blockedBy: ['bb'], blocks: ['b'], related: ['r'], discoveredFrom: ['f'], spawned: ['s'] };
+  const r: Relations = { parent: 'e', children: ['c'], blockedBy: ['bb'], blockers: ['bb'], blocks: ['b'], related: ['r'], discoveredFrom: ['f'], spawned: ['s'] };
   assert.deepEqual(relationGroups(r).map((g) => g.label), ['Parent', 'Children', 'Blocked by', 'Blocks', 'Related', 'Discovered from', 'Spawned']);
   const some = relationGroups({ ...none, related: ['r'], parent: 'e', spawned: ['s'] });
   assert.deepEqual(some.map((g) => g.label), ['Parent', 'Related', 'Spawned']);
