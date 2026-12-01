@@ -161,7 +161,7 @@ test('work on a valid bead claims it, records the session and prints the claude 
   const b = await beads.create({ title: 'Stream orders', type: 'feature', labels: ['repo:orders-service'] });
   const r = await cli(['work', b.id]);
   assert.equal(r.code, 0, r.err);
-  const m = new RegExp(`^claude --session-id ([0-9a-f-]{36}) --model opus --effort high --name "${b.id} Stream orders"$`, 'm').exec(r.out);
+  const m = new RegExp(`^claude --session-id ([0-9a-f-]{36}) --model opus --effort high --plugin-dir .+ --name "${b.id} Stream orders"$`, 'm').exec(r.out);
   assert.ok(m, r.out);
   assert.match(r.out, new RegExp(`^cwd: ${repoDir.replace(/[\\.]/g, '\\$&')}$`, 'm'));
   const sid = m[1]!;

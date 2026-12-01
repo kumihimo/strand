@@ -19,6 +19,8 @@ export type Ctx = {
   env: NodeJS.ProcessEnv;
   /** The folder the command runs in (strand new binds a bead to it when it is a workspace repo). */
   cwd: string;
+  /** The folder holding the plugin and vendor/: the checkout or the app's resources/app. Default PLUGIN_ROOT. */
+  pluginRoot?: string;
 };
 
 export function buildCtx(

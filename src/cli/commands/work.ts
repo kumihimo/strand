@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { runTool } from '../../core/vendor.ts';
+import { PLUGIN_ROOT, bundledSessionPath, runTool } from '../../core/vendor.ts';
 import { clearBinding, writeBinding } from '../../core/binding.ts';
 import { defaultSpecFormat, type SpecFormat } from '../../core/spec.ts';
 import { contextOf } from '../../core/facts.ts';
@@ -60,12 +60,18 @@ function contextDirs(ctx: Pick<Ctx, 'config' | 'err'>, bead: HasRepo): string[] 
 }
 
 /**
- * The plugin folder from `STRAND_PLUGIN_DIR`, for a PC where the plugin is not installed (the demo). Read only
- * from the environment. A folder without `.claude-plugin` gets one warning line and no flag.
+ * The plugin folder every session gets with `--plugin-dir`, so nothing is installed at user scope: the folder
+ * holding the running CLI (the checkout, or the app's resources/app), or `STRAND_PLUGIN_DIR` (read only from the
+ * environment) in its place. A folder without `.claude-plugin` gets one warning line and no flag.
  */
-function pluginDir(ctx: Pick<Ctx, 'env' | 'err'>): string | undefined {
+function pluginDir(ctx: Pick<Ctx, 'env' | 'err' | 'pluginRoot'>): string | undefined {
   const raw = ctx.env.STRAND_PLUGIN_DIR;
-  if (!raw) return undefined;
+  if (!raw) {
+    const own = ctx.pluginRoot ?? PLUGIN_ROOT;
+    if (existsSync(join(own, '.claude-plugin'))) return own;
+    ctx.err(`warning: ${own} has no .claude-plugin folder; the plugin is not loaded`);
+    return undefined;
+  }
   // A relative path would resolve against the bead's repo folder (a cockpit terminal's cwd): never load from there.
   if (!isAbsolute(raw)) {
     ctx.err(`warning: STRAND_PLUGIN_DIR ${raw} is not an absolute path; the plugin is not loaded`);
@@ -162,7 +168,8 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   claudeArgs.push('--name', name);
   // Specify starts with the skill and no plan mode: the session saves the spec to the bead and stops for approval.
   if (values.specify) claudeArgs.push(`/strand:work ${id}`);
-  const env = { STRAND_BEAD_ID: id, STRAND_SPEC_FORMAT: format };
+  // The plugin's commands run `node` and the skill runs `bd`: the copies the app carries come first.
+  const env = { STRAND_BEAD_ID: id, STRAND_SPEC_FORMAT: format, ...bundledSessionPath(ctx.env, { root: ctx.pluginRoot ?? PLUGIN_ROOT }) };
 
   if (ctx.env.STRAND_DRY_RUN_CLAUDE === '1') {
     if (values.json) {
