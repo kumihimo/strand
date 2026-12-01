@@ -32,3 +32,6 @@ export function errorFromResponse(status: number, bodyText: string): ApiError {
   }
   return new ApiError(status, typeof err === 'string' && err ? err : `request failed (${status})`, fields);
 }
+
+/** The message to show for a failed call. */
+export const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));

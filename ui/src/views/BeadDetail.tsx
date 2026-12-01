@@ -3,14 +3,17 @@ import { cn } from 'cn';
 import { createPortal } from 'react-dom';
 import type { BeadCard, BeadDetail as Detail } from '../../../src/cockpit/model.ts';
 import type { TerminalInfo } from '../../../src/host/terminals.ts';
-import { ApiError, StaleBeadError, approveSpec, getBead, releaseBead, requestChanges, startSession, stopTerminal, type SessionBody, type TerminalList } from '../api.ts';
+import { ApiError, StaleBeadError, addComment, approveSpec, getBead, releaseBead, requestChanges, startSession, stopTerminal, type SessionBody, type TerminalList } from '../api.ts';
+import { COMMENT_MAX, commentProblem } from '../../../src/core/bead-rules.ts';
 import { Artefacts } from '../components/Artefacts.tsx';
+import { BeadActions } from '../components/BeadActions.tsx';
 import { CopyCommand } from '../components/CopyCommand.tsx';
 import { TerminalBoundary } from '../components/TerminalBoundary.tsx';
 import { EditBead, type EditOutcome } from '../components/EditBead.tsx';
 import { ExtraPills, Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
 import { PrButton } from '../components/PrButton.tsx';
 import { RelationChips } from '../components/RelationChips.tsx';
+import { RelationsDialog } from '../components/RelationsDialog.tsx';
 import { SessionLight } from '../components/SessionLight.tsx';
 import { FieldError, FieldLabel } from '../components/form.tsx';
 import { Button } from '../components/ui/button.tsx';
@@ -34,6 +37,7 @@ import type { Drawer, Drawers } from '../lib/drawer.ts';
 import { firstEnabled, liveBeadIds, liveElsewhere, sessionButtons, terminalsOf } from '../lib/terminal.ts';
 import { dropVerdict } from '../lib/views.ts';
 import { LEAVE_DRAFT, tabLeavesDraft } from '../lib/route.ts';
+import { messageOf } from '../lib/errors.ts';
 import { useApi } from '../useApi.ts';
 import { usePoll } from '../usePoll.ts';
 
@@ -201,14 +205,27 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
               ))}
             </TabsList>
             <span className="spacer" />
-            {/* The Spec tab puts its Edit button here (a portal), at the right end of the tab row. */}
-            <span ref={setSlot} className="flex-none" />
+            <span className="flex flex-none flex-wrap items-center gap-1.5">
+              <RelationsDialog d={data} cards={cards} onChanged={refresh} />
+              <BeadActions
+                d={data}
+                live={termOpen}
+                onChanged={refresh}
+                onDeleted={() => {
+                  // The bead is gone: back to the board, which no longer shows its card.
+                  location.hash = '#/board';
+                  onChanged();
+                }}
+              />
+              {/* The Spec tab puts its Edit button here (a portal), at the right end of the tab row. */}
+              <span ref={setSlot} className="flex-none" />
+            </span>
           </div>
           <TabsContent value="spec" className="dbody">
             <SpecTab key={data.id} d={data} slot={slot} onApproved={refresh} onError={onError} onDirty={setDirty} />
           </TabsContent>
           <TabsContent value="activity" className="dbody">
-            <ActivityTab d={data} />
+            <ActivityTab d={data} onCommented={refresh} />
           </TabsContent>
           <TabsContent value="artefacts" className="dbody">
             <Artefacts key={id} beadId={id} artefacts={data.artefacts} onError={onError} />
@@ -245,7 +262,6 @@ const preBox = 'm-0 whitespace-pre-wrap rounded-lg border bg-muted px-2.5 py-2 f
 const sectionHead = 'mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground';
 const actions = 'flex flex-wrap items-center gap-2 py-2';
 
-const messageOf = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
 
 /** Text cut to a few lines, with a Show more / Show less button. Collapsed, only the cut text is in the DOM. */
 function Clamped({ text, lines, pre }: { text: string; lines: number; pre?: boolean }) {
@@ -463,9 +479,57 @@ function RequestChanges({ id, onDone, onCancel }: { id: string; onDone: () => vo
   );
 }
 
-function ActivityTab({ d }: { d: Detail }) {
+function ActivityTab({ d, onCommented }: { d: Detail; onCommented: () => void }) {
   const comments = newestFirst(d.comments);
-  if (comments.length === 0) return <p className="text-xs text-muted-foreground">No comments yet.</p>;
+  return (
+    <>
+      <AddComment key={d.id} id={d.id} onAdded={onCommented} />
+      {comments.length === 0 ? <p className="text-xs text-muted-foreground">No comments yet.</p> : <CommentTable comments={comments} />}
+    </>
+  );
+}
+
+function AddComment({ id, onAdded }: { id: string; onAdded: () => void }) {
+  const [text, setText] = useState('');
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const field = useId();
+  const errId = useId();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const bad = commentProblem(text);
+    if (bad) return setError(bad);
+    setBusy(true);
+    addComment(id, text)
+      .then(
+        () => {
+          setText('');
+          onAdded();
+        },
+        (err) => setError(messageOf(err)),
+      )
+      .finally(() => setBusy(false));
+  };
+  return (
+    <form onSubmit={submit} noValidate aria-busy={busy} className="mb-2">
+      <FieldLabel htmlFor={field}>Comment</FieldLabel>
+      <Textarea
+        className="mb-1 field-sizing-fixed resize-y"
+        id={field}
+        rows={2}
+        maxLength={COMMENT_MAX}
+        value={text}
+        onChange={(e) => (setText(e.target.value), setError(undefined))}
+        aria-invalid={!!error}
+        aria-describedby={error ? errId : undefined}
+      />
+      {error && <FieldError id={errId} alert>{error}</FieldError>}
+      <Button type="submit" variant="outline" size="xs" disabled={busy}>{busy ? 'Adding…' : 'Add comment'}</Button>
+    </form>
+  );
+}
+
+function CommentTable({ comments }: { comments: Detail['comments'] }) {
   return (
     <table className="w-full border-collapse text-[12.5px] [&_td]:border-b [&_td]:px-1.5 [&_td]:py-1 [&_td]:text-left [&_td]:align-top [&_th]:border-b [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-left [&_th]:text-[11px] [&_th]:font-medium [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-muted-foreground">
       <thead>
