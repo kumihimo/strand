@@ -1,14 +1,14 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { branchOpen, defaultRemoteBranch, mergedByChangeId, mergedPrNumbers } from '../src/core/gitfacts.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 let root: string;
 before(() => {
-  root = mkdtempSync(join(tmpdir(), 'gitfacts-'));
+  root = tmpDir('gitfacts-');
 });
 after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
 

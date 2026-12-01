@@ -1,12 +1,12 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { run } from '../src/core/exec.ts';
 import { recordStart, recordEnd, pendingArchives } from '../src/core/sessions.ts';
 import { archiveTranscript, archivePending, findTranscript } from '../src/core/archive.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const GIT = { vcs: 'git' } as const;
 let dir = '';
@@ -14,8 +14,8 @@ let src = '';
 const git = (...a: string[]) => run('git', a, { cwd: dir });
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'strand-archive-'));
-  src = mkdtempSync(join(tmpdir(), 'strand-transcripts-'));
+  dir = tmpDir('strand-archive-');
+  src = tmpDir('strand-transcripts-');
   await git('init', '-q');
   await git('config', 'user.name', 'T');
   await git('config', 'user.email', 't@example.com');
@@ -163,7 +163,7 @@ test('archivePending logs failures to stderr and keeps going', async () => {
 });
 
 test("vcs 'none' writes the gzip and marks it archived without any git call", async () => {
-  const plain = mkdtempSync(join(tmpdir(), 'strand-archive-plain-'));
+  const plain = tmpDir('strand-archive-plain-');
   try {
     const t = join(src, 't.jsonl');
     writeFileSync(t, 'hi\n');

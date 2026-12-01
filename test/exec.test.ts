@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { run } from '../src/core/exec.ts';
 import { ToolMissingError } from '../src/core/tools.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 test('run returns stdout and code 0', async () => {
   const r = await run(process.execPath, ['-e', "process.stdout.write('ok')"]);
@@ -28,7 +29,7 @@ test('run passes input and env', async () => {
 });
 
 test('run works with a cwd containing a space', async () => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'strand-exec-'));
+  const base = tmpDir('strand-exec-');
   const dir = path.join(base, 'with space');
   fs.mkdirSync(dir);
   try {
@@ -80,7 +81,7 @@ test('run with timeoutMs resolves normally when the command is quick', async () 
 });
 
 test('a timed-out child and its own child are both gone', async () => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'strand-tree-'));
+  const base = tmpDir('strand-tree-');
   const parentPidFile = path.join(base, 'parent.pid');
   const childPidFile = path.join(base, 'child.pid');
   const grandchild = `require('fs').writeFileSync(${JSON.stringify(childPidFile)}, String(process.pid)); setTimeout(()=>{}, 60000)`;

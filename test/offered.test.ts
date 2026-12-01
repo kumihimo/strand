@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { OFFERED_TOOLS, downloadTo, installTool, installerEnv, isOfferedTool, offerFor, type InstallDeps } from '../src/core/offered.ts';
 import type { RunOptions, RunResult } from '../src/core/exec.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 type Call = { cmd: string; args: string[]; opts: RunOptions };
 
@@ -24,7 +24,7 @@ function web(routes: Record<string, { body?: string | Buffer; status?: number; l
 }
 
 function sandbox() {
-  const dir = mkdtempSync(path.join(tmpdir(), 'strand-offered-'));
+  const dir = tmpDir('strand-offered-');
   const toolsDir = path.join(dir, 'tools');
   return { dir, toolsDir, home: path.join(dir, 'home') };
 }

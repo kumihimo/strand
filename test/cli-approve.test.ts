@@ -1,8 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseEnv, runWith } from './fixtures/env.ts';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../src/core/exec.ts';
 import { Beads } from '../src/core/bd.ts';
@@ -10,6 +9,7 @@ import { buildCtx } from '../src/cli/ctx.ts';
 import { criteriaBaseline, planApprovedAt } from '../src/core/facts.ts';
 import { criteriaHash } from '../src/core/criteria-hash.ts';
 import { runCli } from '../src/cli/strand.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const hasBd = await run('bd', ['--version']).then((r) => r.code === 0, () => false);
 const skip = hasBd ? false : 'bd not on PATH';
@@ -24,7 +24,7 @@ const STORY = 'As a dev, I want a thing, so that it works.';
 const CRIT = '- [ ] It works (check: make test)\n- [ ] It fails safely (check: make test)';
 
 before(async () => {
-  ws = mkdtempSync(join(tmpdir(), 'strand-cli-approve-'));
+  ws = tmpDir('strand-cli-approve-');
   tracker = join(ws, 'tracker');
   const cfg = join(ws, 'config');
   mkdirSync(tracker);

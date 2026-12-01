@@ -18,7 +18,7 @@
     "strand": "src/cli/strand.ts"
   },
   "scripts": {
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node --test --import ./test/setup.ts \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "setup": "node installer/setup.ts",
     "build:ui": "vite build ui --outDir ../dist/ui --emptyOutDir",

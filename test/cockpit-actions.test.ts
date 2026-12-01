@@ -1,9 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseEnv } from './fixtures/env.ts';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readBinding, writeBinding } from '../src/core/binding.ts';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildCtx } from '../src/cli/ctx.ts';
 import { createServer, type CockpitModel } from '../src/cockpit/server.ts';
@@ -14,12 +13,13 @@ import { criteriaHash } from '../src/core/criteria-hash.ts';
 import type { ListedBead } from '../src/core/bd.ts';
 import { BdError } from '../src/core/bd.ts';
 import { Terminals, type SpawnPty } from '../src/cockpit/pty.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const TOKEN = 'd'.repeat(64);
 const H = { 'x-strand-key': TOKEN };
 
 function setup() {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-act-'));
+  const ws = tmpDir('strand-act-');
   const tracker = join(ws, 'tracker');
   const art = join(tracker, 'artefacts', 't-1');
   mkdirSync(join(art, 'scratch'), { recursive: true });

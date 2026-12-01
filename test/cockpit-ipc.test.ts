@@ -2,19 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { baseEnv } from './fixtures/env.ts';
 import { buildCtx } from '../src/cli/ctx.ts';
 import { main, type IpcChannel } from '../src/cli/commands/cockpit.ts';
 import { REPO_ROOT } from '../src/cockpit/server.ts';
 import { instanceFile, readInstance } from '../src/cockpit/instance.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const STRAND = join(REPO_ROOT, 'src', 'cli', 'strand.ts');
 
 function sandboxEnv(): NodeJS.ProcessEnv {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-ipc-'));
+  const ws = tmpDir('strand-ipc-');
   const cfg = join(ws, 'config');
   const env: NodeJS.ProcessEnv = { ...baseEnv(), STRAND_WORKSPACE: ws, XDG_CONFIG_HOME: cfg, APPDATA: cfg, HOME: cfg, USERPROFILE: cfg };
   delete env.STRAND_GITEA_URL;

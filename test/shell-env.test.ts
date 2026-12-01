@@ -1,15 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { resolveShellPath } from '../electron/shell-env.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const posix = process.platform !== 'win32';
 
 /** A stub login shell: a sh script that ignores its flags and runs `body`, with `-c`'s command in "$4". */
 function stubShell(body: string): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'strand-shell-'));
+  const dir = tmpDir('strand-shell-');
   const file = path.join(dir, 'stub-shell');
   writeFileSync(file, `#!/bin/sh\n${body}\n`);
   chmodSync(file, 0o755);

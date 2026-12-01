@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as openpgp from 'openpgp';
 import {
@@ -18,6 +17,7 @@ import {
   type UpdateDeps,
   type UpdaterLike,
 } from '../electron/update.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const root = join(import.meta.dirname, '..');
 const RELEASE_KEY = readFileSync(join(root, 'RELEASE-KEY.asc'), 'utf8');
@@ -131,7 +131,7 @@ test('AT-5 verifyDownload fails a file that is not listed, or whose hash is not 
 });
 
 test('sha256File hashes a file as sha256sum does', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'strand-update-'));
+  const dir = tmpDir('strand-update-');
   try {
     const f = join(dir, 'x.bin');
     writeFileSync(f, 'hello\n');

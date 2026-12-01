@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fetchVendor, main, parseManifest, type Manifest } from '../scripts/fetch-vendor.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 /** A fake archive: JSON of path -> content, unpacked by `extract` below. */
@@ -54,7 +54,7 @@ const download = async (url: string) => {
 
 function withVendor(fn: (dir: string) => Promise<void>) {
   return async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'strand-fetch-'));
+    const dir = tmpDir('strand-fetch-');
     try {
       await fn(dir);
     } finally {
@@ -240,7 +240,7 @@ test('R3 the manifest is refused when onlyOn names a platform with no pin, or a 
 });
 
 test('AT-2 main exits non-zero and names the tool on a mismatch', async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'strand-fetch-'));
+  const dir = tmpDir('strand-fetch-');
   const errs: string[] = [];
   try {
     const code = await main(['linux-x64'], { manifest: manifest({ nodeSha: 'd'.repeat(64) }), vendorDir: dir, download, extract, err: (l) => errs.push(l), out: () => {} });

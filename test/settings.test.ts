@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SETTING_KEYS, SettingsError, readSettings, writeSettings } from '../src/core/settings.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 /** A sandboxed config folder and the env that points at it. No real config is read or written. */
 function sandbox(file?: unknown, extraEnv: NodeJS.ProcessEnv = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'strand-settings-'));
+  const dir = tmpDir('strand-settings-');
   const cfgDir = join(dir, 'cfg');
   mkdirSync(cfgDir);
   const path = join(cfgDir, 'config.json');

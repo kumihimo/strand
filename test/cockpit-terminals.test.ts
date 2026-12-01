@@ -2,16 +2,16 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseEnv } from './fixtures/env.ts';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import type { Socket } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { buildCtx } from '../src/cli/ctx.ts';
 import { createServer } from '../src/cockpit/server.ts';
 import { Terminals, type PtyProcess, type SpawnPty } from '../src/cockpit/pty.ts';
 import { BdError, type ListedBead } from '../src/core/bd.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const TOKEN = 'e'.repeat(64);
 const COOKIE = `strand_key=${TOKEN}`;
@@ -78,7 +78,7 @@ class RecordingTerminals extends Terminals {
 
 /** A real server on 127.0.0.1 port 0 over the real Terminals class and a fake spawn. */
 async function setup(t: TestContext, o: { maxSessions?: number; unavailable?: string; spawnError?: Error; listError?: Error } = {}) {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-term-'));
+  const ws = tmpDir('strand-term-');
   mkdirSync(join(ws, 'app'));
   const cfg = join(ws, 'config');
   const env: NodeJS.ProcessEnv = { ...baseEnv(), STRAND_WORKSPACE: ws, XDG_CONFIG_HOME: cfg, APPDATA: cfg, HOME: cfg, USERPROFILE: cfg };
@@ -611,7 +611,7 @@ test('every terminal HTTP route needs the cookie and the cockpit Origin', async 
 test('AT-11 a cockpit terminal finds the tools setup installed off PATH', async () => {
   const { cockpitTerminals } = await import('../src/cli/commands/cockpit.ts');
   const { writeFileSync } = await import('node:fs');
-  const ws = mkdtempSync(join(tmpdir(), 'strand-term-tools-'));
+  const ws = tmpDir('strand-term-tools-');
   const cfg = join(ws, 'cfg');
   mkdirSync(cfg);
   mkdirSync(join(ws, 'tracker'));

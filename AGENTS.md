@@ -65,7 +65,7 @@ CLI commands (`node src/cli/strand.ts help`): `new`, `work` (`--specify`, `--res
 
 ```bash
 npm install
-npm test            # node --test "test/**/*.test.ts"; integration tests skip when bd/but are absent
+npm test            # node --test --import ./test/setup.ts "test/**/*.test.ts"; integration tests skip when bd/but are absent
 npm run typecheck   # tsc --noEmit
 npm run build:ui    # ui -> dist/ui
 npm run cockpit     # node src/cli/strand.ts cockpit
@@ -83,7 +83,7 @@ On a PC where `BEADS_DIR` is set globally, run tests as `env -u BEADS_DIR -u BEA
 ## Rules that keep this codebase healthy
 
 1. **Cross-platform first.** The primary user is on Windows. No shell-specific logic in `src/`; paths via `node:path`; spawn with `shell: false` (`run()` in `src/core/exec.ts`, which uses `cross-spawn` for `.cmd` shims and kills the process tree on timeout). Anything touching paths, processes or file names needs a thought about Windows (drive letters, spaces, trailing dots, `:` streams, case-insensitivity).
-2. **Tests never touch real state.** Sandbox `APPDATA`, `HOME`, `USERPROFILE`, `XDG_CONFIG_HOME`, `STRAND_WORKSPACE` and keep `STRAND_CONFIG_DIR` unset or sandboxed: copy the environment only through `baseEnv()` in `test/fixtures/env.ts`, which drops it with `BEADS_DIR` and `BEADS_ACTOR`, and spawn with an env of your own only through `runWith()` there, since `run()` merges over `process.env` (`test/env-guard.test.ts` checks both; see helpers in `test/cli.test.ts`); inject runners for npm/claude/plugin commands; never write `~/.claude`, the real strand config or the keychain. Every bd call sets `BEADS_DIR` from the config.
+2. **Tests never touch real state.** Sandbox `APPDATA`, `HOME`, `USERPROFILE`, `XDG_CONFIG_HOME`, `STRAND_WORKSPACE` and keep `STRAND_CONFIG_DIR` unset or sandboxed: copy the environment only through `baseEnv()` in `test/fixtures/env.ts`, which drops it with `BEADS_DIR` and `BEADS_ACTOR`, and spawn with an env of your own only through `runWith()` there, since `run()` merges over `process.env` (`test/env-guard.test.ts` checks both; see helpers in `test/cli.test.ts`); inject runners for npm/claude/plugin commands; never write `~/.claude`, the real strand config or the keychain. Every bd call sets `BEADS_DIR` from the config. Make temp folders only with `tmpDir()` in `test/fixtures/tmp.ts`, which removes them when the file's process exits; `test/setup.ts` (loaded by `npm test`) points GitButler's data folder (`E2E_TEST_APP_DATA_DIR`) at one, so `but` never adds a test repo to the engineer's GitButler projects.
 3. **TDD.** Write the failing test, see it fail, implement, see it pass.
 4. **The cockpit stores nothing but the work queue** ([ADR 0005](docs/adr/0005-stateless-cockpit.md), [ADR 0023](docs/adr/0023-cockpit-keeps-a-work-queue.md): `queue.json` beside the config). Every other view derives from Beads, git, the session index, the artefacts folder and Gitea. Writes go through the same core functions the CLI uses (`approveSpec`, `requestChanges`, `createBead`, ...); never duplicate a rule between CLI, hooks and cockpit.
 5. **Performance rule for Beads:** never call `bd show` per bead in a loop (~80 ms per call). Use one `bd list --all --limit 0 --json` and derive in memory (`src/core/snapshot.ts`). There are no gate calls.

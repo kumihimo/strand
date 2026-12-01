@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { readBinding, writeBinding } from '../src/core/binding.ts';
 import type { Binding } from '../src/core/binding.ts';
@@ -10,6 +9,7 @@ import { markNeedsYou, recordStart, sessionsFor } from '../src/core/sessions.ts'
 import type { TrackDeps } from '../src/hooks/runtime.ts';
 import type { HookResult } from '../src/hooks/runtime.ts';
 import { onPostToolUse } from '../src/hooks/track.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 // --- fixtures ---------------------------------------------------------------------------------
 
@@ -28,7 +28,7 @@ type World = {
 };
 
 function setup(w: World = {}) {
-  const trackerDir = mkdtempSync(join(tmpdir(), 'strand-track-'));
+  const trackerDir = tmpDir('strand-track-');
   const list = w.beads ?? [];
   const calls: string[] = [];
   const deps: TrackDeps = {

@@ -1,12 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ListedBead } from '../src/core/bd.ts';
 import { readQueue, writeQueue } from '../src/core/queue-store.ts';
 import { TerminalLimitError, type TerminalInfo, type TerminalMode } from '../src/cockpit/pty.ts';
 import { WorkQueue, queueable } from '../src/cockpit/queue-runner.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const APPROVED = 'plan-approved 2026-11-27T10:00:00Z';
 
@@ -18,7 +17,7 @@ type Started = { beadId: string; cwd: string; mode: TerminalMode };
 
 /** A WorkQueue over fakes: the beads, the terminals and the comments are plain values the test controls. */
 function harness(beads: ListedBead[], queue: string[], o: { limit?: number; startFails?: (id: string) => Error | undefined } = {}) {
-  const file = join(mkdtempSync(join(tmpdir(), 'strand-runner-')), 'queue.json');
+  const file = join(tmpDir('strand-runner-'), 'queue.json');
   writeQueue(file, queue);
   const state = { beads: new Map(beads.map((b) => [b.id, b])) };
   const started: Started[] = [];

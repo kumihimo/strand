@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join, posix, win32 as pathWin32 } from 'node:path';
 import { homedir } from 'node:os';
 import { addToolDirs, applyLegacyEnv, configPath, homeDir, legacyConfigPath, loadConfig, resetLegacyEnvWarning, saveConfig, toolsDir } from '../src/core/config.ts';
 import { getGiteaToken } from '../src/core/secrets.ts';
 import { instanceFile } from '../src/cockpit/instance.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 test('homeDir follows the env: USERPROFILE then HOME on win32, HOME elsewhere, else the OS home', () => {
   assert.equal(homeDir({ USERPROFILE: 'C:\\Users\\k', HOME: '/h' }, 'win32'), 'C:\\Users\\k');
@@ -46,7 +46,7 @@ test('a relative STRAND_CONFIG_DIR is ignored with one warning line', (t) => {
 });
 
 test('loadConfig defaults on win32 with no file', () => {
-  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  const home = tmpDir('strand-cfg-');
   try {
     const cfg = loadConfig({ platform: 'win32', env: { APPDATA: join(home, 'nope') }, home });
     assert.equal(cfg.workspaceRoot, 'C:\\dev');
@@ -62,7 +62,7 @@ test('loadConfig defaults on win32 with no file', () => {
 });
 
 test('loadConfig defaults on linux use <home>/dev, with the tracker beside the config', () => {
-  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  const home = tmpDir('strand-cfg-');
   try {
     const cfg = loadConfig({ platform: 'linux', env: {}, home });
     assert.equal(cfg.workspaceRoot, `${home}/dev`);
@@ -82,7 +82,7 @@ test('with no tracker or workspace named, the tracker sits beside the config fil
 });
 
 test('a config with workspaceRoot keeps the tracker in the workspace', () => {
-  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  const home = tmpDir('strand-cfg-');
   try {
     const env = { XDG_CONFIG_HOME: join(home, 'xdg') };
     mkdirSync(join(home, 'xdg', 'strand'), { recursive: true });
@@ -94,7 +94,7 @@ test('a config with workspaceRoot keeps the tracker in the workspace', () => {
 });
 
 test('file merges over defaults, wip partially', () => {
-  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  const home = tmpDir('strand-cfg-');
   try {
     const env = { XDG_CONFIG_HOME: join(home, 'xdg') };
     const p = configPath('linux', env, home);
@@ -108,7 +108,7 @@ test('file merges over defaults, wip partially', () => {
 });
 
 test('env overrides beat file and derive paths', () => {
-  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  const home = tmpDir('strand-cfg-');
   try {
     const xdg = join(home, 'xdg');
     mkdirSync(join(xdg, 'strand'), { recursive: true });
@@ -131,7 +131,7 @@ test('env overrides beat file and derive paths', () => {
 });
 
 test('explicit trackerDir/docsRepo in file are kept', () => {
-  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  const home = tmpDir('strand-cfg-');
   try {
     const env = { XDG_CONFIG_HOME: join(home, 'xdg') };
     mkdirSync(join(home, 'xdg', 'strand'), { recursive: true });
@@ -148,7 +148,7 @@ test('explicit trackerDir/docsRepo in file are kept', () => {
 });
 
 test('saveConfig round-trips via temp dir', () => {
-  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  const home = tmpDir('strand-cfg-');
   try {
     const opts = { platform: 'linux' as const, env: { XDG_CONFIG_HOME: join(home, 'xdg') }, home };
     const cfg = { workspaceRoot: '/w', trackerDir: '/w/t', docsRepo: '/w/d', giteaUrl: 'http://g', wip: { build: 5, review: 1, mode: 'refuse' as const }, artefactsVcs: 'git-lfs' as const, branchPrefix: 'ada', claudePath: '/c/claude', claudeModel: 'sonnet', claudeEffort: 'low', cockpit: { window: 'tab' as const, maxSessions: 2 } };
@@ -161,7 +161,7 @@ test('saveConfig round-trips via temp dir', () => {
 });
 
 test('malformed config throws naming the path', () => {
-  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  const home = tmpDir('strand-cfg-');
   try {
     const env = { XDG_CONFIG_HOME: join(home, 'xdg') };
     const p = configPath('linux', env, home);
@@ -189,7 +189,7 @@ test('getGiteaToken returns env var when set', () => {
 });
 
 test('without an explicit home, the home folder comes from env (HOME, or USERPROFILE on win32)', () => {
-  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  const home = tmpDir('strand-cfg-');
   try {
     const darwin = { HOME: home };
     mkdirSync(join(home, 'Library', 'Application Support', 'strand'), { recursive: true });
@@ -205,7 +205,7 @@ test('without an explicit home, the home folder comes from env (HOME, or USERPRO
 });
 
 test('artefactsVcs comes from the file, STRAND_ARTEFACTS_VCS overrides it, bad values are rejected', () => {
-  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  const home = tmpDir('strand-cfg-');
   try {
     const env = { XDG_CONFIG_HOME: join(home, 'xdg') };
     mkdirSync(join(home, 'xdg', 'strand'), { recursive: true });
@@ -219,7 +219,7 @@ test('artefactsVcs comes from the file, STRAND_ARTEFACTS_VCS overrides it, bad v
 });
 
 test('cockpit settings default, come from the file, env overrides, bad values throw', () => {
-  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  const home = tmpDir('strand-cfg-');
   try {
     const env = { XDG_CONFIG_HOME: join(home, 'xdg') };
     assert.deepEqual(loadConfig({ platform: 'linux', env, home }).cockpit, { window: 'app', maxSessions: 4 });
@@ -248,7 +248,7 @@ test('cockpit settings default, come from the file, env overrides, bad values th
 });
 
 function claudeCfg(file: object | undefined, env: NodeJS.ProcessEnv = {}) {
-  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  const home = tmpDir('strand-cfg-');
   try {
     const base = { XDG_CONFIG_HOME: join(home, 'xdg') };
     if (file) {
@@ -313,7 +313,7 @@ test('an invalid claudeEffort falls back to high with one warning line', (t) => 
 });
 
 test('wip.mode, branchPrefix and claudePath come from the file; env overrides; bad mode throws', () => {
-  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  const home = tmpDir('strand-cfg-');
   try {
     const env = { XDG_CONFIG_HOME: join(home, 'xdg') };
     mkdirSync(join(home, 'xdg', 'strand'), { recursive: true });
@@ -376,7 +376,7 @@ test('loadConfig and configPath read SDLC_* when STRAND_* is unset', (t) => {
 });
 
 test('a missing strand config is copied from the old sdlc folder, which is left in place', () => {
-  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  const home = tmpDir('strand-cfg-');
   try {
     const xdg = join(home, 'xdg');
     mkdirSync(join(xdg, 'sdlc'), { recursive: true });
@@ -407,7 +407,7 @@ test('legacyConfigPath is the old sdlc folder on each platform, and none under a
 });
 
 test('AT-11 butPath and ghPath come from the file; STRAND_BUT_PATH and STRAND_GH_PATH override', () => {
-  const home = mkdtempSync(join(tmpdir(), 'strand-cfg-'));
+  const home = tmpDir('strand-cfg-');
   try {
     const env = { XDG_CONFIG_HOME: join(home, 'xdg') };
     mkdirSync(join(home, 'xdg', 'strand'), { recursive: true });

@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Beads, ListedBead } from '../src/core/bd.ts';
 import { applyPrefixMigration, normalisePrefix, planPrefixMigration } from '../src/core/migrate-prefix.ts';
 import { main } from '../src/cli/commands/migrate-prefix.ts';
 import type { Ctx } from '../src/cli/ctx.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const bead = (id: string): ListedBead => ({
   id,
@@ -40,7 +40,7 @@ function tree(dir: string): Record<string, string> {
 
 /** A tracker holding one of each id-keyed file, in `.strand/` and in the legacy `.sdlc/`, plus files to leave alone. */
 function tracker(): string {
-  const t = mkdtempSync(path.join(tmpdir(), 'strand-prefix-'));
+  const t = tmpDir('strand-prefix-');
   mkdirSync(path.join(t, 'artefacts', 'sdlc-cpi.13', 'sessions'), { recursive: true });
   writeFileSync(path.join(t, 'artefacts', 'sdlc-cpi.13', 'mock.png'), 'png');
   mkdirSync(path.join(t, 'artefacts', 'sdlcx-1'), { recursive: true });

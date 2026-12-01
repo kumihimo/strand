@@ -1,19 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseEnv, runWith } from './fixtures/env.ts';
-import { mkdirSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../src/core/exec.ts';
 import { Beads } from '../src/core/bd.ts';
 import { buildCtx } from '../src/cli/ctx.ts';
 import { createServer, type CockpitModel } from '../src/cockpit/server.ts';
 import { startCockpit } from '../src/cli/commands/cockpit.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const TOKEN = 'c'.repeat(64);
 const H = { 'x-strand-key': TOKEN };
 
-function sandboxEnv(ws = mkdtempSync(join(tmpdir(), 'strand-api-'))): NodeJS.ProcessEnv {
+function sandboxEnv(ws = tmpDir('strand-api-')): NodeJS.ProcessEnv {
   const cfg = join(ws, 'config');
   const env: NodeJS.ProcessEnv = { ...baseEnv(), STRAND_WORKSPACE: ws, XDG_CONFIG_HOME: cfg, APPDATA: cfg, HOME: cfg, USERPROFILE: cfg };
   delete env.STRAND_GITEA_URL;
@@ -102,7 +102,7 @@ test('Beads unavailable is 503 with its message; anything else is 500 and logged
 const hasBd = await run('bd', ['--version']).then((r) => r.code === 0, () => false);
 
 test('startCockpit serves /api/board from a real Model', { skip: hasBd ? false : 'bd not on PATH' }, async () => {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-api-real-'));
+  const ws = tmpDir('strand-api-real-');
   const tracker = join(ws, 'tracker');
   mkdirSync(tracker, { recursive: true });
   await run('git', ['init', '-q'], { cwd: tracker });

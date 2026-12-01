@@ -3,17 +3,17 @@ import assert from 'node:assert/strict';
 import { baseEnv } from './fixtures/env.ts';
 import { spawn } from 'node:child_process';
 import { createServer as createHttpServer, type Server } from 'node:http';
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildCtx } from '../src/cli/ctx.ts';
 import { createServer } from '../src/cockpit/server.ts';
 import { instanceFile, probeInstance, readInstance, removeInstance, writeInstance } from '../src/cockpit/instance.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const KEY = 'c'.repeat(64);
 
 function tempFile(): string {
-  return join(mkdtempSync(join(tmpdir(), 'strand-instance-')), 'strand', 'cockpit.json');
+  return join(tmpDir('strand-instance-'), 'strand', 'cockpit.json');
 }
 
 /** A plain HTTP server on port 0 whose /api/ping answer the test chooses. */
@@ -192,7 +192,7 @@ test('probeInstance is true against a real cockpit server with the right key, fa
 });
 
 function sandboxEnv(): NodeJS.ProcessEnv {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-'));
+  const ws = tmpDir('strand-');
   const cfg = join(ws, 'config');
   const env: NodeJS.ProcessEnv = { ...baseEnv(), STRAND_WORKSPACE: ws, XDG_CONFIG_HOME: cfg, APPDATA: cfg, HOME: cfg, USERPROFILE: cfg };
   delete env.STRAND_GITEA_URL;

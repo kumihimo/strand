@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseEnv } from './fixtures/env.ts';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, utimesSync } from 'node:fs';
-import os from 'node:os';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, utimesSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
@@ -18,9 +17,10 @@ import {
   main,
 } from '../installer/setup.ts';
 import { configPath } from '../src/core/config.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const hasBd = spawnSync('bd', ['--version'], { env: baseEnv() }).status === 0;
-const tmp = () => mkdtempSync(path.join(os.tmpdir(), 'strand-inst-'));
+const tmp = () => tmpDir('strand-inst-');
 const git = (cwd: string, ...args: string[]) =>
   spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout.trim();
 

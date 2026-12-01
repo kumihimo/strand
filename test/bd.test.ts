@@ -1,11 +1,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../src/core/exec.ts';
 import { BdError, Beads } from '../src/core/bd.ts';
 import { baseEnv, runWith } from './fixtures/env.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const hasBd = await run('bd', ['--version']).then((r) => r.code === 0, () => false);
 const skip = hasBd ? false : 'bd not on PATH';
@@ -16,7 +16,7 @@ const env = { ...baseEnv(), BD_NON_INTERACTIVE: '1' };
 
 before(async () => {
   if (!hasBd) return;
-  dir = mkdtempSync(join(tmpdir(), 'strand-bd-'));
+  dir = tmpDir('strand-bd-');
   await run('git', ['init', '-q'], { cwd: dir });
   await run('git', ['config', 'user.name', 'Test'], { cwd: dir });
   await run('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
@@ -143,7 +143,7 @@ test('Beads waits 20 s by default; a failed bd call is a BdError carrying stderr
 });
 
 test('bd reads the tracker even when BEADS_DIR points elsewhere', { skip }, async () => {
-  const elsewhere = mkdtempSync(join(tmpdir(), 'strand-bd-other-'));
+  const elsewhere = tmpDir('strand-bd-other-');
   await run('git', ['init', '-q'], { cwd: elsewhere });
   const other = await runWith('bd', ['init', '--prefix', 'o'], { cwd: elsewhere, env });
   assert.equal(other.code, 0, other.stderr);
@@ -202,7 +202,7 @@ test('close with a session id works against real bd', { skip }, async () => {
 });
 
 test('exportAll writes one JSON line per bead, each with an id', { skip }, async () => {
-  const out = mkdtempSync(join(tmpdir(), 'strand-bd-export-'));
+  const out = tmpDir('strand-bd-export-');
   try {
     await beads.create({ title: 'Export one', type: 'task' });
     await beads.create({ title: 'Export two', type: 'task', labels: ['x'] });
@@ -217,7 +217,7 @@ test('exportAll writes one JSON line per bead, each with an id', { skip }, async
 });
 
 test('exportAll throws when bd fails (an existing folder with no .beads)', { skip }, async () => {
-  const empty = mkdtempSync(join(tmpdir(), 'strand-bd-empty-'));
+  const empty = tmpDir('strand-bd-empty-');
   try {
     await assert.rejects(new Beads(empty).exportAll(join(empty, 'out.jsonl')), BdError);
   } finally {

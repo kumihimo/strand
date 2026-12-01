@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { queueFile, readQueue, writeQueue } from '../src/core/queue-store.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 function tempFile(): string {
-  return join(mkdtempSync(join(tmpdir(), 'strand-queue-')), 'strand', 'queue.json');
+  return join(tmpDir('strand-queue-'), 'strand', 'queue.json');
 }
 
 test('queueFile sits beside config.json', () => {

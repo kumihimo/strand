@@ -1,10 +1,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { run } from '../src/core/exec.ts';
 import { butStatus, butCommit, butPush } from '../src/core/but.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 process.env.BUT_PAGER = 'cat';
 process.env.GIT_PAGER = 'cat';
@@ -24,7 +24,7 @@ async function git(cwd: string, ...args: string[]) {
 
 before(async () => {
   if (!hasBut) return;
-  root = await mkdtemp(join(tmpdir(), 'strand-but-'));
+  root = tmpDir('strand-but-');
   repo = join(root, 'repo');
   bare = join(root, 'origin.git');
   await git(root, 'init', '-q', '--bare', bare);
@@ -78,4 +78,10 @@ test('butPush errors clearly without a push remote, then pushes once configured'
   await butPush(repo, 't-1-a');
   const refs = await git(bare, 'branch', '--list');
   assert.match(refs, /t-1-a/);
+});
+
+test('but records the test repo in the sandboxed GitButler data folder, not the real one', { skip }, async () => {
+  await butStatus(repo);
+  const projects = await readFile(join(process.env.E2E_TEST_APP_DATA_DIR!, 'com.gitbutler.app', 'projects.json'), 'utf8');
+  assert.ok(projects.includes(JSON.stringify(repo).slice(1, -1)), 'the repo is not in the sandboxed projects.json');
 });

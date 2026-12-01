@@ -2,8 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseEnv, runWith } from './fixtures/env.ts';
 import { createServer, type Server } from 'node:http';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../src/core/exec.ts';
 import { Beads } from '../src/core/bd.ts';
@@ -15,6 +14,7 @@ import { Model } from '../src/cockpit/model.ts';
 import type { ListedBead } from '../src/core/bd.ts';
 import type { Gitea } from '../src/cli/ctx.ts';
 import type { Forge } from '../src/core/forge.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 const hasBd = await run('bd', ['--version']).then((r) => r.code === 0, () => false);
 const skip = hasBd ? false : 'bd not on PATH';
@@ -79,7 +79,7 @@ function ctxWith(extra: NodeJS.ProcessEnv = {}): Ctx & { beads: CountingBeads } 
 
 before(async () => {
   if (!hasBd) return;
-  ws = mkdtempSync(join(tmpdir(), 'strand-model-'));
+  ws = tmpDir('strand-model-');
   tracker = join(ws, 'tracker');
   const repoDir = join(ws, 'orders-service');
   const cfg = join(ws, 'config');
@@ -436,7 +436,7 @@ test('brief: a full WIP limit comes back as wip.warning', { skip }, async () => 
 });
 
 test('bd unavailable: board rejects with "Beads unavailable:"', { skip }, async () => {
-  const empty = mkdtempSync(join(tmpdir(), 'strand-nobd-'));
+  const empty = tmpDir('strand-nobd-');
   try {
     for (const dir of [join(empty, 'missing'), empty]) {
       const ctx = ctxWith();
@@ -541,7 +541,7 @@ const row = (id: string, extra: Partial<ListedBead> = {}): ListedBead => ({
 });
 
 test('resilient refresh: a malformed bead falls back to backlog with one warning; bad session index is empty', { skip }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'strand-fake-'));
+  const dir = tmpDir('strand-fake-');
   try {
     mkdirSync(join(dir, '.strand'));
     writeFileSync(join(dir, '.strand', 'sessions'), 'not a directory');
@@ -626,7 +626,7 @@ test('a closed bead with a pr: label makes no forge call and keeps its label PR'
 });
 
 test('ready: children (and grandchildren) of a blocked epic are not ready, matching bd ready', { skip }, async () => {
-  const ws2 = mkdtempSync(join(tmpdir(), 'strand-ready-'));
+  const ws2 = tmpDir('strand-ready-');
   try {
     const tr = join(ws2, 'tracker');
     mkdirSync(tr);

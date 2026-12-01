@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRepoCache, listRepos } from '../src/core/repos.ts';
 import { repoSet } from '../src/core/create-bead.ts';
 import { sameRepoName } from '../src/core/folders.ts';
+import { tmpDir } from './fixtures/tmp.ts';
 
 function workspace() {
-  const ws = mkdtempSync(join(tmpdir(), 'strand-repos-'));
+  const ws = tmpDir('strand-repos-');
   const repo = (name: string, gitFile = false) => {
     mkdirSync(join(ws, name));
     if (gitFile) writeFileSync(join(ws, name, '.git'), 'gitdir: elsewhere');
