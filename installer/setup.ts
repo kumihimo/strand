@@ -286,32 +286,29 @@ async function listNames(runner: Runner, claude: string, args: string[], key: 'n
 
 const LEGACY_PLUGIN = 'sdlc@sdlc-cockpit';
 const LEGACY_MARKETPLACE = 'sdlc-cockpit';
+const STRAND_PLUGIN = 'strand@strand';
+const STRAND_MARKETPLACE = 'strand';
 
-/** `claude` is the command to run: the detected path when claude is not on PATH. */
-export async function installPlugin(repoRoot: string, runner: Runner = run, claude = 'claude'): Promise<void> {
+/**
+ * Strand installs no plugin at user scope: every session Strand starts loads the plugin with --plugin-dir, and
+ * sessions started outside Strand stay untouched. This removes what an earlier installer registered: the strand
+ * plugin and marketplace, and the pre-rename ones (ADR 0021). `claude` is the command to run: the detected
+ * path when claude is not on PATH.
+ */
+export async function removeUserPlugin(runner: Runner = run, claude = 'claude'): Promise<void> {
   const step = async (args: string[]) => {
     const r = await runner(claude, args);
     const out = `${r.stderr}\n${r.stdout}`;
-    if (r.code !== 0 && !/already/i.test(out)) {
+    if (r.code !== 0 && !/not found|not installed/i.test(out)) {
       throw new Error(`claude ${args.join(' ')} failed: ${(r.stderr || r.stdout).trim()}`);
     }
   };
-  let markets = await listNames(runner, claude, ['plugin', 'marketplace', 'list', '--json'], 'name');
-  let plugins = await listNames(runner, claude, ['plugin', 'list', '--json'], 'id');
-  // The pre-rename registration (ADR 0021): its hooks would run beside Strand's, and its marketplace holds
-  // the same checkout under the old name.
-  if (plugins.includes(LEGACY_PLUGIN)) {
-    await step(['plugin', 'uninstall', LEGACY_PLUGIN]);
-    plugins = plugins.filter((p) => p !== LEGACY_PLUGIN);
+  const markets = await listNames(runner, claude, ['plugin', 'marketplace', 'list', '--json'], 'name');
+  const plugins = await listNames(runner, claude, ['plugin', 'list', '--json'], 'id');
+  for (const [plugin, market] of [[LEGACY_PLUGIN, LEGACY_MARKETPLACE], [STRAND_PLUGIN, STRAND_MARKETPLACE]]) {
+    if (plugins.includes(plugin)) await step(['plugin', 'uninstall', plugin]);
+    if (markets.includes(market)) await step(['plugin', 'marketplace', 'remove', market]);
   }
-  if (markets.includes(LEGACY_MARKETPLACE)) {
-    await step(['plugin', 'marketplace', 'remove', LEGACY_MARKETPLACE]);
-    markets = markets.filter((m) => m !== LEGACY_MARKETPLACE);
-  }
-  if (!markets.includes('strand')) await step(['plugin', 'marketplace', 'add', repoRoot]);
-  // Already installed: refresh it, so re-running the installer after `git pull` picks up a new version.
-  if (plugins.includes('strand@strand')) await step(['plugin', 'update', 'strand@strand']);
-  else await step(['plugin', 'install', 'strand@strand']);
 }
 
 const NPM_INSTALL = ['npm', 'install', '--no-audit', '--no-fund'];
@@ -394,7 +391,7 @@ export interface MainIo {
   config?: ConfigOptions;
   /** Claude Code user settings.json (transcript retention). */
   settingsPath?: string;
-  /** The strand checkout (npm install, plugin marketplace). */
+  /** The strand checkout (npm install, the UI build). */
   repoRoot?: string;
   setToken?: (token: string) => void;
   /** File-exists check for finding claude (default: the file system). */
@@ -548,7 +545,7 @@ export async function main(argv: string[], io: MainIo = {}): Promise<number> {
       log(
         `[dry-run] 7. npm: ${installDeps ? NPM_INSTALL.join(' ') : 'npm install skipped (node_modules up to date)'}; npm run build:ui; npm link (strand on PATH) in ${repoRoot}`,
       );
-      log(`[dry-run] 8. plugin: remove the pre-rename sdlc@sdlc-cockpit plugin and marketplace if present; claude plugin marketplace add ${repoRoot}; claude plugin install (or update) strand@strand`);
+      log('[dry-run] 8. plugin: uninstall a user-scope strand@strand and sdlc@sdlc-cockpit plugin and remove their marketplaces, if present; nothing is installed at user scope');
       log(`[dry-run] 9. hooks: remove entries whose command contains ${OLD_HOOK} from ${settings} (other entries stay)`);
       log('[dry-run] 10. test command: list workspace repos whose CLAUDE.md has no Test command line');
       return 0;
@@ -609,8 +606,8 @@ export async function main(argv: string[], io: MainIo = {}): Promise<number> {
     log('Cockpit UI built.');
     await linkCli(repoRoot, runner, log);
 
-    await installPlugin(repoRoot, runner, cfg.claudePath ?? 'claude');
-    log('Plugin strand installed.');
+    await removeUserPlugin(runner, cfg.claudePath ?? 'claude');
+    log('No plugin at user scope: Strand loads its plugin into the sessions it starts.');
 
     const removed = removeOldWorkflowHooks(settings);
     log(removed > 0 ? `Removed ${removed} old bash workflow hook entries from ${settings}.` : 'No old bash workflow hook entries in settings.json.');

@@ -10,7 +10,7 @@ import {
   ensureTracker,
   ensureDocsRepo,
   raiseTranscriptRetention,
-  installPlugin,
+  removeUserPlugin,
   backupSettings,
   removeOldWorkflowHooks,
   findClaude,
@@ -179,41 +179,34 @@ const fakeRunner = (calls: Call[], opts: { markets?: string; plugins?: string; f
   };
 const mutating = (calls: Call[]) => calls.filter((c) => !c.args.includes('list')).map((c) => c.args);
 
-test('installPlugin adds the marketplace then installs the plugin when fresh', async () => {
+test('removeUserPlugin installs nothing on a fresh PC: Strand loads its plugin into its own sessions', async () => {
   const calls: Call[] = [];
-  await installPlugin('/repo/root', fakeRunner(calls));
+  await removeUserPlugin(fakeRunner(calls));
+  assert.deepEqual(mutating(calls), []);
+});
+
+test('removeUserPlugin uninstalls a user-scope strand plugin and removes its marketplace', async () => {
+  const calls: Call[] = [];
+  await removeUserPlugin(fakeRunner(calls, { markets: '[{"name":"strand"},{"name":"other"}]', plugins: '[{"id":"strand@strand"},{"id":"x@other"}]' }));
   assert.deepEqual(mutating(calls), [
-    ['plugin', 'marketplace', 'add', '/repo/root'],
-    ['plugin', 'install', 'strand@strand'],
+    ['plugin', 'uninstall', 'strand@strand'],
+    ['plugin', 'marketplace', 'remove', 'strand'],
   ]);
 });
 
-test('installPlugin refreshes rather than re-adds what is already present', async () => {
+test('removeUserPlugin removes the pre-rename sdlc plugin and marketplace too', async () => {
   const calls: Call[] = [];
-  await installPlugin(
-    '/repo/root',
-    fakeRunner(calls, { markets: '[{"name":"strand"}]', plugins: '[{"id":"strand@strand"}]' }),
-  );
-  assert.deepEqual(mutating(calls), [['plugin', 'update', 'strand@strand']]);
-});
-
-test('installPlugin removes the pre-rename sdlc plugin and marketplace before adding strand', async () => {
-  const calls: Call[] = [];
-  await installPlugin(
-    '/repo/root',
-    fakeRunner(calls, { markets: '[{"name":"sdlc-cockpit"}]', plugins: '[{"id":"sdlc@sdlc-cockpit"}]' }),
-  );
+  await removeUserPlugin(fakeRunner(calls, { markets: '[{"name":"sdlc-cockpit"}]', plugins: '[{"id":"sdlc@sdlc-cockpit"}]' }));
   assert.deepEqual(mutating(calls), [
     ['plugin', 'uninstall', 'sdlc@sdlc-cockpit'],
     ['plugin', 'marketplace', 'remove', 'sdlc-cockpit'],
-    ['plugin', 'marketplace', 'add', '/repo/root'],
-    ['plugin', 'install', 'strand@strand'],
   ]);
 });
 
-test('installPlugin treats an "already" failure as success but surfaces other failures', async () => {
-  await installPlugin('/r', fakeRunner([], { failWith: 'Marketplace already exists' }));
-  await assert.rejects(installPlugin('/r', fakeRunner([], { failWith: 'boom' })), /boom/);
+test('removeUserPlugin treats a "not found" failure as success but surfaces other failures', async () => {
+  const present = { markets: '[{"name":"strand"}]', plugins: '[{"id":"strand@strand"}]' };
+  await removeUserPlugin(fakeRunner([], { ...present, failWith: 'Plugin "strand@strand" not found' }));
+  await assert.rejects(removeUserPlugin(fakeRunner([], { ...present, failWith: 'boom' })), /boom/);
 });
 
 /** A fully sandboxed installer environment: config, Claude settings, checkout, keychain and runner are all fakes or temp dirs. */
@@ -519,9 +512,9 @@ test('reposWithoutTestCommand lists workspace repos whose CLAUDE.md has no real 
   assert.deepEqual(reposWithoutTestCommand(path.join(ws, 'absent')), []);
 });
 
-test('installPlugin runs every claude call through the path it is given', async () => {
+test('removeUserPlugin runs every claude call through the path it is given', async () => {
   const calls: Call[] = [];
-  await installPlugin('/repo/root', fakeRunner(calls), 'C:\\u\\.local\\bin\\claude.exe');
+  await removeUserPlugin(fakeRunner(calls, { markets: '[{"name":"strand"}]', plugins: '[{"id":"strand@strand"}]' }), 'C:\\u\\.local\\bin\\claude.exe');
   assert.ok(calls.length >= 4);
   assert.ok(calls.every((c) => c.cmd === 'C:\\u\\.local\\bin\\claude.exe'), JSON.stringify(calls));
 });
@@ -581,7 +574,8 @@ test('main runs the plugin step through the detected claude path, never a bare c
   sb.io.exists = (p) => p === local;
   assert.equal(await main(['--workspace', path.join(tmp(), 'ws'), '--non-interactive'], sb.io), 0, sb.lines.join('\n'));
   const plugin = sb.calls.filter((c) => c.args[0] === 'plugin');
-  assert.ok(plugin.length >= 3);
+  assert.ok(plugin.length >= 2);
+  assert.ok(!plugin.some((c) => c.args[1] === 'install' || c.args.includes('add')), 'nothing installed at user scope');
   assert.ok(plugin.every((c) => c.cmd === local), JSON.stringify(plugin));
   assert.ok(!sb.calls.some((c) => c.cmd === 'claude'));
 });
