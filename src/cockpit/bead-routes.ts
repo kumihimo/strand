@@ -4,7 +4,7 @@ import { BdError } from '../core/bd.ts';
 import { addComment, closeWontDo, deleteBead, reopenBead } from '../core/bead-actions.ts';
 import { ActionError, BEAD_ID, linkProblem, type LinkEdit } from '../core/bead-rules.ts';
 import { addLink, removeLink } from '../core/relations.ts';
-import type { Terminals } from '../host/terminals.ts';
+import type { CockpitTerminals } from '../host/client.ts';
 import type { WorkQueue } from './queue-runner.ts';
 import type { CockpitModel } from './server.ts';
 
@@ -25,10 +25,10 @@ export function registerBeadActionRoutes(
   app: FastifyInstance,
   model: CockpitModel,
   ctx: Ctx,
-  terminals?: Pick<Terminals, 'liveFor'>,
+  terminals?: Pick<CockpitTerminals, 'liveFor'>,
   queue?: Pick<WorkQueue, 'remove'>,
 ): void {
-  const live = (id: string) => ({ hasLiveTerminal: terminals?.liveFor(id) !== undefined });
+  const live = async (id: string) => ({ hasLiveTerminal: (await terminals?.liveFor(id)) !== undefined });
 
   /** Run one action on the bead in the URL: a malformed id is 404, a refusal its status, the model is always invalidated. */
   const act = async (req: { params: unknown }, reply: FastifyReply, f: (id: string) => Promise<unknown>) => {
@@ -47,7 +47,7 @@ export function registerBeadActionRoutes(
 
   app.delete('/api/beads/:id', (req, reply) =>
     act(req, reply, async (id) => {
-      const { failed } = await deleteBead(ctx, id, live(id));
+      const { failed } = await deleteBead(ctx, id, await live(id));
       await queue?.remove(id);
       return warned({ deleted: true }, failed, 'Deleted');
     }),
@@ -73,7 +73,7 @@ export function registerBeadActionRoutes(
 
   app.post('/api/beads/:id/close', (req, reply) =>
     act(req, reply, async (id) => {
-      const { failed } = await closeWontDo(ctx, id, bodyOf(req.body).reason as string, live(id));
+      const { failed } = await closeWontDo(ctx, id, bodyOf(req.body).reason as string, await live(id));
       await queue?.remove(id);
       return warned({ closed: true }, failed, 'Closed');
     }),
