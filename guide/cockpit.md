@@ -17,8 +17,9 @@ Options: `--port <n>` (default 4747), `--window app|tab|none` for this run, `--n
 The sidebar holds the views. It is collapsed to icons by default and expands while the pointer is on it. The toggle under the Settings gear, View > Toggle Sidebar or Ctrl+B pins it open.
 
 - **Brief**: what waits on you, what is ready, what is blocked, live sessions and WIP against the limits.
-- **Board**: six columns, Backlog to Done. Select a card to open its detail below the board.
-- **Epics**: each epic with its children and progress.
+- **Board**: six columns, Backlog to Done. Select a card to open its detail below the board. Each card has a stripe in its epic's colour. **Group by milestone** splits the board into one lane per milestone, in milestone order, with "No milestone" last; the sort applies inside each lane.
+- **Epics**: each epic with its children and progress, marked with the epic's colour.
+- **Milestones**: release targets such as MVP, in order: open before closed, then by due date (none last), then priority. Each shows its due date (marked when it has passed), how many of its beads are done and how many sit in each stage. **Create milestone** files one with a name and an optional due date. **Add beads** ticks open beads to put in it; **Remove** takes one out.
 - **Review queue**: beads with an open PR.
 - **Settings**: the tool check and installer, then the configuration.
 
@@ -32,7 +33,7 @@ For a bead in Specify, **Approve spec** and **Request changes** sit under the cr
 
 ## Creating a bead
 
-The New bead form needs a title, a type and, unless it is an epic, a parent epic. Description and criteria are optional free text. See [the workflow](workflow.md#capturing-a-bead).
+The New bead form needs a title, a type and, unless it is an epic, a parent epic. Description, criteria and a milestone are optional. See [the workflow](workflow.md#capturing-a-bead).
 
 Tick the repos the bead needs. The first ticked is the **primary repo**: the session's folder, where the branch and the PR live. The others are **context folders**, passed to Claude with `--add-dir` when the session starts. **Make primary** changes the primary; **Refresh** reads the workspace folders again. A bead with no repo cannot start a session until one is set.
 
@@ -56,7 +57,7 @@ With a bead open, two drawers make room. **Hide details** folds the details colu
 
 ## Sorting and filtering
 
-Board and Epics have **Sort** (priority, status, stage, type, updated, title; ascending or descending) and **Filters** (status, stage, type, repo, label, epic, ready, blocked, and a text box over id and title). Filters combine with AND.
+Board and Epics have **Sort** (priority, status, stage, type, updated, title; ascending or descending) and **Filters** (status, stage, type, repo, label, epic, milestone on the Board, ready, blocked, and a text box over id and title). Filters combine with AND.
 
 Board columns show `<shown> of <total>` while a filter hides cards. Epics can hide epics with no matching child. Each view remembers its choice; **Clear** resets it.
 
