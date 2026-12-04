@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -18,9 +19,14 @@ const REPO = fileURLToPath(new URL('..', import.meta.url));
 const RUN = pathToFileURL(join(REPO, 'src', 'host', 'run.ts')).href;
 const posix = process.platform !== 'win32';
 
-/** A fake `strand.ts`: prints its PATH and READY, then answers each line it reads with GOT:<line>. */
+/**
+ * A fake `strand.ts`: prints a short hash of each PATH entry on its own line (a Windows console wraps a long line
+ * and inserts escape codes), then READY, then answers each line it reads with GOT:<line>.
+ */
 const FAKE_CLI = [
-  "console.log('PATHS=' + JSON.stringify(process.env.PATH ?? process.env.Path ?? ''));",
+  "const { createHash } = process.getBuiltinModule('node:crypto');",
+  "const sep = process.platform === 'win32' ? ';' : ':';",
+  "for (const p of (process.env.PATH ?? process.env.Path ?? '').split(sep)) console.log('P:' + createHash('sha1').update(p).digest('hex').slice(0, 12));",
   "console.log('READY');",
   "process.stdin.setEncoding('utf8');",
   "process.stdin.on('data', (d) => { for (const l of d.split(/[\\r\\n]+/)) if (l) console.log('GOT:' + l); });",
@@ -153,8 +159,7 @@ test('AT-2 a session outlives the cockpit; a second cockpit lists it, replays it
   });
   await until(() => /READY/.test(text), 'the replayed ring');
   // The cockpit's environment, with the tools found off PATH, reached the session through the host.
-  const paths = JSON.parse(/PATHS=(".*")/.exec(text)![1]!) as string;
-  assert.ok(paths.split(posix ? ':' : ';').includes(sb.butDir), paths);
+  assert.ok(text.includes('P:' + createHash('sha1').update(sb.butDir).digest('hex').slice(0, 12)), 'the GitButler folder is on the session PATH');
   sock.send(JSON.stringify({ type: 'input', data: 'hello\r' }));
   await until(() => /GOT:hello/.test(text), 'the typed line in the session');
 });

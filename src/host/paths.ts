@@ -53,7 +53,8 @@ export function pipePath(o: { platform: NodeJS.Platform; env: NodeJS.ProcessEnv;
     const preferred = path.posix.join(base, 'strand', name);
     if (Buffer.byteLength(preferred, 'utf8') <= MAX_SOCKET_BYTES) return preferred;
   }
-  const fallback = path.posix.join(runDir(o.configDir), name);
+  // Joined as POSIX, as the preferred path is: this branch never runs on Windows, and runDir uses the host's separator.
+  const fallback = path.posix.join(o.configDir, 'run', name);
   if (Buffer.byteLength(fallback, 'utf8') > MAX_SOCKET_BYTES) {
     throw new Error(`The host socket path is too long (over ${MAX_SOCKET_BYTES} bytes): ${fallback}. Use a shorter STRAND_CONFIG_DIR.`);
   }
