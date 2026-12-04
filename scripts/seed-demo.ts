@@ -12,8 +12,8 @@ import { createBead } from '../src/core/create-bead.ts';
 import { criteriaHash } from '../src/core/criteria-hash.ts';
 import { run } from '../src/core/exec.ts';
 import { recordEnd, recordStart } from '../src/core/sessions.ts';
+import { CUSTOM_TYPES } from '../src/core/tracker.ts';
 
-const CUSTOM_TYPES = 'dpia,eula-review,deck,supplier-spec,security-review,rfc,incident,retro';
 const ENV = { BD_NON_INTERACTIVE: '1' };
 /** The strand checkout, which is also the plugin folder. */
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]+$/, '');

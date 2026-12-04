@@ -19,6 +19,7 @@ import { SessionsMenu } from './components/SessionsMenu.tsx';
 import { Board, focusTerminalOf } from './views/Board.tsx';
 import { BriefView } from './views/Brief.tsx';
 import { EpicsView } from './views/Epics.tsx';
+import { MilestonesView } from './views/Milestones.tsx';
 import { ReviewView } from './views/Review.tsx';
 import { SettingsView } from './views/Settings.tsx';
 import { landOnSetup, SETUP_HASH, SKIP_KEY } from './lib/setup.ts';
@@ -223,6 +224,7 @@ export function App() {
                 />
               )}
               {route.view === 'epics' && <EpicsView selected={route.epicId} onError={onError} />}
+              {route.view === 'milestones' && <MilestonesView selected={route.milestoneId} onError={onError} />}
               {route.view === 'review' && <ReviewView onError={onError} />}
               {route.view === 'settings' && <SettingsView onError={onError} />}
             </main>

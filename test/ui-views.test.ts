@@ -359,11 +359,12 @@ test('hasBeadDrag accepts only a drag that carries the cockpit type', () => {
   assert.equal(hasBeadDrag([]), false);
 });
 
-test('AT-12 the sidebar lists the four views, and Settings at its foot', () => {
+test('AT-12 the sidebar lists the five views, and Settings at its foot', () => {
   assert.deepEqual(SIDEBAR_VIEWS.map((v) => [v.view, v.label, v.place]), [
     ['brief', 'Brief', 'top'],
     ['board', 'Board', 'top'],
     ['epics', 'Epics', 'top'],
+    ['milestones', 'Milestones', 'top'],
     ['review', 'Review queue', 'top'],
     ['settings', 'Settings', 'foot'],
   ]);
@@ -451,4 +452,13 @@ test('commentProblem and closeReasonProblem refuse blank and over-long text', ()
   assert.equal(closeReasonProblem('superseded'), undefined);
   assert.equal(closeReasonProblem(' '), 'Say why it will not be done.');
   assert.equal(closeReasonProblem('x'.repeat(501)), 'A reason can be at most 500 characters.');
+});
+
+test('validateNewBead sends the milestone only when one is picked', () => {
+  const f = { ...emptyForm(), title: 'Do it', parent: 'e-1' };
+  assert.equal(emptyForm().milestone, '');
+  const none = validateNewBead(f);
+  assert.ok('ok' in none && none.ok.milestone === undefined);
+  const some = validateNewBead({ ...f, milestone: 'm-1' });
+  assert.ok('ok' in some && some.ok.milestone === 'm-1');
 });

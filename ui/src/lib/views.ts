@@ -15,6 +15,7 @@ export const SIDEBAR_VIEWS = [
   { view: 'brief', label: 'Brief', place: 'top' },
   { view: 'board', label: 'Board', place: 'top' },
   { view: 'epics', label: 'Epics', place: 'top' },
+  { view: 'milestones', label: 'Milestones', place: 'top' },
   { view: 'review', label: 'Review queue', place: 'top' },
   { view: 'settings', label: 'Settings', place: 'foot' },
 ] as const;
@@ -224,7 +225,7 @@ export const NO_PARENT_OPTION = '(none)';
 export const NO_REPO_NOTE = 'No repo: this bead cannot start a session until one is set.';
 
 /** `repos` is in the order they were ticked: the first is the primary repo, the rest are context folders. */
-export type NewBeadForm = { title: string; type: string; priority: number; repos: string[]; parent: string; description: string; acceptance: string };
+export type NewBeadForm = { title: string; type: string; priority: number; repos: string[]; parent: string; milestone: string; description: string; acceptance: string };
 export type NewBeadErrors = Partial<Record<'title' | 'type' | 'priority' | 'repos' | 'parent' | 'description' | 'acceptance', string>>;
 export type ValidBead = {
   title: string;
@@ -233,11 +234,12 @@ export type ValidBead = {
   repo?: string;
   context?: string[];
   parent?: string;
+  milestone?: string;
   description?: string;
   acceptance?: string;
 };
 
-export const emptyForm = (): NewBeadForm => ({ title: '', type: 'feature', priority: 2, repos: [], parent: '', description: '', acceptance: '' });
+export const emptyForm = (): NewBeadForm => ({ title: '', type: 'feature', priority: 2, repos: [], parent: '', milestone: '', description: '', acceptance: '' });
 
 /** Whether any field differs from a fresh form (a stray backdrop click must not throw input away). */
 export function formTouched(f: NewBeadForm): boolean {
@@ -278,6 +280,7 @@ export function validateNewBead(f: NewBeadForm): { ok: ValidBead } | { errors: N
   if (description) ok.description = description;
   if (acceptance) ok.acceptance = acceptance;
   if (parent) ok.parent = parent;
+  if (f.milestone) ok.milestone = f.milestone;
   return { ok };
 }
 

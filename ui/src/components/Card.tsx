@@ -2,6 +2,7 @@ import type { DragEvent } from 'react';
 import { cn } from 'cn';
 import type { BeadCard } from '../../../src/cockpit/model.ts';
 import { sessionLight } from '../lib/format.ts';
+import { epicColour } from '../lib/lanes.ts';
 import { ExtraPills, Pill, PriorityPill, StatusPill } from './Pill.tsx';
 import { SessionLight } from './SessionLight.tsx';
 import { Card as UiCard } from './ui/card.tsx';
@@ -15,6 +16,7 @@ type Drag = { onDragStart: (e: DragEvent<HTMLAnchorElement>) => void; onDragEnd:
  */
 export function Card({ card, selected, terminal = false, drag, dragging = false }: { card: BeadCard; selected: boolean; terminal?: boolean; drag?: Drag; dragging?: boolean }) {
   const light = sessionLight(card, terminal);
+  const stripe = epicColour(card.parent);
   return (
     <a
       className={cn('mb-2 block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring', dragging && 'dragging')}
@@ -28,10 +30,12 @@ export function Card({ card, selected, terminal = false, drag, dragging = false 
       <UiCard
         size="sm"
         className={cn(
-          'gap-1 px-2.5 py-2 transition-shadow hover:ring-foreground/25',
+          'relative gap-1 px-2.5 py-2 transition-shadow hover:ring-foreground/25',
+          stripe && 'pl-3.5',
           selected && 'ring-2 ring-primary hover:ring-primary',
         )}
       >
+        {stripe && <span aria-hidden="true" data-epic-stripe={card.parent} className="absolute inset-y-0 left-0 w-1" style={{ background: stripe }} />}
         <div className="flex items-center gap-1.5 font-mono text-[10.5px] text-muted-foreground">
           {card.id}
           {light && <SessionLight state={light.state} label={light.label} />}

@@ -93,6 +93,15 @@
     --success-foreground: oklch(0.985 0 0);
     --info: oklch(0.546 0.245 262.881);
     --info-foreground: oklch(0.985 0 0);
+    /* epic colours: the stripe on a card in that epic (ui/src/lib/lanes.ts) */
+    --epic-1: oklch(0.62 0.15 25);
+    --epic-2: oklch(0.62 0.15 60);
+    --epic-3: oklch(0.62 0.15 95);
+    --epic-4: oklch(0.62 0.15 145);
+    --epic-5: oklch(0.62 0.15 185);
+    --epic-6: oklch(0.62 0.15 240);
+    --epic-7: oklch(0.62 0.15 285);
+    --epic-8: oklch(0.62 0.15 330);
 }
 
 .dark {
@@ -133,6 +142,15 @@
     --success-foreground: oklch(0.153 0.006 107.1);
     --info: oklch(0.707 0.165 254.624);
     --info-foreground: oklch(0.153 0.006 107.1);
+    /* epic colours: the stripe on a card in that epic (ui/src/lib/lanes.ts) */
+    --epic-1: oklch(0.72 0.14 25);
+    --epic-2: oklch(0.72 0.14 60);
+    --epic-3: oklch(0.72 0.14 95);
+    --epic-4: oklch(0.72 0.14 145);
+    --epic-5: oklch(0.72 0.14 185);
+    --epic-6: oklch(0.72 0.14 240);
+    --epic-7: oklch(0.72 0.14 285);
+    --epic-8: oklch(0.72 0.14 330);
 }
 
 /* High contrast (ADR 0032): on top of .dark (the html element has both classes). White on black, yellow for

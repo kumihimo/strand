@@ -1,4 +1,4 @@
-export type Route = { view: 'brief' | 'board' | 'epics' | 'review' | 'settings'; beadId?: string; epicId?: string };
+export type Route = { view: 'brief' | 'board' | 'epics' | 'milestones' | 'review' | 'settings'; beadId?: string; epicId?: string; milestoneId?: string };
 
 function safeDecode(s: string): string {
   try {
@@ -12,6 +12,7 @@ export function parseRoute(hash: string): Route {
   const [view, id] = hash.replace(/^#\/?/, '').split('/');
   if (view === 'board') return id ? { view, beadId: safeDecode(id) } : { view };
   if (view === 'epics') return id ? { view, epicId: safeDecode(id) } : { view };
+  if (view === 'milestones') return id ? { view, milestoneId: safeDecode(id) } : { view };
   if (view === 'review') return { view };
   // Setup is the Tools section of Settings; old #/setup links open it.
   if (view === 'settings' || view === 'setup') return { view: 'settings' };
@@ -33,3 +34,4 @@ export function leavesDraft(dirty: boolean, from: string, to: string): boolean {
 
 export const boardHref =(id: string): string => `#/board/${encodeURIComponent(id)}`;
 export const epicHref = (id: string): string => `#/epics/${encodeURIComponent(id)}`;
+export const milestoneHref = (id: string): string => `#/milestones/${encodeURIComponent(id)}`;

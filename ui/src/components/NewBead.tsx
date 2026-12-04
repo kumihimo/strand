@@ -25,6 +25,7 @@ import {
   type NewBeadForm,
 } from '../lib/views.ts';
 import { FieldError, FieldLabel, fieldGap } from './form.tsx';
+import { MilestonePicker } from './MilestonePicker.tsx';
 import { Pill } from './Pill.tsx';
 import { Button } from './ui/button.tsx';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog.tsx';
@@ -286,6 +287,11 @@ export function NewBead({ onClose, onCreated }: P) {
               {err('parent', 'nb-parent-err')}
               {epicsError && <div className="mt-1 text-xs text-destructive">Epics unavailable: {epicsError}</div>}
             </div>
+          </div>
+
+          <div className={fieldGap}>
+            <FieldLabel htmlFor="nb-milestone">Milestone</FieldLabel>
+            <MilestonePicker id="nb-milestone" value={form.milestone} onChange={(m) => set('milestone', m)} />
           </div>
 
           <FieldLabel id="nb-repos-lbl" htmlFor="nb-repos">Repos <span className="normal-case">(first ticked is the primary)</span></FieldLabel>
