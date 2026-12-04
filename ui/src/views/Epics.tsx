@@ -10,6 +10,7 @@ import { notifyChanged, useOnChanged } from '../changes.ts';
 import { canSelectChild, selectionNumber, toggleSelection } from '../lib/queue.ts';
 import { stageLabel } from '../lib/format.ts';
 import { epicHref } from '../lib/route.ts';
+import { epicColour } from '../lib/lanes.ts';
 import { epicSegments, selectedEpic } from '../lib/views.ts';
 import { ViewControls } from '../components/ViewControls.tsx';
 import { applyEpics, isFiltering, optionsFrom, pruneView } from '../lib/filter.ts';
@@ -130,7 +131,7 @@ export function EpicsView({ selected, onError }: { selected?: string; onError: (
             {filtering && <p className="text-xs text-muted-foreground">Counts are for the whole epic.</p>}
             {shown.map((e) => (
               <a key={e.id} className="mb-2 block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={epicHref(e.id)} aria-current={e.id === epic.id ? 'true' : undefined}>
-                <Card size="sm" className={cn('gap-0.5 border-l-4 border-l-primary px-3 py-2.5 hover:ring-foreground/25', e.id === epic.id && 'ring-2 ring-primary hover:ring-primary')}>
+                <Card size="sm" className={cn('gap-0.5 border-l-4 px-3 py-2.5 hover:ring-foreground/25', e.id === epic.id && 'ring-2 ring-primary hover:ring-primary')} style={{ borderLeftColor: epicColour(e.id) }}>
                   <div className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
                     {e.id} · <PriorityPill priority={e.priority} />
                   </div>
@@ -143,6 +144,7 @@ export function EpicsView({ selected, onError }: { selected?: string; onError: (
           </nav>
           <Card className="min-w-0 gap-0 px-3.5 py-3">
             <div className="flex flex-wrap items-center gap-1">
+              <span aria-hidden="true" className="inline-block size-2.5 rounded-full" style={{ background: epicColour(epic.id) }} />
               <Pill variant="orange" className="font-mono">{epic.id}</Pill>
               <PriorityPill priority={epic.priority} />
             </div>

@@ -12,6 +12,7 @@ import {
   isFiltering,
   matches,
   NO_EPIC,
+  NO_MILESTONE,
   optionsFrom,
   parseStoredView,
   pruneView,
@@ -204,8 +205,10 @@ test('optionsFrom lists values from the cards, sorted, without repeats', () => {
     labels: ['ui', 'urgent'],
     epics: ['e-1', 'e-2'],
     epicTitles: {},
+    milestones: [],
+    milestoneTitles: {},
   });
-  assert.deepEqual(optionsFrom([]), { types: [], repos: [], labels: [], epics: [], epicTitles: {} });
+  assert.deepEqual(optionsFrom([]), { types: [], repos: [], labels: [], epics: [], epicTitles: {}, milestones: [], milestoneTitles: {} });
 });
 
 test('parseStoredView: null, bad JSON and wrong shapes give defaults', () => {
@@ -414,4 +417,34 @@ test('applyEpics with hideClosed drops closed children and keeps the counts', ()
   const [out] = applyEpics([e], DEFAULT_VIEW);
   assert.deepEqual(ids(out!.children), ['o-1']);
   assert.deepEqual(out!.counts, e.counts);
+});
+
+test('AT-13 the milestone filter keeps only that milestone, or only beads in none, and counts as active', () => {
+  const cs = [card({ id: 'a', milestone: 'm-1' }), card({ id: 'b', milestone: 'm-2' }), card({ id: 'c' })];
+  assert.deepEqual(ids(applyCards(cs, view({ milestone: 'm-1' }))), ['a']);
+  assert.deepEqual(ids(applyCards(cs, view({ milestone: NO_MILESTONE }))), ['c']);
+  assert.equal(isFiltering(view({ milestone: 'm-1' })), true);
+  assert.equal(activeCount(view({ milestone: 'm-1' })), 1);
+  assert.equal(isFiltering(view({ groupByMilestone: true })), false, 'grouping is a view setting, not a filter');
+});
+
+test('AT-13 milestone options come from the milestone list in its order, with titles; a gone milestone is pruned', () => {
+  const o = optionsFrom([card({ id: 'a', milestone: 'm-2' })], [
+    { id: 'm-2', title: 'MVP', status: 'open', priority: 2 },
+    { id: 'm-1', title: 'Later', status: 'open', priority: 2 },
+  ]);
+  assert.deepEqual(o.milestones, ['m-2', 'm-1']);
+  assert.deepEqual(o.milestoneTitles, { 'm-2': 'MVP', 'm-1': 'Later' });
+  assert.equal(pruneView(view({ milestone: 'm-9' }), o).milestone, undefined);
+  assert.equal(pruneView(view({ milestone: NO_MILESTONE }), o).milestone, NO_MILESTONE);
+  const kept = view({ milestone: 'm-1' });
+  assert.equal(pruneView(kept, o), kept);
+});
+
+test('AT-12 group by milestone and the milestone filter are stored and read back', () => {
+  const v = parseStoredView(JSON.stringify({ groupByMilestone: true, milestone: 'm-1' }));
+  assert.equal(v.groupByMilestone, true);
+  assert.equal(v.milestone, 'm-1');
+  assert.equal(parseStoredView(JSON.stringify({ groupByMilestone: 'yes' })).groupByMilestone, false);
+  assert.equal(DEFAULT_VIEW.groupByMilestone, false);
 });

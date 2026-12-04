@@ -36,7 +36,8 @@ import { stageLabel } from '../lib/format.ts';
 import type { Drawer, Drawers } from '../lib/drawer.ts';
 import { firstEnabled, liveBeadIds, liveElsewhere, sessionButtons, terminalsOf } from '../lib/terminal.ts';
 import { dropVerdict } from '../lib/views.ts';
-import { LEAVE_DRAFT, tabLeavesDraft } from '../lib/route.ts';
+import { LEAVE_DRAFT, milestoneHref, tabLeavesDraft } from '../lib/route.ts';
+import { FlagIcon } from 'lucide-react';
 import { messageOf } from '../lib/errors.ts';
 import { useApi } from '../useApi.ts';
 import { usePoll } from '../usePoll.ts';
@@ -190,6 +191,13 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
             <Pill>{data.type}</Pill>
             {data.branch && <Pill className="font-mono" title="Branch">⎇ {data.branch}</Pill>}
             {data.repo && <Pill className="font-mono" title="Primary repo">repo: {data.repo}</Pill>}
+            {data.milestone && (
+              <a href={milestoneHref(data.milestone)} className="no-underline" title={`Milestone ${data.milestone}`}>
+                <Pill>
+                  <FlagIcon aria-hidden="true" className="size-3" /> {data.milestoneTitle ?? data.milestone}
+                </Pill>
+              </a>
+            )}
             {data.context.map((c) => (
               <Pill key={c} className="border-dashed font-mono" title="Context folder">+ {c}</Pill>
             ))}

@@ -52,6 +52,9 @@ main.boardview.panel-off { grid-template-rows: minmax(0, 1fr) auto; }
 .board { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; padding: 10px 14px; overflow: auto; border-bottom: 1px solid var(--border); background: var(--muted); }
 .boardpane .board { flex: 1; min-height: 0; }
 .col { min-width: 0; }
+/* Group by milestone: one full-width heading per lane, then that lane's cell of each column */
+.board.lanes { align-content: start; }
+.board .lane { grid-column: 1 / -1; margin: 0; border-color: var(--border); }
 .col.drop-ok { outline: 2px dashed var(--ring); outline-offset: 2px; border-radius: 8px; }
 .col.drop-no { outline: 2px dashed var(--border); outline-offset: 2px; border-radius: 8px; }
 .col .dropmsg:empty { margin: 0; }

@@ -6,7 +6,9 @@ import {
   DEFAULT_VIEW,
   epicLabel,
   NO_EPIC,
+  NO_MILESTONE,
   SORT_KEYS,
+  truncate,
   STAGE_ORDER,
   STATUS_ORDER,
   type SortKey,
@@ -14,6 +16,7 @@ import {
   type ViewState,
 } from '../lib/filter.ts';
 import { stageLabel } from '../lib/format.ts';
+import { epicColour } from '../lib/lanes.ts';
 import { Button } from './ui/button.tsx';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger } from './ui/dropdown-menu.tsx';
 import { Input } from './ui/input.tsx';
@@ -29,6 +32,8 @@ type P = {
   trailing?: ReactNode;
   /** Board only. */
   showEpic?: boolean;
+  /** Board only: the milestone filter and Group by milestone. */
+  showMilestone?: boolean;
   /** Epics only. */
   showHideEmpty?: boolean;
   /** One line: sort, text, a Filters button for the rest. Used while the Board's strip is small. */
@@ -81,7 +86,7 @@ function Group({ label, values, choices, onToggle }: GroupProps) {
 }
 
 /** The sort and filter toolbar shared by the Board and Epics views. */
-export function ViewControls({ view, options, onChange, onClear, showEpic, showHideEmpty, compact, trailing }: P) {
+export function ViewControls({ view, options, onChange, onClear, showEpic, showMilestone, showHideEmpty, compact, trailing }: P) {
   const id = useId();
   const [more, setMore] = useState(false);
   const n = activeCount(view);
@@ -109,7 +114,8 @@ export function ViewControls({ view, options, onChange, onClear, showEpic, showH
       {group('Label', 'label', plain(options.labels))}
       {showEpic && (
         <>
-          <label className={fieldLabel} htmlFor={`${id}-epic`}>
+          <label className={cn(fieldLabel, 'inline-flex items-center gap-1')} htmlFor={`${id}-epic`}>
+            {view.epic && view.epic !== NO_EPIC && <span aria-hidden="true" className="inline-block size-2.5 rounded-full" style={{ background: epicColour(view.epic) }} />}
             Epic
           </label>
           <NativeSelect size="sm" id={`${id}-epic`} value={view.epic ?? ''} onChange={(e) => set(e.target.value ? { epic: e.target.value } : { epic: undefined })}>
@@ -123,9 +129,26 @@ export function ViewControls({ view, options, onChange, onClear, showEpic, showH
           </NativeSelect>
         </>
       )}
+      {showMilestone && (
+        <>
+          <label className={fieldLabel} htmlFor={`${id}-milestone`}>
+            Milestone
+          </label>
+          <NativeSelect size="sm" id={`${id}-milestone`} value={view.milestone ?? ''} onChange={(e) => set(e.target.value ? { milestone: e.target.value } : { milestone: undefined })}>
+            <NativeSelectOption value="">Any milestone</NativeSelectOption>
+            <NativeSelectOption value={NO_MILESTONE}>No milestone</NativeSelectOption>
+            {options.milestones.map((m) => (
+              <NativeSelectOption key={m} value={m} title={options.milestoneTitles[m] ?? m}>
+                {truncate(options.milestoneTitles[m] ?? m)}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </>
+      )}
       {check(view.ready, 'Ready only', (v) => set({ ready: v }), true)}
       {check(view.blocked, 'Blocked only', (v) => set({ blocked: v }), true)}
       {check(view.hideClosed, 'Hide closed', (v) => set({ hideClosed: v }))}
+      {showMilestone && check(view.groupByMilestone, 'Group by milestone', (v) => set({ groupByMilestone: v }))}
       {showHideEmpty && check(view.hideEmptyEpics, 'Hide epics with no matches', (v) => set({ hideEmptyEpics: v }))}
     </>
   );

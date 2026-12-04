@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { GitPullRequestIcon, LayersIcon, NewspaperIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SquareKanbanIcon, type LucideIcon } from 'lucide-react';
+import { FlagIcon, GitPullRequestIcon, LayersIcon, NewspaperIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SquareKanbanIcon, type LucideIcon } from 'lucide-react';
 import { SIDEBAR_VIEWS, navCount, type SidebarView } from '../lib/views.ts';
 import {
   Sidebar,
@@ -17,6 +17,7 @@ const ICONS: Record<SidebarView, LucideIcon> = {
   brief: NewspaperIcon,
   board: SquareKanbanIcon,
   epics: LayersIcon,
+  milestones: FlagIcon,
   review: GitPullRequestIcon,
   settings: SettingsIcon,
 };

@@ -1,4 +1,4 @@
-import type { BeadCard, Epic } from '../../../src/cockpit/model.ts';
+import type { BeadCard, Epic, MilestoneRef } from '../../../src/cockpit/model.ts';
 import type { Stage } from '../../../src/core/stage.ts';
 import { columnsFor, type ColumnKey } from './format.ts';
 
@@ -13,12 +13,16 @@ export type ViewState = {
   repo: string[];
   label: string[];
   epic?: string;
+  /** A milestone id, or NO_MILESTONE for beads in none. */
+  milestone?: string;
   ready: boolean;
   blocked: boolean;
   text: string;
   hideEmptyEpics: boolean;
   /** A view setting, not a filter: closed beads stay hidden unless Status closed or Stage Done is ticked. */
   hideClosed: boolean;
+  /** A view setting, not a filter: the Board shows one lane per milestone. */
+  groupByMilestone: boolean;
 };
 
 export const DEFAULT_VIEW: ViewState = {
@@ -34,10 +38,13 @@ export const DEFAULT_VIEW: ViewState = {
   text: '',
   hideEmptyEpics: true,
   hideClosed: true,
+  groupByMilestone: false,
 };
 
 /** The epic filter value for cards that have no parent. */
 export const NO_EPIC = '(none)';
+/** The milestone filter value for cards in no milestone. */
+export const NO_MILESTONE = '(none)';
 
 export const SORT_KEYS: readonly SortKey[] = ['priority', 'status', 'stage', 'type', 'updated', 'title'];
 /** Position of each stage on the board. A `Record` over `Stage`, so adding a stage fails to compile until it is placed here. */
@@ -51,11 +58,11 @@ const statusRank = (s: string): number => (Object.hasOwn(STATUS_RANK, s) ? STATU
 
 /* ---------- filtering ---------- */
 
-/** Whether any filter is set. Sort, the epics toggle and Hide closed are not filters. */
+/** Whether any filter is set. Sort, the epics toggle, Hide closed and Group by milestone are not filters. */
 export function isFiltering(v: ViewState): boolean {
   return (
     v.status.length > 0 || v.stage.length > 0 || v.type.length > 0 || v.repo.length > 0 || v.label.length > 0 ||
-    v.epic !== undefined || v.ready || v.blocked || v.text.trim() !== ''
+    v.epic !== undefined || v.milestone !== undefined || v.ready || v.blocked || v.text.trim() !== ''
   );
 }
 
@@ -76,6 +83,7 @@ export function matches(card: BeadCard, v: ViewState): boolean {
   if (v.repo.length && !(card.repo !== undefined && v.repo.includes(card.repo))) return false;
   if (v.label.length && !v.label.every((l) => card.labels.includes(l))) return false;
   if (v.epic !== undefined && (v.epic === NO_EPIC ? card.parent !== undefined : card.parent !== v.epic)) return false;
+  if (v.milestone !== undefined && (v.milestone === NO_MILESTONE ? card.milestone !== undefined : card.milestone !== v.milestone)) return false;
   if (v.ready && !card.ready) return false;
   if (v.blocked && !isBlocked(card)) return false;
   const text = v.text.trim().toLowerCase();
@@ -147,8 +155,19 @@ export function applyEpics(epics: Epic[], v: ViewState): Epic[] {
 
 /* ---------- options and storage ---------- */
 
-/** `epicTitles` has a title for each epic in `epics` whose own card is among the cards. */
-export type ViewOptions = { types: string[]; repos: string[]; labels: string[]; epics: string[]; epicTitles: Record<string, string> };
+/**
+ * `epicTitles` has a title for each epic in `epics` whose own card is among the cards. `milestones` are in lane
+ * order, each with its title in `milestoneTitles`.
+ */
+export type ViewOptions = {
+  types: string[];
+  repos: string[];
+  labels: string[];
+  epics: string[];
+  epicTitles: Record<string, string>;
+  milestones: string[];
+  milestoneTitles: Record<string, string>;
+};
 
 /** Shortens text to `max` characters, ending in an ellipsis when it was cut. */
 export function truncate(text: string, max = 40): string {
@@ -166,6 +185,7 @@ export function activeCount(v: ViewState): number {
   return (
     lists.filter((l) => l.length > 0).length +
     (v.epic !== undefined ? 1 : 0) +
+    (v.milestone !== undefined ? 1 : 0) +
     (v.ready ? 1 : 0) +
     (v.blocked ? 1 : 0) +
     (v.text.trim() ? 1 : 0)
@@ -174,8 +194,8 @@ export function activeCount(v: ViewState): number {
 
 const sorted = (s: Set<string>): string[] => [...s].sort((a, b) => a.localeCompare(b));
 
-/** The values the filter lists offer, taken from the cards on screen. */
-export function optionsFrom(cards: BeadCard[]): ViewOptions {
+/** The values the filter lists offer, taken from the cards on screen and the milestone list. */
+export function optionsFrom(cards: BeadCard[], milestones: readonly MilestoneRef[] = []): ViewOptions {
   const types = new Set<string>();
   const repos = new Set<string>();
   const labels = new Set<string>();
@@ -188,7 +208,9 @@ export function optionsFrom(cards: BeadCard[]): ViewOptions {
   }
   const epicTitles: Record<string, string> = {};
   for (const c of cards) if (epics.has(c.id)) epicTitles[c.id] = c.title;
-  return { types: sorted(types), repos: sorted(repos), labels: sorted(labels), epics: sorted(epics), epicTitles };
+  const milestoneTitles: Record<string, string> = {};
+  for (const m of milestones) milestoneTitles[m.id] = m.title;
+  return { types: sorted(types), repos: sorted(repos), labels: sorted(labels), epics: sorted(epics), epicTitles, milestones: milestones.map((m) => m.id), milestoneTitles };
 }
 
 const keep = (list: string[], allowed: readonly string[]): string[] => {
@@ -210,9 +232,10 @@ export function pruneView(v: ViewState, o: ViewOptions): ViewState {
     label: keep(v.label, o.labels),
   };
   if (v.epic !== undefined && v.epic !== NO_EPIC && !o.epics.includes(v.epic)) delete next.epic;
+  if (v.milestone !== undefined && v.milestone !== NO_MILESTONE && !o.milestones.includes(v.milestone)) delete next.milestone;
   const same =
     next.status === v.status && next.stage === v.stage && next.type === v.type && next.repo === v.repo &&
-    next.label === v.label && next.epic === v.epic;
+    next.label === v.label && next.epic === v.epic && next.milestone === v.milestone;
   return same ? v : next;
 }
 
@@ -242,7 +265,9 @@ export function parseStoredView(raw: string | null, options?: ViewOptions): View
     text: typeof r.text === 'string' ? r.text : '',
     hideEmptyEpics: typeof r.hideEmptyEpics === 'boolean' ? r.hideEmptyEpics : DEFAULT_VIEW.hideEmptyEpics,
     hideClosed: typeof r.hideClosed === 'boolean' ? r.hideClosed : DEFAULT_VIEW.hideClosed,
+    groupByMilestone: r.groupByMilestone === true,
   };
   if (typeof r.epic === 'string' && r.epic) v.epic = r.epic;
+  if (typeof r.milestone === 'string' && r.milestone) v.milestone = r.milestone;
   return options ? pruneView(v, options) : v;
 }

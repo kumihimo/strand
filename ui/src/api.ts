@@ -1,4 +1,4 @@
-import type { Board, BeadCard, BeadDetail, Epic } from '../../src/cockpit/model.ts';
+import type { Board, BeadCard, BeadDetail, Epic, Milestone } from '../../src/cockpit/model.ts';
 import type { SettingsView } from '../../src/core/settings.ts';
 import type { InstallState, SetupView } from '../../src/cockpit/setup-routes.ts';
 import type { OfferedTool } from '../../src/core/offered.ts';
@@ -62,6 +62,8 @@ export type NewBead = {
   parent?: string;
   description?: string;
   acceptance?: string;
+  /** A milestone bead's id. */
+  milestone?: string;
 };
 /** The repo folders under the workspace, as the server read them at `at`. */
 export type RepoList = { repos: string[]; at: string };
@@ -70,6 +72,12 @@ export type CreatedBead = { id: string; title: string; type: string; priority: n
 export const getBoard = () => call<Board>('/api/board');
 export const getBead = (id: string) => call<BeadDetail>(`/api/beads/${enc(id)}`);
 export const getEpics = () => call<Epic[]>('/api/epics');
+export const getMilestones = () => call<Milestone[]>('/api/milestones');
+/** Files a milestone: a title and an optional `YYYY-MM-DD` due date. */
+export const createMilestone = (body: { title: string; due?: string }) => call<{ id: string; title: string }>('/api/milestones', { method: 'POST', body });
+/** Puts the beads in the milestone, or in none when it is null. */
+export const assignMilestone = (ids: string[], milestone: string | null) =>
+  call<{ changed: number }>('/api/milestones/assign', { method: 'POST', body: { ids, milestone } });
 export const getReview = () => call<BeadCard[]>('/api/review');
 export const getBrief = () => call<Brief>('/api/brief');
 export const getRepos = () => call<RepoList>('/api/repos');
@@ -104,6 +112,8 @@ export type BeadEditBody = { version: string } & Partial<{
   /** An empty string clears the primary repo. With `context`, it replaces the bead's repo labels. */
   repo: string;
   context: string[];
+  /** A milestone bead's id; an empty string takes the bead out of its milestone. */
+  milestone: string;
 }>;
 /** 200 { changed, rebaselined, warning? }. A stale `version` throws a StaleBeadError carrying the current bead; other refusals throw an ApiError. */
 export const editBead = (id: string, body: BeadEditBody) =>

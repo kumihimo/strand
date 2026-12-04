@@ -26,6 +26,7 @@ import {
 } from '../lib/detail.ts';
 import { ACCEPTANCE_PLACEHOLDER, ALL_TYPES, DESCRIPTION_PLACEHOLDER, NO_PARENT_OPTION, PRIORITIES, TYPE_GROUPS } from '../lib/views.ts';
 import { FieldError, FieldLabel, fieldGap } from './form.tsx';
+import { MilestonePicker } from './MilestonePicker.tsx';
 import { RepoPicker } from './NewBead.tsx';
 import { Button } from './ui/button.tsx';
 import { Input } from './ui/input.tsx';
@@ -451,6 +452,11 @@ export function EditBead({ d, onClose, onDirty }: P) {
 
       <FieldLabel id="eb-repos-lbl" htmlFor="eb-repos">Repos <span className="normal-case">(first ticked is the primary)</span></FieldLabel>
       <RepoPicker id="eb-repos" value={draft.repos} onChange={(r) => set('repos', r)} error={errors.repos} />
+
+      <div className={cn(fieldGap, 'mt-2')}>
+        <FieldLabel htmlFor="eb-milestone">Milestone</FieldLabel>
+        <MilestonePicker id="eb-milestone" value={draft.milestone} onChange={(m) => set('milestone', m)} />
+      </div>
 
       {formError && <FieldError alert>{formError}</FieldError>}
 

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { FlagIcon } from 'lucide-react';
 import type { TerminalInfo } from '../../../src/host/terminals.ts';
 import { move } from '../../../src/core/queue.ts';
 import { ApiError, addToQueue, getBoard, getQueue, releaseBead, removeFromQueue, setQueueOrder, startSession, type TerminalList } from '../api.ts';
@@ -11,6 +12,9 @@ import { COLUMNS } from '../lib/detail.ts';
 import { SESSION_LEGEND, wipState, type ColumnKey } from '../lib/format.ts';
 import { moveBy } from '../lib/queue.ts';
 import { boardColumns, optionsFrom, pruneView } from '../lib/filter.ts';
+import { milestoneLanes } from '../lib/lanes.ts';
+import { dueText } from '../lib/milestones.ts';
+import type { BeadCard } from '../../../src/cockpit/model.ts';
 import type { Drawer, Drawers } from '../lib/drawer.ts';
 import { boardHref } from '../lib/route.ts';
 import { BEAD_DRAG_TYPE, dropVerdict, hasBeadDrag } from '../lib/views.ts';
@@ -93,10 +97,14 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
   const queued = useMemo(() => new Set(queue), [queue]);
   const live = useMemo(() => liveBeadIds(terminals?.terminals ?? []), [terminals]);
   const [stored, setView, clearView] = useStoredView('cockpit.board.view');
-  const options = useMemo(() => optionsFrom(data?.cards ?? []), [data]);
+  const options = useMemo(() => optionsFrom(data?.cards ?? [], data?.milestones ?? []), [data]);
   // A stored value that no longer exists is ignored here and gone from storage on the next change.
   const view = useMemo(() => (data ? pruneView(stored, options) : stored), [data, stored, options]);
   const cols = useMemo(() => new Map(boardColumns(data?.cards ?? [], view, queue).map((c) => [c.stage, c])), [data, view, queue]);
+  const lanes = useMemo(
+    () => (view.groupByMilestone ? milestoneLanes(data?.cards ?? [], data?.milestones ?? [], view, queue) : undefined),
+    [data, view, queue],
+  );
   /** The column a card shows in: Queued for a queued Backlog card, else its stage. */
   const columnOf = useCallback((c: { id: string; stage: ColumnKey }): ColumnKey => (c.stage === 'backlog' && queued.has(c.id) ? 'queued' : c.stage), [queued]);
   const cards = useMemo(() => new Map((data?.cards ?? []).map((c) => [c.id, c])), [data]);
@@ -256,6 +264,40 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
     }
   };
 
+  /** The drop outline a column (or a lane's cell of it) shows while a card is dragged over that stage. */
+  const dropClass = (stage: ColumnKey): string => {
+    const v = over === stage ? verdictFor(stage) : undefined;
+    return v ? (v.ok ? ' drop-ok' : v.reason ? ' drop-no' : '') : '';
+  };
+  const dropTarget = (stage: ColumnKey) => ({ onDragEnter: dragOver(stage), onDragOver: dragOver(stage), onDragLeave: dragLeave(stage), onDrop: drop(stage) });
+  /** The cards of one column (or one lane's cell of it); Queued cards carry their queue controls. */
+  const cardsOf = (stage: ColumnKey, items: BeadCard[]): ReactNode =>
+    items.map((c) => {
+      const card = (
+        <Card
+          key={c.id}
+          card={c}
+          selected={c.id === selected}
+          terminal={live.has(c.id)}
+          dragging={drag?.id === c.id}
+          drag={busy ? undefined : { onDragStart: dragStart(c.id, stage), onDragEnd: dragEnd }}
+        />
+      );
+      if (stage !== 'queued') return card;
+      const at = queue.indexOf(c.id);
+      return (
+        <div key={c.id}>
+          {card}
+          <div className="-mt-1 mb-2 flex items-center gap-1 text-[11px] text-muted-foreground" aria-label={`Queue controls for ${c.id}`}>
+            <span className="mr-auto font-mono" title="Place in the queue">#{at + 1}</span>
+            <Button type="button" variant="outline" size="icon-xs" aria-label={`Move ${c.id} up`} disabled={busy || at <= 0} onClick={() => editQueue(() => setQueueOrder(moveBy(queue, c.id, -1)))}>↑</Button>
+            <Button type="button" variant="outline" size="icon-xs" aria-label={`Move ${c.id} down`} disabled={busy || at >= queue.length - 1} onClick={() => editQueue(() => setQueueOrder(moveBy(queue, c.id, 1)))}>↓</Button>
+            <Button type="button" variant="outline" size="xs" className="h-6" aria-label={`Remove ${c.id} from the queue`} disabled={busy} onClick={() => editQueue(() => removeFromQueue(c.id))}>Remove</Button>
+          </div>
+        </div>
+      );
+    });
+
   const legend = (
     <span className="inline-flex items-center gap-2.5 whitespace-nowrap text-[11px] text-muted-foreground" aria-label="Card light legend">
       {SESSION_LEGEND.map((l) => (
@@ -270,8 +312,8 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
   return (
     <>
       <div className="boardpane">
-        <ViewControls view={view} options={options} onChange={setView} onClear={clearView} showEpic compact={!!selected} trailing={legend} />
-        <section className="board" aria-label="Board" aria-busy={!data}>
+        <ViewControls view={view} options={options} onChange={setView} onClear={clearView} showEpic showMilestone compact={!!selected} trailing={legend} />
+        <section className={cn('board', lanes && 'lanes')} aria-label="Board" aria-busy={!data}>
           {COLUMNS.map((col) => {
             const { shown: items, total } = cols.get(col.key)!;
             const hidden = items.length !== total;
@@ -279,18 +321,10 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
             const limit = col.wip && data ? data.wip.limits[col.wip] : undefined;
             const full = n !== undefined && limit !== undefined && wipState(n, limit) === 'full';
             const v = over === col.key ? verdictFor(col.key) : undefined;
-            const target = v ? (v.ok ? ' drop-ok' : v.reason ? ' drop-no' : '') : '';
             const reason = (v && !v.ok ? v.reason : '') || (note?.kind === 'status' && note.stage === col.key ? note.text : '');
             const alert = note?.kind === 'alert' && note.stage === col.key ? note.text : '';
             return (
-              <div
-                key={col.key}
-                className={`col${target}`}
-                onDragEnter={dragOver(col.key)}
-                onDragOver={dragOver(col.key)}
-                onDragLeave={dragLeave(col.key)}
-                onDrop={drop(col.key)}
-              >
+              <div key={col.key} className={`col${dropClass(col.key)}`} {...dropTarget(col.key)}>
                 <h3 className="mb-0.5 flex flex-wrap justify-between gap-x-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                   {col.label}
                   <span className="ml-auto inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 whitespace-nowrap">
@@ -318,33 +352,28 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
                 </div>
                 <div className="dropmsg mb-2 text-[11px] text-warning" role="status">{reason}</div>
                 {alert && <div className="dropmsg mb-2 text-[11px] text-destructive" role="alert">{alert}</div>}
-                {items.map((c) => {
-                  const card = (
-                    <Card
-                      key={c.id}
-                      card={c}
-                      selected={c.id === selected}
-                      terminal={live.has(c.id)}
-                      dragging={drag?.id === c.id}
-                      drag={busy ? undefined : { onDragStart: dragStart(c.id, col.key), onDragEnd: dragEnd }}
-                    />
-                  );
-                  if (col.key !== 'queued') return card;
-                  const at = queue.indexOf(c.id);
-                  return (
-                    <div key={c.id}>
-                      {card}
-                      <div className="-mt-1 mb-2 flex items-center gap-1 text-[11px] text-muted-foreground" aria-label={`Queue controls for ${c.id}`}>
-                        <span className="mr-auto font-mono" title="Place in the queue">#{at + 1}</span>
-                        <Button type="button" variant="outline" size="icon-xs" aria-label={`Move ${c.id} up`} disabled={busy || at <= 0} onClick={() => editQueue(() => setQueueOrder(moveBy(queue, c.id, -1)))}>↑</Button>
-                        <Button type="button" variant="outline" size="icon-xs" aria-label={`Move ${c.id} down`} disabled={busy || at >= queue.length - 1} onClick={() => editQueue(() => setQueueOrder(moveBy(queue, c.id, 1)))}>↓</Button>
-                        <Button type="button" variant="outline" size="xs" className="h-6" aria-label={`Remove ${c.id} from the queue`} disabled={busy} onClick={() => editQueue(() => removeFromQueue(c.id))}>Remove</Button>
-                      </div>
-                    </div>
-                  );
-                })}
-                {data && items.length === 0 && <div className="text-xs text-muted-foreground">{total > 0 ? 'No matches' : 'Empty'}</div>}
+                {!lanes && cardsOf(col.key, items)}
+                {!lanes && data && items.length === 0 && <div className="text-xs text-muted-foreground">{total > 0 ? 'No matches' : 'Empty'}</div>}
               </div>
+            );
+          })}
+          {lanes?.map((lane) => {
+            const name = lane.milestone?.title ?? 'No milestone';
+            const due = lane.milestone && dueText(lane.milestone);
+            return (
+              <Fragment key={lane.key}>
+                <h4 className="lane flex items-center gap-1.5 border-t pt-2 text-xs font-semibold" data-lane={lane.key}>
+                  <FlagIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+                  {name}
+                  {due && <span className={cn('font-normal', due.overdue ? 'text-destructive' : 'text-muted-foreground')}>{due.text}</span>}
+                  <span className="font-normal text-muted-foreground">{lane.shown === 1 ? '1 bead' : `${lane.shown} beads`}</span>
+                </h4>
+                {lane.columns.map(({ stage, shown }) => (
+                  <div key={stage} className={`col${dropClass(stage)}`} aria-label={`${name}: ${COLUMNS.find((c) => c.key === stage)!.label}`} {...dropTarget(stage)}>
+                    {cardsOf(stage, shown)}
+                  </div>
+                ))}
+              </Fragment>
             );
           })}
         </section>

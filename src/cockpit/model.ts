@@ -97,6 +97,8 @@ export type BeadDetail = BeadCard & {
   /** The WIP limit approval would hit, if any. */
   wipWarning?: string;
   relations: Relations;
+  /** The title of the bead's milestone, when it is in one. */
+  milestoneTitle?: string;
   comments: Comment[];
   artefacts: ArtefactList;
   sessions: SessionEntry[];
@@ -413,6 +415,7 @@ export class Model {
     const approved = planApprovedAt(shown.notes);
     if (approved) detail.planApprovedAt = approved;
     if (shown.description) detail.description = shown.description;
+    if (card.milestone) detail.milestoneTitle = s.beads.get(card.milestone)!.title;
     if (!approved && shown.status !== 'closed') {
       const reason = approvalWip(this.workItems(s), id, this.ctx.config.wip).reason;
       if (reason) detail.wipWarning = reason;

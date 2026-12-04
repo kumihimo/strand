@@ -953,6 +953,8 @@ test('AT-2 cards carry their milestone, milestone beads are not cards, and the b
   assert.equal(ms[0].counts.specify, 1);
   assert.deepEqual([ms[0].done, ms[0].total], [0, 1]);
   assert.equal((await m.epics()).length, 1, 'a milestone is not an epic');
+  assert.equal((await m.detail(ids.E5)).milestoneTitle, 'MVP');
+  assert.equal((await m.detail(ids.E6)).milestoneTitle, undefined);
   assert.ok(!(await m.brief()).ready.some((r) => r.id === ids.MVP || r.id === ids.MLATE), 'a milestone is not ready work');
 });
 

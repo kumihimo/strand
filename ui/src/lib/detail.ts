@@ -69,6 +69,8 @@ export type EditDraft = {
   parent: string;
   /** The primary repo, then the context folders. Empty for a bead with no repo. */
   repos: string[];
+  /** Empty when the bead is in no milestone. */
+  milestone: string;
 };
 
 export type EditChanges = Partial<{
@@ -81,6 +83,8 @@ export type EditChanges = Partial<{
   parent: string;
   repo: string;
   context: string[];
+  /** Empty takes the bead out of its milestone. */
+  milestone: string;
 }>;
 export type EditProblems = Partial<Record<'title' | 'description' | 'acceptance' | 'type' | 'parent' | 'repos', string>>;
 
@@ -132,6 +136,7 @@ export function editDraft(d: BeadDetail): EditDraft {
     priority: d.priority,
     parent: d.parent ?? '',
     repos: reposOf(d),
+    milestone: d.milestone ?? '',
   };
 }
 
@@ -154,6 +159,7 @@ export function draftChanges(d: BeadDetail, draft: EditDraft): EditChanges {
     out.repo = draft.repos[0] ?? '';
     out.context = draft.repos.slice(1);
   }
+  if (draft.milestone !== (d.milestone ?? '')) out.milestone = draft.milestone;
   return out;
 }
 
@@ -200,7 +206,7 @@ export type DraftField = keyof EditDraft;
 export type DraftValue = string | number | string[];
 export type ConflictField = { field: DraftField; mine: DraftValue; theirs: DraftValue };
 
-const DRAFT_FIELDS: DraftField[] = ['title', 'description', 'acceptance', 'design', 'type', 'priority', 'parent', 'repos'];
+const DRAFT_FIELDS: DraftField[] = ['title', 'description', 'acceptance', 'design', 'type', 'priority', 'parent', 'repos', 'milestone'];
 
 export const FIELD_LABEL: Record<DraftField, string> = {
   title: 'title',
@@ -211,6 +217,7 @@ export const FIELD_LABEL: Record<DraftField, string> = {
   priority: 'priority',
   parent: 'parent epic',
   repos: 'repos',
+  milestone: 'milestone',
 };
 
 /** Whitespace around a title or the criteria is not a difference; repos compare in order. */
