@@ -13,7 +13,7 @@ import { queueFile } from '../../core/queue-store.ts';
 import { loadSnapshot } from '../../core/snapshot.ts';
 import { repoDirFor } from './work.ts';
 import { HostTerminals, type CockpitTerminals } from '../../host/client.ts';
-import { sweepIfDead } from '../../host/launch.ts';
+import { pruneOtherCopies, sweepIfDead } from '../../host/launch.ts';
 import { oneLine } from '../../host/terminals.ts';
 import { createServer, DEFAULT_UI_DIR, REPO_ROOT, uiNotBuiltHint } from '../../cockpit/server.ts';
 import { assertCockpitUrl, findDesktopApp, launchDesktop, type DesktopApp, type SpawnDesktop } from '../../cockpit/desktop.ts';
@@ -176,7 +176,10 @@ export async function startCockpit(o: CockpitOptions): Promise<Started> {
   } catch (e) {
     o.ctx.err(`strand: could not settle a stopped session host: ${oneLine(e)}`);
   }
-  const terminals = new HostTerminals({ configDir, root: o.hostRoot ?? REPO_ROOT, env });
+  const hostRoot = o.hostRoot ?? REPO_ROOT;
+  // After an update, the old version's host copy goes once no host runs from it (ADR 0037).
+  pruneOtherCopies({ configDir, root: hostRoot, env });
+  const terminals = new HostTerminals({ configDir, root: hostRoot, env });
   const model = new Model(o.ctx);
   const queue = cockpitQueue(o.ctx, terminals, model);
   const close = async () => {
