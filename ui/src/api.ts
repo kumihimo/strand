@@ -123,6 +123,11 @@ export const openTarget = (t: { path?: string; url?: string; beadId?: string }) 
 export type TerminalList = { available: boolean; reason?: string; terminals: TerminalInfo[] };
 export type SessionBody = { mode: 'work' | 'specify' } | { mode: 'resume'; sessionId: string };
 export const getTerminals = () => call<TerminalList>('/api/terminals');
+/** The session host: none, or its version and whether it is an older app's, whose sessions are read-only. */
+export type HostState = { running: false } | { running: true; version: string; readOnly: boolean; message?: string };
+export const getHost = () => call<HostState>('/api/host');
+/** Asks the session host to end every session and stop; `ended` is false when no host ran. */
+export const endHost = () => call<{ ended: boolean }>('/api/host/end', { method: 'POST', body: {} });
 /** 201 { terminal }. 404 (no repo folder), 409 (limit, or the bead has a live terminal) and 503 throw an ApiError with the server's message. */
 export const startSession = (beadId: string, body: SessionBody) =>
   call<{ terminal: TerminalInfo }>(`/api/beads/${enc(beadId)}/session`, { method: 'POST', body });

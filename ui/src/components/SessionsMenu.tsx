@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { cn } from 'cn';
-import type { TerminalList } from '../api.ts';
+import { endHost, getHost, type HostState, type TerminalList } from '../api.ts';
 import { sessionRows, type SessionRow } from '../lib/terminal.ts';
 import { Button } from './ui/button.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu.tsx';
@@ -23,11 +23,28 @@ type P = {
 const startedAgo = (since: string) => (since === 'just now' ? 'started just now' : `started ${since} ago`);
 
 /**
- * The header's Sessions menu: live cockpit terminals across beads, and a jump to one. Radix gives it the menu
+ * The header's Sessions menu: live cockpit terminals across beads, and a jump to one. Over an older app's
+ * session host (after an update) it says the sessions are read-only and offers End host. Radix gives it the menu
  * keys (arrows, Home, End, type-ahead), Escape and outside click, and puts focus back on the button on close.
  */
 export function SessionsMenu({ list, failed, cards, onOpen, buttonRef, openRequest = 0 }: P) {
   const [open, setOpen] = useState(false);
+  const [host, setHost] = useState<HostState>();
+  const [endError, setEndError] = useState<string>();
+  // Each open asks which host runs; a failed ask shows the menu as before.
+  useEffect(() => {
+    if (!open) return;
+    setEndError(undefined);
+    let live = true;
+    getHost().then(
+      (h) => live && setHost(h),
+      () => live && setHost(undefined),
+    );
+    return () => {
+      live = false;
+    };
+  }, [open]);
+  const readOnly = host?.running === true && host.readOnly ? host : undefined;
   // A chosen row sends focus to its terminal: the menu must not pull it back to the button as it closes.
   const chosen = useRef(false);
   useEffect(() => {
@@ -87,6 +104,29 @@ export function SessionsMenu({ list, failed, cards, onOpen, buttonRef, openReque
         className="max-h-[60vh] w-[360px] max-w-[calc(100vw-28px)]"
         onCloseAutoFocus={(e) => chosen.current && e.preventDefault()}
       >
+        {readOnly && (
+          <>
+            <p className="px-2 py-1.5 text-xs">{readOnly.message}</p>
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={(e) => {
+                // Stay open, so the outcome shows here.
+                e.preventDefault();
+                const n = live.length;
+                const ask = n === 0 ? 'End the session host?' : `End ${n} session${n === 1 ? '' : 's'}? Each Claude session is asked to stop.`;
+                if (!window.confirm(ask)) return;
+                endHost().then(
+                  () => setHost({ running: false }),
+                  (e: unknown) => setEndError(`Could not end the host: ${e instanceof Error ? e.message : String(e)}`),
+                );
+              }}
+            >
+              End host
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        {endError && <p className="px-2 py-1.5 text-xs text-destructive">{endError}</p>}
         {note && <p className="px-2 py-1.5 text-xs text-muted-foreground">{note}</p>}
         {showRows && (
           <>
