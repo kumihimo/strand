@@ -4,7 +4,7 @@
 
 | Command | What it does |
 | --- | --- |
-| `new "<title>" --type <t> [--priority n] [--repo <name>] [--context <folder>]... [--parent <id>] [--description <text>] [--acceptance <text>] [--description-file <path>] [--acceptance-file <path>] [--json]` | Files a bead. A title, a type and a parent epic are enough; description and criteria are optional free text, checked at approval. The type is lowercase `a` to `z`, `0` to `9` and `-`; repo names may not contain `,`. |
+| `new "<title>" --type <t> [--priority n] [--repo <name>] [--context <folder>]... [--parent <id>] [--milestone <id>] [--description <text>] [--acceptance <text>] [--description-file <path>] [--acceptance-file <path>] [--json]` | Files a bead. A title, a type and a parent epic are enough; description and criteria are optional free text, checked at approval. `--milestone` puts the bead in a milestone bead. The type is lowercase `a` to `z`, `0` to `9` and `-`; repo names may not contain `,`. |
 | `work <bead-id> [--specify] [--resume <session-id> \| --session-id <session-id>] [--format <spec-format>] [--json]` | Starts (or resumes) a Claude Code session for the bead in its repo folder. `--specify` starts with `/strand:work <id>`. |
 | `approve <bead-id>` | Approves the spec, after checking the spec rules. Refused from inside a Claude session. |
 | `criteria accept <bead-id>` | Accepts criteria that changed after approval, as the new baseline. |

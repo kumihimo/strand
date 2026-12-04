@@ -13,7 +13,7 @@ Every task is a Beads issue, called a bead. A bead moves through six stages. Str
 
 ## Capturing a bead
 
-A bead needs a title (at most 60 characters), a type and, unless it is an epic, a parent epic. The New bead form and `strand new` apply the same rule.
+A bead needs a title (at most 60 characters), a type and, unless it is an epic or a milestone, a parent epic. A milestone (such as MVP) is a release target beside the epics: a bead joins one, at most one, and keeps its epic and priority. The New bead form and `strand new` apply the same rule.
 
 The description and acceptance criteria are optional when you capture a bead. The forms `As <role>, I want ..., so that ...` and `- [ ] <text> (check: <command>)` show as suggestions.
 
@@ -40,7 +40,7 @@ You approve the spec. Claude never does. There are three ways:
 - press **Approve spec** in the cockpit;
 - run `/strand:approve <id>`.
 
-**Approve spec** and `/strand:approve` check the spec rules first: the story line (not for a chore or an epic), at least one criterion (not for a chore), and every acceptance line in the criterion form with a check. A refusal lists what is missing, and the cockpit shows the reasons beside the disabled button. Approval by plan or by a claim does not check them.
+**Approve spec** and `/strand:approve` check the spec rules first: the story line (not for a chore, an epic or a milestone), at least one criterion (not for a chore), and every acceptance line in the criterion form with a check. A refusal lists what is missing, and the cockpit shows the reasons beside the disabled button. Approval by plan or by a claim does not check them.
 
 If the criteria change after approval, Strand tells you and asks. `strand criteria accept <id>` accepts the new list.
 
