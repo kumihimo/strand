@@ -34,6 +34,7 @@ const fake = (over: Partial<Record<keyof CockpitModel, unknown>> = {}) =>
       return { id, title: 'T' };
     },
     epics: async () => [{ id: 'e-1' }],
+    milestones: async () => [{ id: 'm-1' }],
     reviewQueue: async () => [{ id: 't-2' }],
     brief: async () => ({ lines: [] }),
     invalidate: () => {},
@@ -45,7 +46,7 @@ async function app(model: CockpitModel, errs: string[] = []) {
   return createServer({ ctx, token: TOKEN, allowedHosts: 'any', model });
 }
 
-const ROUTES = ['/api/board', '/api/beads/t-1', '/api/epics', '/api/review', '/api/brief'];
+const ROUTES = ['/api/board', '/api/beads/t-1', '/api/epics', '/api/milestones', '/api/review', '/api/brief'];
 
 test('every read route is 401 without the key', async () => {
   const s = await app(fake());
@@ -59,6 +60,7 @@ test('routes return the model JSON with no-store', async () => {
     '/api/board': board,
     '/api/beads/t-1': { id: 't-1', title: 'T' },
     '/api/epics': [{ id: 'e-1' }],
+    '/api/milestones': [{ id: 'm-1' }],
     '/api/review': [{ id: 't-2' }],
     '/api/brief': { lines: [] },
   };
@@ -208,6 +210,12 @@ async function actionApp(rows: ListedBead[], o: { live?: string[]; queued?: stri
     addDep: async (id: string, on: string) => void writes.push(`dep ${id} ${on}`),
     relate: async (a: string, b: string) => void writes.push(`relate ${a} ${b}`),
     removeDep: async (id: string, on: string) => void writes.push(`undep ${id} ${on}`),
+    update: async (id: string, f: { addLabels?: string[]; removeLabels?: string[] }) =>
+      void writes.push(`update ${id} -${(f.removeLabels ?? []).join(',')} +${(f.addLabels ?? []).join(',')}`),
+    create: async (i: { title: string; type: string; due?: string }) => {
+      writes.push(`create ${i.type} ${i.title} ${i.due ?? '-'}`);
+      return { id: 't-new', title: i.title, issue_type: i.type, priority: 2, status: 'open', labels: [], dependencies: [] };
+    },
   };
   const ctx = { ...buildCtx(sandboxEnv(ws)), err: () => {}, beads: beads as never };
   const terminals = { liveFor: (id: string) => (o.live?.includes(id) ? { id: 'term-1' } : undefined), typeLine: () => 0 };
@@ -305,5 +313,42 @@ test('links, close and reopen routes map the core answers to 200, 400 and 409', 
   const notClosed = await x.call('POST', '/api/beads/t-2/reopen', {});
   assert.deepEqual([notClosed.statusCode, notClosed.json()], [409, { error: 'Not closed.' }]);
   assert.deepEqual(x.writes, ['dep t-2 t-1', "close t-1 won't do: dupe", 'reopen t-cl']);
+  await x.s.close();
+});
+
+/* ---------- milestones ---------- */
+
+test('AT-8 POST /api/milestones/assign sets or clears the milestone of one or more beads; a bad id is 400', async () => {
+  const rows = [listed('t-1'), listed('t-2', { labels: ['milestone:t-m1'] }), listed('t-m1', { issue_type: 'milestone' }), listed('t-m2', { issue_type: 'milestone' })];
+  const x = await actionApp(rows);
+  const set = await x.call('POST', '/api/milestones/assign', { ids: ['t-1', 't-2'], milestone: 't-m2' });
+  assert.deepEqual([set.statusCode, set.json()], [200, { changed: 2 }]);
+  assert.deepEqual(x.writes, ['update t-1 - +milestone:t-m2', 'update t-2 -milestone:t-m1 +milestone:t-m2']);
+  const clear = await x.call('POST', '/api/milestones/assign', { ids: ['t-2'], milestone: null });
+  assert.deepEqual([clear.statusCode, clear.json()], [200, { changed: 1 }]);
+  assert.equal(x.writes.at(-1), 'update t-2 -milestone:t-m1 +');
+  const n = x.writes.length;
+  for (const body of [{ ids: ['t-1'], milestone: 't-1' }, { ids: ['t-1'], milestone: '--help' }, { ids: [], milestone: 't-m1' }, { ids: ['t-1'] }, ['t-1']]) {
+    const r = await x.call('POST', '/api/milestones/assign', body);
+    assert.equal(r.statusCode, 400, JSON.stringify(body));
+  }
+  const unknown = await x.call('POST', '/api/milestones/assign', { ids: ['t-nope'], milestone: 't-m1' });
+  assert.equal(unknown.statusCode, 404);
+  assert.equal(x.writes.length, n, 'a refused call writes nothing');
+  assert.ok(x.inv.n >= 2);
+  await x.s.close();
+});
+
+test('AT-9 POST /api/milestones creates a milestone bead with a title and an optional due date', async () => {
+  const x = await actionApp([]);
+  const r = await x.call('POST', '/api/milestones', { title: 'MVP', due: '2027-01-15' });
+  assert.deepEqual([r.statusCode, r.json()], [201, { id: 't-new', title: 'MVP' }]);
+  const plain = await x.call('POST', '/api/milestones', { title: 'Later' });
+  assert.equal(plain.statusCode, 201);
+  assert.deepEqual(x.writes, ['create milestone MVP 2027-01-15', 'create milestone Later -']);
+  for (const body of [{ title: '' }, { title: 'MVP', due: 'soon' }, {}]) {
+    assert.equal((await x.call('POST', '/api/milestones', body)).statusCode, 400, JSON.stringify(body));
+  }
+  assert.equal(x.writes.length, 2);
   await x.s.close();
 });

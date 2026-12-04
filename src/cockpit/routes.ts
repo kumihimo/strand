@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../cli/ctx.ts';
 import { SpecProblemsError, approveSpec, requestChanges } from '../core/approve.ts';
 import { BdError } from '../core/bd.ts';
+import { ActionError } from '../core/bead-rules.ts';
 import { BEAD_ID, createBead } from '../core/create-bead.ts';
 import { releaseClaim } from '../core/release.ts';
 import { StaleEditError, beadVersion, editBead, editProblem, type BeadEdit } from '../core/edit-bead.ts';
@@ -23,6 +24,7 @@ export function registerReadRoutes(app: FastifyInstance, model: CockpitModel): v
     return model.detail(id);
   });
   app.get('/api/epics', async () => model.epics());
+  app.get('/api/milestones', async () => model.milestones());
   app.get('/api/review', async () => model.reviewQueue());
   app.get('/api/brief', async () => model.brief());
 }
@@ -115,7 +117,7 @@ export function registerActionRoutes(
     if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'bead not found' });
     const b = asObject(req.body);
     const edit: BeadEdit = {};
-    for (const k of ['title', 'description', 'acceptance', 'design', 'type', 'priority', 'parent', 'repo', 'context'] as const) {
+    for (const k of ['title', 'description', 'acceptance', 'design', 'type', 'priority', 'parent', 'repo', 'context', 'milestone'] as const) {
       if (b[k] !== undefined) (edit as Record<string, unknown>)[k] = b[k];
     }
     try {
@@ -137,7 +139,7 @@ export function registerActionRoutes(
         if (/parent issue .* not found/.test(e.stderr)) return reply.code(400).send({ error: e.firstStderrLine });
         return reply.code(503).send({ error: `Beads unavailable: ${e.firstStderrLine}` });
       }
-      if (isFilingMessage(m)) return reply.code(400).send({ error: m });
+      if (isFilingMessage(m) || (e instanceof ActionError && e.code === 'invalid')) return reply.code(400).send({ error: m });
       throw e;
     } finally {
       model.invalidate();
@@ -177,12 +179,13 @@ export function registerActionRoutes(
           parent: b.parent,
           description: b.description,
           acceptance: b.acceptance,
+          milestone: b.milestone,
         },
         repos.list().repos,
       );
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
-      if (isFilingMessage(m)) return reply.code(400).send({ error: m });
+      if (isFilingMessage(m) || (e instanceof ActionError && e.code === 'invalid')) return reply.code(400).send({ error: m });
       // bd refused (unknown parent, bad input): its own reason, not a 500.
       if (e instanceof BdError) return reply.code(400).send({ error: e.firstStderrLine });
       throw e;

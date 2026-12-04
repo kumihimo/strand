@@ -6,6 +6,8 @@ import { bindingsFor, patchBinding } from './binding.ts';
 import { BEAD_ID, repoSet, repoSetLabels } from './create-bead.ts';
 import { criteriaHash } from './criteria-hash.ts';
 import { branchesOf, captureProblems, contextOf, criterionKey, mergeAcceptance, mergeCriteria, parseCriteria, planApprovedAt, repoOf, specProblems } from './facts.ts';
+import { ActionError } from './bead-rules.ts';
+import { MILESTONE_TYPE, assertMilestone, milestoneLabelEdit } from './milestones.ts';
 import { isRepoLabelName } from './naming.ts';
 
 export type BeadEdit = {
@@ -19,9 +21,11 @@ export type BeadEdit = {
   /** The primary repo; an empty string clears it. Sent with `context`, it replaces the bead's repo labels. */
   repo?: string;
   context?: string[];
+  /** A milestone bead's id; an empty string takes the bead out of its milestone. */
+  milestone?: string;
 };
 
-/** The fields an edit can touch, in the order `changed` lists them (`repos` last). */
+/** The fields an edit can touch, in the order `changed` lists them (then `repos` and `milestone`). */
 const FIELDS = ['title', 'description', 'acceptance', 'design', 'type', 'priority', 'parent'] as const;
 /** The fields `specProblems` reads. */
 const SPEC_FIELDS = ['description', 'acceptance', 'type'] as const;
@@ -40,8 +44,9 @@ export class StaleEditError extends Error {
 
 /** The first thing wrong with the shape of the edit, or undefined. Needs no bd call. */
 export function editProblem(edit: BeadEdit): string | undefined {
-  const text = ['title', 'description', 'acceptance', 'design', 'type', 'parent', 'repo'] as const;
+  const text = ['title', 'description', 'acceptance', 'design', 'type', 'parent', 'repo', 'milestone'] as const;
   for (const k of text) if (edit[k] !== undefined && typeof edit[k] !== 'string') return `invalid ${k}`;
+  if (edit.milestone && !BEAD_ID.test(edit.milestone)) return `invalid milestone ${edit.milestone}`;
   if (edit.context !== undefined && (!Array.isArray(edit.context) || edit.context.some((c) => typeof c !== 'string'))) return 'invalid context';
   for (const name of [...(edit.repo ? [edit.repo] : []), ...(edit.context ?? [])]) {
     if (!isRepoLabelName(name)) return `invalid repo name ${name}`;
@@ -149,6 +154,18 @@ export async function editBead(
 
   const changed: string[] = FIELDS.filter((k) => next[k] !== current[k]);
   if (labels.add.length || labels.remove.length) changed.push('repos');
+
+  // The milestone label is swapped in the same update.
+  if (edit.milestone !== undefined) {
+    if (edit.milestone && (next.type === MILESTONE_TYPE || bead.issue_type === MILESTONE_TYPE)) throw new ActionError('invalid', 'a milestone cannot be put in a milestone');
+    const target = edit.milestone === '' ? null : await assertMilestone(ctx.beads, edit.milestone);
+    const m = milestoneLabelEdit(bead.labels, target);
+    if (m.addLabels.length || m.removeLabels.length) {
+      labels.add.push(...m.addLabels);
+      labels.remove.push(...m.removeLabels);
+      changed.push('milestone');
+    }
+  }
   if (changed.length === 0) return { bead, changed: [], rebaselined: false };
 
   const fields: Parameters<Ctx['beads']['update']>[1] = {};

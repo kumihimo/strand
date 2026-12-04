@@ -4,7 +4,7 @@ import type { RunResult } from './exec.ts';
 import { runTool } from './vendor.ts';
 
 /** The bead types Strand adds to Beads' own. */
-export const CUSTOM_TYPES = 'dpia,eula-review,deck,supplier-spec,security-review,rfc,incident,retro';
+export const CUSTOM_TYPES = 'dpia,eula-review,deck,supplier-spec,security-review,rfc,incident,retro,milestone';
 
 /** Runs bd with the tracker's folder and env; the default is the bundled bd, else bd on PATH (ADR 0031). */
 export type BdRun = (args: string[], opts: { cwd: string; env: Record<string, string> }) => Promise<RunResult>;

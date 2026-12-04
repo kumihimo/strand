@@ -26,7 +26,7 @@ const COMMANDS: Record<string, () => Promise<{ main: Command; needsCtx?: boolean
 
 const USAGE = `usage: strand <command> [options]
 
-  new "<title>" --type <t> [--priority n] [--repo <name>] [--context <folder>]... [--parent <id>]
+  new "<title>" --type <t> [--priority n] [--repo <name>] [--context <folder>]... [--parent <id>] [--milestone <id>]
       [--description <text>] [--acceptance <text>] [--description-file <path>] [--acceptance-file <path>] [--json]
       A title, a type and a parent epic are enough. Description and criteria are optional free text,
       checked at approval. Suggested forms: "As <role>, I want ..., so that ..."

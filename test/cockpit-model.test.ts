@@ -87,6 +87,8 @@ before(async () => {
   for (const d of [tracker, repoDir]) await run('git', ['init', '-q'], { cwd: d });
   const init = await runWith('bd', ['init', '--prefix', 't'], { cwd: tracker, env: bdEnv });
   assert.equal(init.code, 0, init.stderr);
+  const types = await runWith('bd', ['config', 'set', 'types.custom', 'milestone'], { cwd: tracker, env: bdEnv });
+  assert.equal(types.code, 0, types.stderr);
 
   server = createServer((req, res) => {
     giteaHits++;
@@ -151,6 +153,11 @@ before(async () => {
   await mk('E7', { title: 'Export orders', type: 'task', priority: 2, parent: ids.E, acceptance: UNVERIFIED });
   await mk('X', { title: 'Related thing', type: 'task', priority: 3 });
   await mk('Y', { title: 'Found while building', type: 'bug', priority: 2 });
+  await mk('MLATE', { title: 'v1.1', type: 'milestone', priority: 2 });
+  await mk('MVP', { title: 'MVP', type: 'milestone', priority: 2, due: '2027-01-15' });
+  await bd(['update', ids.E5, `--add-label=milestone:${ids.MVP}`]);
+  await bd(['update', ids.E4, `--add-label=milestone:${ids.MLATE}`]);
+  await bd(['update', ids.E2, '--add-label=milestone:t-gone']);
   await mk('E3', { title: 'Old orders cleanup', type: 'chore', priority: 2, parent: ids.E });
   await beads.close(ids.E3, 'done');
   for (const k of ['E1', 'E4', 'E5', 'E6', 'E7', 'E8']) await beads.claim(ids[k]);
@@ -925,4 +932,31 @@ test('a bead on an unsupported host makes no forge call', { skip }, async () => 
   assert.deepEqual(calls, { gitea: 0, github: 0 });
   assert.deepEqual(errs, [], 'the configured Gitea was not asked either');
   assert.deepEqual(cards[0].pr, { owner: 'acme', repo: 'app', number: 4 });
+});
+
+test('AT-2 cards carry their milestone, milestone beads are not cards, and the board lists milestones in order', { skip }, async () => {
+  const m = new Model(ctxWith());
+  const board = await m.board();
+  const byId = new Map(board.cards.map((c) => [c.id, c]));
+  assert.equal(byId.get(ids.E5)!.milestone, ids.MVP);
+  assert.equal(byId.get(ids.E4)!.milestone, ids.MLATE);
+  assert.equal(byId.get(ids.E6)!.milestone, undefined);
+  assert.ok(!byId.has(ids.MVP) && !byId.has(ids.MLATE), 'a milestone is not a card');
+  assert.ok(!byId.get(ids.E5)!.labels.some((l) => l.startsWith('milestone:')), 'the card shows the milestone in its own field');
+  assert.deepEqual(board.milestones, [
+    { id: ids.MVP, title: 'MVP', status: 'open', priority: 2, due: '2027-01-15' },
+    { id: ids.MLATE, title: 'v1.1', status: 'open', priority: 2 },
+  ]);
+  const ms = await m.milestones();
+  assert.deepEqual(ms.map((x) => x.id), [ids.MVP, ids.MLATE]);
+  assert.deepEqual(ms[0].children.map((c) => c.id), [ids.E5]);
+  assert.equal(ms[0].counts.specify, 1);
+  assert.deepEqual([ms[0].done, ms[0].total], [0, 1]);
+  assert.equal((await m.epics()).length, 1, 'a milestone is not an epic');
+  assert.ok(!(await m.brief()).ready.some((r) => r.id === ids.MVP || r.id === ids.MLATE), 'a milestone is not ready work');
+});
+
+test('AT-3 a label naming a missing milestone means no milestone', { skip }, async () => {
+  const { cards } = await new Model(ctxWith()).board();
+  assert.equal(cards.find((c) => c.id === ids.E2)!.milestone, undefined);
 });

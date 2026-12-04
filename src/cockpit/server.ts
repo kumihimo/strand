@@ -38,7 +38,7 @@ const NOT_BUILT_PAGE =
   `<h1>The cockpit UI is not built yet</h1><p><code>${escapeHtml(uiNotBuiltHint())}</code></p><p>Then reload this page.</p>`;
 
 /** The public face of Model, so tests can pass a fake. */
-export type CockpitModel = Pick<Model, 'board' | 'detail' | 'epics' | 'reviewQueue' | 'brief' | 'invalidate'>;
+export type CockpitModel = Pick<Model, 'board' | 'detail' | 'epics' | 'milestones' | 'reviewQueue' | 'brief' | 'invalidate'>;
 
 export type ServerOptions = {
   ctx: Ctx;

@@ -5,7 +5,7 @@
 import { patchBinding, readBinding } from '../core/binding.ts';
 import type { Binding } from '../core/binding.ts';
 import type { ListedBead } from '../core/bd.ts';
-import { beadIdsIn, branchesOf, planApprovedAt, prsOf } from '../core/facts.ts';
+import { beadIdsIn, branchesOf, isContainerType, planApprovedAt, prsOf } from '../core/facts.ts';
 import { findBead } from '../core/snapshot.ts';
 import type { Snapshot } from '../core/snapshot.ts';
 import { GLOBAL_VALUE_FLAGS, UPDATE_VALUE_FLAGS, flagValue, flagValues, parseCommands, positional } from './parse.ts';
@@ -354,7 +354,7 @@ function gateApprove(): void {
 async function gateWip(g: Gate, id: string): Promise<void> {
   if (g.deps.wip.mode !== 'refuse') return;
   const bead = await g.bead(id);
-  if (bead?.issue_type === 'epic') return; // an epic is not a work item; its children are checked when claimed
+  if (bead && isContainerType(bead.issue_type)) return; // an epic or milestone is not a work item; its beads are checked when claimed
   const [{ wipOf }, { checkBuild }] = await Promise.all([import('../core/snapshot.ts'), import('../core/wip.ts')]);
   const verdict = checkBuild(wipOf(await g.snapshot(), bead?.id ?? id), g.deps.wip, 'refuse');
   if (!verdict.ok) deny(verdict.reason!);

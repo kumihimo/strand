@@ -508,3 +508,25 @@ test('adding a criterion on an approved bead is a baseline change and a comment'
     x.done();
   }
 });
+
+test('a milestone edit swaps the milestone label in the same update; an empty one clears it; a non-milestone is refused', async () => {
+  const f = fake(row({ labels: ['repo:a', 'milestone:t-m1'] }));
+  const rows = [{ id: 't-m1', issue_type: 'milestone' }, { id: 't-m2', issue_type: 'milestone' }, { id: 't-x', issue_type: 'task' }];
+  (f.beads as Record<string, unknown>).listAll = async () => rows;
+  const x = ctxFor(f);
+  try {
+    const r = await editBead(x.c, 't-1', { milestone: 't-m2' }, { version: f.ver() });
+    assert.deepEqual(r.changed, ['milestone']);
+    assert.deepEqual(f.writes().map((w) => w.args[1]), [{ removeLabels: ['milestone:t-m1'], addLabels: ['milestone:t-m2'] }]);
+    assert.deepEqual(f.state.row.labels, ['repo:a', 'milestone:t-m2']);
+    await editBead(x.c, 't-1', { milestone: '' }, { version: f.ver() });
+    assert.deepEqual(f.state.row.labels, ['repo:a']);
+    const n = f.writes().length;
+    await assert.rejects(editBead(x.c, 't-1', { milestone: 't-x' }, { version: f.ver() }), /not a milestone/);
+    await assert.rejects(editBead(x.c, 't-1', { milestone: 5 as never }, { version: f.ver() }), /invalid milestone/);
+    assert.equal(f.writes().length, n);
+    assert.deepEqual((await editBead(x.c, 't-1', { milestone: '' }, { version: f.ver() })).changed, [], 'no milestone to clear: no write');
+  } finally {
+    x.done();
+  }
+});

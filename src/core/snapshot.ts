@@ -1,6 +1,6 @@
 // One in-memory snapshot of every bead, shared by hooks, CLI and cockpit.
 import type { Beads, ListedBead } from './bd.ts';
-import { allVerified, parseCriteria, planApprovedAt, branchesOf, prsOf } from './facts.ts';
+import { allVerified, isContainerType, parseCriteria, planApprovedAt, branchesOf, prsOf } from './facts.ts';
 import { deriveStage } from './stage.ts';
 import type { Stage, StageFacts } from './stage.ts';
 import { wipCounts } from './wip.ts';
@@ -51,7 +51,7 @@ export function parentOf(b: ListedBead): string | undefined {
 }
 
 export function isWorkItem(b: ListedBead): boolean {
-  return b.issue_type !== 'epic' && b.issue_type !== 'gate' && b.status !== 'closed';
+  return !isContainerType(b.issue_type) && b.issue_type !== 'gate' && b.status !== 'closed';
 }
 
 /** WIP counts over open work items, optionally leaving one bead out. */

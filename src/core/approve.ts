@@ -2,7 +2,7 @@ import type { Ctx } from '../cli/ctx.ts';
 import type { Bead, ListedBead } from './bd.ts';
 import { bindingsFor, patchBinding } from './binding.ts';
 import { criteriaHash } from './criteria-hash.ts';
-import { criteriaBaseline, parseCriteria, planApprovedAt, specProblems } from './facts.ts';
+import { criteriaBaseline, isContainerType, parseCriteria, planApprovedAt, specProblems } from './facts.ts';
 import { isWorkItem, loadSnapshot, localStage } from './snapshot.ts';
 import type { Stage } from './stage.ts';
 import { checkBuild, wipCounts } from './wip.ts';
@@ -49,9 +49,9 @@ export async function approveSpec(
     const problems = specProblems({ type: b.issue_type, description: b.description, acceptance: b.acceptance_criteria });
     if (problems.length) throw new SpecProblemsError(problems);
   }
-  // An epic is not a work item: it never counts toward WIP, so approving one is never held back by it.
+  // An epic or a milestone is not a work item: it never counts toward WIP, so approving one is never held back by it.
   const items = [...snap.beads.values()].filter(isWorkItem).map((x) => ({ id: x.id, stage: localStage(x), status: x.status }));
-  const wip: { ok: boolean; reason?: string } = b.issue_type === 'epic' ? { ok: true } : approvalWip(items, id, ctx.config.wip);
+  const wip: { ok: boolean; reason?: string } = isContainerType(b.issue_type) ? { ok: true } : approvalWip(items, id, ctx.config.wip);
   if (!wip.ok) throw new Error(wip.reason);
   await ctx.beads.note(id, `plan-approved ${(opts.now ?? new Date()).toISOString()}`);
   if (hasCriteria) await ctx.beads.note(id, `criteria ${criteriaHash(b.acceptance_criteria)}`);

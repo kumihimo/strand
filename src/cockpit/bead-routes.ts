@@ -3,6 +3,7 @@ import type { Ctx } from '../cli/ctx.ts';
 import { BdError } from '../core/bd.ts';
 import { addComment, closeWontDo, deleteBead, reopenBead } from '../core/bead-actions.ts';
 import { ActionError, BEAD_ID, linkProblem, type LinkEdit } from '../core/bead-rules.ts';
+import { createMilestone, setMilestone } from '../core/milestones.ts';
 import { addLink, removeLink } from '../core/relations.ts';
 import type { CockpitTerminals } from '../host/client.ts';
 import type { WorkQueue } from './queue-runner.ts';
@@ -17,7 +18,8 @@ const warned = <T extends object>(r: T, failed: number, verb: string) =>
   failed > 0 ? { ...r, warning: `${verb}. ${failed} session binding(s) could not be cleared.` } : r;
 
 /**
- * The bead actions the cockpit was missing: delete, links, comments, close as won't do and reopen. The rules live
+ * The bead actions the cockpit was missing: delete, links, comments, close as won't do, reopen, and putting beads
+ * in a milestone or filing one (`src/core/milestones.ts`). The rules live
  * in `src/core/bead-rules.ts`. Live terminals come from the terminal manager: the client's idea of "no session" is
  * not trusted. Every id is checked against BEAD_ID before it can reach bd.
  */
@@ -30,12 +32,10 @@ export function registerBeadActionRoutes(
 ): void {
   const live = async (id: string) => ({ hasLiveTerminal: (await terminals?.liveFor(id)) !== undefined });
 
-  /** Run one action on the bead in the URL: a malformed id is 404, a refusal its status, the model is always invalidated. */
-  const act = async (req: { params: unknown }, reply: FastifyReply, f: (id: string) => Promise<unknown>) => {
-    const id = (req.params as { id: string }).id;
-    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'bead not found' });
+  /** Run one write: a refusal gets its status, a bd failure 503, and the model is always invalidated. */
+  const write = async (reply: FastifyReply, f: () => Promise<unknown>) => {
     try {
-      return await f(id);
+      return await f();
     } catch (e) {
       if (e instanceof ActionError) return reply.code(STATUS[e.code]).send({ error: e.message });
       if (e instanceof BdError) return reply.code(503).send({ error: `Beads unavailable: ${e.firstStderrLine}` });
@@ -43,6 +43,13 @@ export function registerBeadActionRoutes(
     } finally {
       model.invalidate();
     }
+  };
+
+  /** Run one action on the bead in the URL: a malformed id is 404 before anything runs. */
+  const act = async (req: { params: unknown }, reply: FastifyReply, f: (id: string) => Promise<unknown>) => {
+    const id = (req.params as { id: string }).id;
+    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'bead not found' });
+    return write(reply, () => f(id));
   };
 
   app.delete('/api/beads/:id', (req, reply) =>
@@ -80,4 +87,21 @@ export function registerBeadActionRoutes(
   );
 
   app.post('/api/beads/:id/reopen', (req, reply) => act(req, reply, (id) => reopenBead(ctx, id)));
+
+  // Milestones: put beads in one (or none), and file a new one.
+  app.post('/api/milestones/assign', (req, reply) =>
+    write(reply, async () => {
+      const b = bodyOf(req.body);
+      if (b.milestone !== null && typeof b.milestone !== 'string') throw new ActionError('invalid', 'invalid milestone');
+      return setMilestone(ctx, b.ids, b.milestone);
+    }),
+  );
+
+  app.post('/api/milestones', (req, reply) =>
+    write(reply, async () => {
+      const b = bodyOf(req.body);
+      const m = await createMilestone(ctx, { title: b.title, due: b.due, description: b.description });
+      return reply.code(201).send({ id: m.id, title: m.title });
+    }),
+  );
 }
