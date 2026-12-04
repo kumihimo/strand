@@ -8,7 +8,7 @@ import { isHeld } from '../core/stage.ts';
 import { BdError } from '../core/bd.ts';
 import { SESSION_ID, TERMINAL_MODES, validCols, validRows } from '../core/naming.ts';
 import { MAX_INPUT_BYTES, TerminalBusyError, TerminalLimitError, oneLine, type TerminalMode } from '../host/terminals.ts';
-import type { CockpitTerminals } from '../host/client.ts';
+import { HostSkewError, type CockpitTerminals } from '../host/client.ts';
 
 /** A socket that holds more unsent output than this is closed; the client reattaches and gets the scrollback. */
 const MAX_BUFFERED_BYTES = 2 * 1024 * 1024;
@@ -75,6 +75,11 @@ export function registerTerminalRoutes(app: FastifyInstance, ctx: Ctx, terminals
     terminals ? { available: true, terminals: await terminals.list() } : { available: false, reason, terminals: [] },
   );
 
+  // The session host itself: which version runs it, and End host. Over an older app's host the sessions are
+  // read-only until it is ended (ADR 0037).
+  app.get('/api/host', async () => (terminals ? await terminals.host() : { running: false }));
+  app.post('/api/host/end', async () => ({ ended: terminals ? await terminals.endHost() : false }));
+
   app.post('/api/beads/:id/session', async (req, reply) => {
     const id = (req.params as { id: string }).id;
     if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'bead not found' });
@@ -105,7 +110,7 @@ export function registerTerminalRoutes(app: FastifyInstance, ctx: Ctx, terminals
       const terminal = await terminals.start({ beadId: id, cwd, mode: body.mode, sessionId: body.sessionId });
       return reply.code(201).send({ terminal });
     } catch (e) {
-      if (e instanceof TerminalLimitError || e instanceof TerminalBusyError) return reply.code(409).send({ error: e.message });
+      if (e instanceof TerminalLimitError || e instanceof TerminalBusyError || e instanceof HostSkewError) return reply.code(409).send({ error: e.message });
       // The host or the pty could not start it: the pane shows why.
       ctx.err(`cockpit: terminal for ${id} did not start: ${oneLine(e)}`);
       return reply.code(503).send({ error: `could not start the terminal: ${oneLine(e)}` });

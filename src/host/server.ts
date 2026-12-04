@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type Server, type Socket } from 'node:net';
 import { validCols, validRows } from '../core/naming.ts';
-import { encodeBinary, encodeJson, MAX_FRAME, serverHandshake, type Frame, type FrameSource } from './protocol.ts';
+import { encodeBinary, encodeJson, FROZEN_OPS, MAX_FRAME, PROTOCOL, serverHandshake, type Frame, type FrameSource } from './protocol.ts';
 import {
   MAX_INPUT_BYTES,
   TerminalBusyError,
@@ -38,6 +38,10 @@ export type HostServerOptions = {
   onSessionsChanged?: () => void;
   /** The host's version, sent in its handshake. */
   version?: string;
+  /** Called once `end` has been answered: the host stops. Without it `end` is refused. */
+  onEnd?: () => void;
+  /** The protocol this host speaks (default PROTOCOL); a test seam for version skew. */
+  protocol?: number;
 };
 
 /** The running server: listen on `server`, then `close()` to end every connection and stop listening. */
@@ -76,7 +80,8 @@ function need(ok: boolean, what: string): void {
 
 /**
  * The session host's server. Every connection starts with the handshake of RFC 0005 section 3.
- * Role `control` answers requests by id; role `session` may only `list`; role `stream:<terminal id>`
+ * Role `control` answers requests by id (a control client of another protocol only `list` and `end`); role
+ * `session` may only `list`; role `stream:<terminal id>`
  * carries one terminal's output and input. Values reaching `Terminals.start` are checked there
  * (bead id, mode, session id, folder); this checks the request's shape.
  */
@@ -162,6 +167,15 @@ export function createHostServer(o: HostServerOptions): HostServer {
       case 'list':
         shape(r, ['id', 'op']);
         return { terminals: terminals.list() };
+      case 'end': {
+        shape(r, ['id', 'op']);
+        const onEnd = o.onEnd;
+        if (!onEnd) throw new Refusal('invalid', 'this host cannot be ended');
+        log('ending the host on request');
+        // Answer first: the stop closes this connection.
+        setImmediate(onEnd);
+        return {};
+      }
       case 'start':
         return start(r);
       case 'stop': {
@@ -199,11 +213,12 @@ export function createHostServer(o: HostServerOptions): HostServer {
   }
 
   /** Answer one request. A refusal is logged by op and reason only: never text, data or a token. */
-  function answer(r: Req, role: string): Res {
-    const known = ['ping', 'list', 'start', 'stop', 'typeLine', 'write', 'resize'].includes(r.op);
+  function answer(r: Req, role: string, skewed: boolean): Res {
+    const known = ['ping', 'list', 'end', 'start', 'stop', 'typeLine', 'write', 'resize'].includes(r.op);
     const op = known ? r.op : 'request';
     try {
       if (role === 'session' && r.op !== 'list') throw new Refusal('invalid', known ? 'not allowed for a session' : 'unknown op');
+      if (skewed && !FROZEN_OPS.includes(r.op)) throw new Refusal('invalid', 'not allowed for a client of another protocol');
       return { id: r.id, ok: true, ...control(r) };
     } catch (e) {
       let code: HostErrorCode | undefined;
@@ -217,7 +232,7 @@ export function createHostServer(o: HostServerOptions): HostServer {
     }
   }
 
-  function serveControl(socket: Socket, frames: FrameSource, role: string): void {
+  function serveControl(socket: Socket, frames: FrameSource, role: string, skewed: boolean): void {
     frames.onError = () => socket.destroy();
     frames.listen((f: Frame) => {
       // A throw here would end the host. Close this connection instead.
@@ -227,7 +242,7 @@ export function createHostServer(o: HostServerOptions): HostServer {
         if (j === null || typeof j !== 'object' || Array.isArray(j)) throw new Error('a request must be a JSON object');
         const r = j as Record<string, unknown>;
         if (!Number.isSafeInteger(r.id) || (r.id as number) < 1 || !str(r.op)) throw new Error('a request needs an id and an op');
-        socket.write(encodeJson(answer(r as Req, role)));
+        socket.write(encodeJson(answer(r as Req, role, skewed)));
       } catch (e) {
         log(`closed a ${role} connection: ${oneLine(e)}`);
         socket.destroy();
@@ -321,12 +336,12 @@ export function createHostServer(o: HostServerOptions): HostServer {
     socket.on('close', () => sockets.delete(socket));
     let hs;
     try {
-      hs = await serverHandshake(socket, { key: o.key, secretFor, version: o.version });
+      hs = await serverHandshake(socket, { key: o.key, secretFor, version: o.version, protocol: o.protocol });
     } catch (e) {
       log(`handshake refused: ${oneLine(e)}`);
       return;
     }
-    if (hs.role === 'control' || hs.role === 'session') serveControl(socket, hs.frames, hs.role);
+    if (hs.role === 'control' || hs.role === 'session') serveControl(socket, hs.frames, hs.role, hs.protocol !== (o.protocol ?? PROTOCOL));
     else serveStream(socket, hs.frames, hs.role.slice('stream:'.length));
   }
 

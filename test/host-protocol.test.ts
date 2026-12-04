@@ -215,9 +215,13 @@ async function fakeHost(key: string | undefined, log: Buffer[]): Promise<{ path:
     const reader = new FrameReader();
     sock.on('data', (d: Buffer) => {
       for (const f of reader.push(d)) {
-        const hello = (f as { json: { nonce: string } }).json;
-        const proof = key === undefined ? '0'.repeat(64) : createHmac('sha256', key).update('host' + hello.nonce).digest('hex');
-        sock.write(encodeJson({ t: 'hello', protocol: 2, version: 'x', nonce: 'a'.repeat(32), proof }));
+        const m = (f as { json: { t: string; nonce: string } }).json;
+        if (m.t === 'auth') {
+          sock.write(encodeJson({ t: 'ok' }));
+          continue;
+        }
+        const proof = key === undefined ? '0'.repeat(64) : createHmac('sha256', key).update('host' + m.nonce).digest('hex');
+        sock.write(encodeJson({ t: 'hello', protocol: 2, version: '9.9.9', nonce: 'a'.repeat(32), proof }));
       }
     });
   });
@@ -225,11 +229,23 @@ async function fakeHost(key: string | undefined, log: Buffer[]): Promise<{ path:
   return { path, server };
 }
 
-test('a protocol mismatch with a valid proof names both numbers on the client', async () => {
+test('a stream to a host of another protocol names both numbers on the client', async () => {
   const log: Buffer[] = [];
   const { path, server } = await fakeHost(KEY, log);
-  await assert.rejects(clientHandshake(net.connect(path), { key: KEY, role: 'control' }), /client 1, host 2/);
+  await assert.rejects(clientHandshake(net.connect(path), { key: KEY, role: `stream:${TID}` }), /client 1, host 2/);
   noSecrets(log);
+  server.close();
+});
+
+test('a control connection to a host of another protocol completes, reporting the host protocol and version', async () => {
+  const log: Buffer[] = [];
+  const { path, server } = await fakeHost(KEY, log);
+  const s = net.connect(path);
+  const r = await clientHandshake(s, { key: KEY, role: 'control' });
+  assert.equal(r.protocol, 2);
+  assert.equal(r.version, '9.9.9');
+  noSecrets(log);
+  s.destroy();
   server.close();
 });
 
@@ -241,12 +257,23 @@ test('a protocol mismatch with a bad proof is a failed host proof, not version s
   server.close();
 });
 
-test('a host that sees a different client protocol answers hello then closes', async () => {
+test('a host that sees a different client protocol for a control connection completes the handshake', async () => {
+  const r = await rig({ key: KEY }, (s) => clientHandshake(s, { key: KEY, role: 'control', protocol: 7 }));
+  const c = (await r.result) as { protocol: number };
+  assert.equal(c.protocol, PROTOCOL);
+  const s = await r.sres;
+  assert.equal(s.status, 'fulfilled');
+  assert.equal((s as PromiseFulfilledResult<{ protocol: number; role: string }>).value.protocol, 7);
+  noSecrets(r.serverLog, r.clientLog);
+  done(r);
+});
+
+test('a host that sees a different client protocol for a stream answers hello then closes', async () => {
   const r = await rig({ key: KEY }, async (s) => {
     const reader = new FrameReader();
     const got: Frame[] = [];
     s.on('data', (d: Buffer) => got.push(...reader.push(d)));
-    s.write(encodeJson({ t: 'hello', protocol: 7, role: 'control', nonce: 'a'.repeat(32) }));
+    s.write(encodeJson({ t: 'hello', protocol: 7, role: `stream:${TID}`, nonce: 'a'.repeat(32) }));
     await new Promise((res) => s.on('close', res));
     return got;
   });

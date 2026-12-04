@@ -322,6 +322,7 @@ export async function main(argv: string[]): Promise<void> {
     log,
     onSessionsChanged: sessionsChanged,
     version,
+    onEnd: () => void stop(0, 'ended on request'),
   });
   writeHostFile(hf, { protocol: 1, version, pid: process.pid, key, id: hostId, startedAt: new Date().toISOString() });
   log(`started host ${hostId}, pid ${process.pid}, version ${version}, on ${pipe}`);
