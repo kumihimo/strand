@@ -48,6 +48,8 @@ export type ListedBead = {
   description?: string;
   assignee?: string;
   updated_at?: string;
+  /** The due date and time, when set (`2027-01-15T00:00:00Z`). */
+  due_at?: string;
   dependencies: { issue_id: string; depends_on_id: string; type: string }[];
 };
 
@@ -167,6 +169,8 @@ export class Beads {
     parent?: string;
     description?: string;
     acceptance?: string;
+    /** A due date, `YYYY-MM-DD`. */
+    due?: string;
   }): Promise<Bead> {
     // `--flag=value` keeps text that starts with `-` (every criterion does) from being read as a flag.
     const args = ['create', `--title=${i.title}`, '-t', i.type];
@@ -175,6 +179,7 @@ export class Beads {
     if (i.priority !== undefined) args.push('-p', String(i.priority));
     if (i.labels?.length) args.push('--labels', i.labels.join(','));
     if (i.parent) args.push('--parent', i.parent);
+    if (i.due) args.push(`--due=${i.due}`);
     const v = await this.json(args);
     return normalise((Array.isArray(v) ? v[0] : v) as Record<string, unknown>);
   }

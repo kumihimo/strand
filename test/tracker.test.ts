@@ -57,3 +57,7 @@ test('initBeads throws with bd\'s message when bd init fails', async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the custom types include milestone', () => {
+  assert.ok(CUSTOM_TYPES.split(',').includes('milestone'));
+});

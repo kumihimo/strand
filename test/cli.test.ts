@@ -292,6 +292,18 @@ test('new accepts repo names with spaces and rejects path-like ones', { skip }, 
   }
 });
 
+test('AT-7 new --milestone labels the new bead; an id that is not a milestone is refused', { skip }, async () => {
+  const types = await runWith('bd', ['config', 'set', 'types.custom', 'milestone'], { cwd: tracker, env: { ...baseEnv(), BD_NON_INTERACTIVE: '1' } });
+  assert.equal(types.code, 0, types.stderr);
+  const m = await beads.create({ title: 'MVP', type: 'milestone' });
+  const ok = await cli(['new', 'In MVP', '--type', 'chore', '--parent', epic, '--repo', 'orders-service', '--milestone', m.id, '--json']);
+  assert.equal(ok.code, 0, ok.err);
+  assert.deepEqual(JSON.parse(ok.out).labels.sort(), [`milestone:${m.id}`, 'repo:orders-service']);
+  const bad = await cli(['new', 'Not in one', '--type', 'chore', '--parent', epic, '--milestone', epic]);
+  assert.equal(bad.code, 1);
+  assert.equal(bad.err, `error: ${epic} is not a milestone`);
+});
+
 test('work rejects a repo:. label', { skip }, async () => {
   const b = await beads.create({ title: 'Dot repo', type: 'task', labels: ['repo:.'] });
   const r = await cli(['work', b.id]);

@@ -157,11 +157,14 @@ export function contextOf(labels: string[]): string[] {
 export const STORY_FORM = 'As <role>, I want ..., so that ...';
 export const CRITERION_FORM = '- [ ] <text> (check: <command>)';
 
-/** What creating a bead needs: a title of at most 60 characters, and a parent epic for every non-epic. */
+/** Types that group work and are not work themselves: an epic (a product area) and a milestone (a release target). */
+export const isContainerType = (type: string): boolean => type === 'epic' || type === 'milestone';
+
+/** What creating a bead needs: a title of at most 60 characters, and a parent epic for every non-container. */
 export function captureProblems(i: { title: string; type: string; parent?: string }): string[] {
   const out: string[] = [];
   if (i.title.length > 60) out.push('title is over 60 characters');
-  if (i.type !== 'epic' && !i.parent) out.push('needs a parent epic');
+  if (!isContainerType(i.type) && !i.parent) out.push('needs a parent epic');
   return out;
 }
 
@@ -171,7 +174,7 @@ export function captureProblems(i: { title: string; type: string; parent?: strin
  */
 export function specProblems(i: { type: string; description?: string; acceptance?: string }): string[] {
   const out: string[] = [];
-  if (i.type !== 'chore' && i.type !== 'epic' && !/^\s*As .+?, I want .+, so that .+/s.test(i.description ?? '')) {
+  if (i.type !== 'chore' && !isContainerType(i.type) && !/^\s*As .+?, I want .+, so that .+/s.test(i.description ?? '')) {
     out.push(`description must open "${STORY_FORM}"`);
   }
   const lines = (i.acceptance ?? '').split(/\r?\n/).filter((l) => l.trim() !== '');

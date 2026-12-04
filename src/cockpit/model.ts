@@ -2,8 +2,9 @@ import { existsSync, readdirSync, statSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 import { BD_TIMEOUT_MS, type Bead, type Comment, type ListedBead } from '../core/bd.ts';
 import { approvalWip, criteriaChanged } from '../core/approve.ts';
-import { contextOf, mergedAsReason, parseCriteria, planApprovedAt, prsOf, repoOf, specProblems, specReady, type Criterion } from '../core/facts.ts';
+import { contextOf, isContainerType, mergedAsReason, parseCriteria, planApprovedAt, prsOf, repoOf, specProblems, specReady, type Criterion } from '../core/facts.ts';
 import { beadVersion } from '../core/edit-bead.ts';
+import { MILESTONE_TYPE, dueDateOf, milestoneOf, orderMilestones, type MilestoneRef } from '../core/milestones.ts';
 import { pickForge, type Forge } from '../core/forge.ts';
 import { createGitea } from '../core/gitea.ts';
 import { createGitHub } from '../core/github.ts';
@@ -46,7 +47,9 @@ export type BeadCard = {
   pr?: { owner: string; repo: string; number: number; url?: string };
   /** The bead's `updated_at`, for sorting. */
   updatedAt?: string;
-  /** Labels other than `repo:`, `context:`, `branch:` and `pr:`, which the card shows in other fields. */
+  /** The milestone the bead is in: its `milestone:` label, when that names a milestone bead. */
+  milestone?: string;
+  /** Labels other than `repo:`, `context:`, `branch:`, `pr:` and `milestone:`, which the card shows in other fields. */
   labels: string[];
 };
 
@@ -108,8 +111,15 @@ export type Epic = {
   children: BeadCard[];
 };
 
+export type { MilestoneRef };
+
+/** A milestone with its beads: a count per stage, and how many of them are done. */
+export type Milestone = MilestoneRef & { counts: Record<Stage, number>; done: number; total: number; children: BeadCard[] };
+
 export type Board = {
   cards: BeadCard[];
+  /** Every milestone, in lane order (orderMilestones). */
+  milestones: MilestoneRef[];
   wip: { build: number; review: number; limits: { build: number; review: number }; mode: 'warn' | 'refuse' };
 };
 
@@ -133,6 +143,19 @@ const DEFAULT_TTL_MS = 15_000;
 const UNKNOWN_ID_REREAD_MS = 1_000;
 /** At most this many beads look up PR facts at once, so a Gitea outage costs a few parallel timeouts. */
 const GITEA_CONCURRENCY = 4;
+
+/** Every milestone bead of the snapshot, in lane order. */
+function milestoneRefs(s: Snapshot): MilestoneRef[] {
+  const refs: MilestoneRef[] = [];
+  for (const b of s.beads.values()) {
+    if (b.issue_type !== MILESTONE_TYPE) continue;
+    const ref: MilestoneRef = { id: b.id, title: b.title, status: b.status, priority: b.priority };
+    const due = dueDateOf(b.due_at);
+    if (due) ref.due = due;
+    refs.push(ref);
+  }
+  return orderMilestones(refs);
+}
 
 /** Map items with at most `limit` calls of fn in flight; results keep the input order. */
 async function mapPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -287,10 +310,21 @@ export class Model {
 
   async board(): Promise<Board> {
     const s = await this.snapshot();
-    const cards = [...s.cards.values()].filter((c) => c.type !== 'epic');
+    const cards = [...s.cards.values()].filter((c) => !isContainerType(c.type));
     const c = this.wipOf(s);
     const { build, review, mode } = this.ctx.config.wip;
-    return { cards, wip: { build: c.build, review: c.review, limits: { build, review }, mode } };
+    return { cards, milestones: milestoneRefs(s), wip: { build: c.build, review: c.review, limits: { build, review }, mode } };
+  }
+
+  async milestones(): Promise<Milestone[]> {
+    const s = await this.snapshot();
+    const work = [...s.cards.values()].filter((c) => !isContainerType(c.type));
+    return milestoneRefs(s).map((m) => {
+      const children = work.filter((c) => c.milestone === m.id);
+      const counts = { backlog: 0, specify: 0, build: 0, verify: 0, review: 0, done: 0 } as Record<Stage, number>;
+      for (const c of children) counts[c.stage]++;
+      return { ...m, counts, done: children.filter((c) => c.status === 'closed').length, total: children.length, children };
+    });
   }
 
   async reviewQueue(): Promise<BeadCard[]> {
@@ -304,7 +338,7 @@ export class Model {
       if (b.issue_type !== 'epic' || b.status === 'closed') continue;
       const children = (s.children.get(b.id) ?? [])
         .map((id) => s.cards.get(id)!)
-        .filter((c) => c.type !== 'epic')
+        .filter((c) => !isContainerType(c.type))
         .sort(byPriority);
       const counts = { closed: 0, inProgress: 0, ready: 0, blocked: 0 };
       for (const c of children) {
@@ -389,7 +423,7 @@ export class Model {
   /** `strand brief` from the cached data: no per-bead `bd show` (same `Brief` shape as collectBrief). */
   async brief(): Promise<Brief> {
     const s = await this.snapshot();
-    const work = [...s.cards.values()].filter((c) => c.type !== 'epic' && c.status !== 'closed');
+    const work = [...s.cards.values()].filter((c) => !isContainerType(c.type) && c.status !== 'closed');
     const waiting: Brief['waiting'] = [];
     const blocked: Brief['blocked'] = [];
     for (const c of work) {
@@ -607,8 +641,10 @@ export class Model {
           context: contextOf(b.labels),
           awaitingApproval: false,
           ciUnknown: false,
-          labels: b.labels.filter((l) => !/^(repo|context|branch|pr):/.test(l)),
+          labels: b.labels.filter((l) => !/^(repo|context|branch|pr|milestone):/.test(l)),
         };
+        const milestone = milestoneOf(b.labels);
+        if (milestone && beads.get(milestone)?.issue_type === MILESTONE_TYPE) card.milestone = milestone;
         if (b.updated_at) card.updatedAt = b.updated_at;
         // One bead's failure must not break the board: show it in backlog with one warning.
         try {

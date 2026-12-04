@@ -36,6 +36,7 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
       repo: { type: 'string' },
       context: { type: 'string', multiple: true },
       parent: { type: 'string' },
+      milestone: { type: 'string' },
       description: { type: 'string' },
       acceptance: { type: 'string' },
       'description-file': { type: 'string' },
@@ -50,7 +51,7 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   const acceptance = textOf('acceptance', values.acceptance, values['acceptance-file']);
   // Default: the repo folder this is run from, when that folder sits directly in the workspace root.
   const repo = values.repo ?? repoNameIn(ctx.config.workspaceRoot, ctx.cwd);
-  const bead = await createBead(ctx, { title, type: values.type, priority: values.priority, repo, context: values.context, parent: values.parent, description, acceptance });
+  const bead = await createBead(ctx, { title, type: values.type, priority: values.priority, repo, context: values.context, parent: values.parent, milestone: values.milestone, description, acceptance });
   if (values.json) {
     const { id, title: t, issue_type, priority: p, labels } = bead;
     ctx.out(JSON.stringify({ id, title: t, type: issue_type, priority: p, labels }));

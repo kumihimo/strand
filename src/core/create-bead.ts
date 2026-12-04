@@ -1,8 +1,9 @@
 import type { Ctx } from '../cli/ctx.ts';
 import type { Bead } from './bd.ts';
-import { BEAD_ID } from './bead-rules.ts';
+import { ActionError, BEAD_ID } from './bead-rules.ts';
 import { captureProblems } from './facts.ts';
 import { sameRepoName } from './folders.ts';
+import { MILESTONE_TYPE, assertMilestone, milestoneLabel } from './milestones.ts';
 import { isRepoLabelName } from './naming.ts';
 
 export { BEAD_ID };
@@ -17,6 +18,8 @@ export type NewBeadInput = {
   parent?: unknown;
   description?: unknown;
   acceptance?: unknown;
+  /** A milestone bead's id; the new bead gets its `milestone:` label. */
+  milestone?: unknown;
 };
 
 const repoName = (v: unknown): string => {
@@ -117,13 +120,15 @@ export async function createBead(
   const acceptance = i.acceptance as string | undefined;
   const problems = captureProblems({ title: i.title, type: i.type, parent: i.parent as string | undefined });
   if (problems.length) throw new Error(problems[0]);
+  if (i.milestone !== undefined && i.milestone !== '' && i.type === MILESTONE_TYPE) throw new ActionError('invalid', 'a milestone cannot be put in a milestone');
+  const milestone = i.milestone === undefined || i.milestone === '' ? undefined : await assertMilestone(ctx.beads, i.milestone);
   const earlier = await recentTwin(ctx, { title: i.title, type: i.type, parent: i.parent as string | undefined }, (opts.now ?? Date.now)());
   if (earlier) return earlier;
   return ctx.beads.create({
     title: i.title,
     type: i.type,
     priority,
-    labels: repoSetLabels(repos),
+    labels: [...repoSetLabels(repos), ...(milestone ? [milestoneLabel(milestone)] : [])],
     parent: i.parent as string | undefined,
     description,
     acceptance,
