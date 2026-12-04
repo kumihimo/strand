@@ -2,8 +2,18 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Socket } from 'node:net';
 import { SESSION_ID } from '../core/naming.ts';
 
-/** The wire protocol version. A host and a client that differ here refuse each other. */
+/**
+ * The wire protocol version. A stream or session connection is refused unless both sides share it. A control
+ * connection completes across versions, and then only the frozen ops below may be used (ADR 0037).
+ */
 export const PROTOCOL = 1;
+
+/**
+ * The ops every version of the host keeps for a control client of any protocol, with their shapes frozen:
+ * `list` answers `{terminals}`, and `end` stops the host. A newer app shows an older host's sessions read-only
+ * and offers End host through them.
+ */
+export const FROZEN_OPS: readonly string[] = ['list', 'end'];
 
 /** The largest frame body in bytes. A declared length over it closes the connection. */
 export const MAX_FRAME = 256 * 1024;
@@ -206,6 +216,8 @@ export type ServerHandshakeOptions = {
   timeoutMs?: number;
   /** The host's own version, sent in its hello. */
   version?: string;
+  /** The protocol this side speaks (default PROTOCOL); a test seam for version skew. */
+  protocol?: number;
 };
 
 /**
@@ -217,8 +229,9 @@ export type ServerHandshakeOptions = {
 export function serverHandshake(
   socket: Socket,
   opts: ServerHandshakeOptions,
-): Promise<{ role: string; sessionId?: string; frames: FrameSource }> {
+): Promise<{ role: string; sessionId?: string; protocol: number; frames: FrameSource }> {
   const frames = new FrameSource(socket);
+  const own = opts.protocol ?? PROTOCOL;
   return guarded(socket, opts.timeoutMs ?? HANDSHAKE_MS, async () => {
     const hello = asObject(await frames.next(), 'hello');
     const isSession = hello.role === 'session';
@@ -236,16 +249,17 @@ export function serverHandshake(
     const secret = opts.secretFor ? opts.secretFor(role, sessionId) : role === 'session' ? undefined : opts.key;
     if (secret === undefined) throw new ProtocolError('unknown role or session');
     const nonce = newNonce();
-    socket.write(encodeJson({ t: 'hello', protocol: PROTOCOL, version: opts.version ?? '', nonce, proof: proof(secret, 'host' + hello.nonce) }));
-    if (hello.protocol !== PROTOCOL) {
+    socket.write(encodeJson({ t: 'hello', protocol: own, version: opts.version ?? '', nonce, proof: proof(secret, 'host' + hello.nonce) }));
+    if (hello.protocol !== own && role !== 'control') {
       // The client reads our hello, sees the mismatch and reports it. We close after it is flushed.
       await new Promise<void>((resolve) => socket.end(resolve));
-      throw new ProtocolError(`protocol mismatch: client ${String(hello.protocol)}, host ${PROTOCOL}`);
+      throw new ProtocolError(`protocol mismatch: client ${String(hello.protocol)}, host ${own}`);
     }
     const auth = asObject(await frames.next(), 'auth');
     if (!exactKeys(auth, ['t', 'proof']) || !proofOk(secret, 'client' + nonce, auth.proof)) throw new ProtocolError('bad proof');
     socket.write(encodeJson({ t: 'ok' }));
-    return sessionId === undefined ? { role, frames } : { role, sessionId, frames };
+    const protocol = hello.protocol as number;
+    return sessionId === undefined ? { role, protocol, frames } : { role, sessionId, protocol, frames };
   });
 }
 
@@ -258,12 +272,14 @@ export type ClientHandshakeOptions = {
   role: string;
   /** Whole-handshake limit in ms (default 2000). */
   timeoutMs?: number;
+  /** The protocol this side speaks (default PROTOCOL); a test seam for version skew. */
+  protocol?: number;
 };
 
 /**
  * The client side. Sends hello, checks the host proof, and only then sends `auth`, so a process
  * squatting on the name learns no proof. Rejects (and destroys the socket) on any fault, including
- * a protocol mismatch, which names both numbers. Returns the host's version and protocol and the
+ * a protocol mismatch on any role but `control`, which names both numbers. Returns the host's version and protocol and the
  * frame source for the rest of the connection.
  */
 export function clientHandshake(
@@ -275,7 +291,8 @@ export function clientHandshake(
     const secret = opts.token ?? opts.key;
     if (secret === undefined || !validRole(opts.role)) throw new ProtocolError('bad handshake options');
     const nonce = newNonce();
-    const hello: Record<string, unknown> = { t: 'hello', protocol: PROTOCOL, role: opts.role, nonce };
+    const own = opts.protocol ?? PROTOCOL;
+    const hello: Record<string, unknown> = { t: 'hello', protocol: own, role: opts.role, nonce };
     if (opts.role === 'session') {
       if (opts.session === undefined || !SESSION_ID.test(opts.session)) throw new ProtocolError('bad handshake options');
       hello.session = opts.session;
@@ -286,7 +303,8 @@ export function clientHandshake(
     if (typeof h.version !== 'string' || typeof h.nonce !== 'string' || !NONCE.test(h.nonce)) throw new ProtocolError('bad host hello');
     if (!proofOk(secret, 'host' + nonce, h.proof)) throw new ProtocolError('host proof failed');
     // Only a host that proved the key may report version skew; otherwise it is a squatter.
-    if (h.protocol !== PROTOCOL) throw new ProtocolError(`protocol mismatch: client ${PROTOCOL}, host ${String(h.protocol)}`);
+    if (!Number.isInteger(h.protocol)) throw new ProtocolError('bad host hello');
+    if (h.protocol !== own && opts.role !== 'control') throw new ProtocolError(`protocol mismatch: client ${own}, host ${String(h.protocol)}`);
     socket.write(encodeJson({ t: 'auth', proof: proof(secret, 'client' + h.nonce) }));
     const ok = asObject(await frames.next(), 'ok');
     if (!exactKeys(ok, ['t'])) throw new ProtocolError('bad ok');

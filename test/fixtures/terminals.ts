@@ -20,6 +20,8 @@ export function inProcess(t: Terminals): CockpitTerminals {
     write: async (id, data) => t.write(id, data),
     resize: async (id, cols, rows) => t.resize(id, cols, rows),
     attach: async (id, onData, onExit) => t.attach(id, onData, onExit),
+    host: async () => ({ running: true, version: 'test', readOnly: false }),
+    endHost: async () => true,
     close: () => {},
   };
 }

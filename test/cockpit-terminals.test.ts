@@ -13,7 +13,7 @@ import { Terminals, type PtyProcess, type SpawnPty } from '../src/host/terminals
 import { BdError, type ListedBead } from '../src/core/bd.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 import { inProcess } from './fixtures/terminals.ts';
-import type { CockpitTerminals } from '../src/host/client.ts';
+import { HostSkewError, skewMessage, type CockpitTerminals } from '../src/host/client.ts';
 
 const TOKEN = 'e'.repeat(64);
 const COOKIE = `strand_key=${TOKEN}`;
@@ -92,7 +92,19 @@ function gated(c: CockpitTerminals, gate?: Promise<void>, closes?: (() => void)[
 }
 
 /** A real server on 127.0.0.1 port 0 over the real Terminals class and a fake spawn, served async as the host serves them. */
-async function setup(t: TestContext, o: { maxSessions?: number; unavailable?: boolean; attachGate?: Promise<void>; attachCloses?: (() => void)[]; spawnError?: Error; listError?: Error } = {}) {
+async function setup(
+  t: TestContext,
+  o: {
+    maxSessions?: number;
+    unavailable?: boolean;
+    attachGate?: Promise<void>;
+    attachCloses?: (() => void)[];
+    spawnError?: Error;
+    listError?: Error;
+    /** Replaces parts of the terminals, as a host of another version answers. */
+    wrap?: (c: CockpitTerminals) => CockpitTerminals;
+  } = {},
+) {
   const ws = tmpDir('strand-term-');
   mkdirSync(join(ws, 'app'));
   const cfg = join(ws, 'config');
@@ -119,7 +131,7 @@ async function setup(t: TestContext, o: { maxSessions?: number; unavailable?: bo
   const hosts: string[] = [];
   // A UI folder that does not exist, so unknown paths get Fastify's own 404 on every PC.
   const uiDir = join(ws, 'no-ui');
-  const app = await createServer({ ctx, token: TOKEN, uiDir, allowedHosts: hosts, model: { invalidate() {} } as never, terminals: terminals && gated(inProcess(terminals), o.attachGate, o.attachCloses) });
+  const app = await createServer({ ctx, token: TOKEN, uiDir, allowedHosts: hosts, model: { invalidate() {} } as never, terminals: terminals && (o.wrap ?? ((c) => c))(gated(inProcess(terminals), o.attachGate, o.attachCloses)) });
   await app.listen({ host: '127.0.0.1', port: 0 });
   // Close even when an assertion fails, so a failing test cannot keep the process alive.
   t.after(() => app.close());
@@ -649,4 +661,44 @@ test('every terminal HTTP route needs the cookie and the cockpit Origin', async 
   assert.equal((await s.api(`/api/terminals/${SID}`, { method: 'DELETE', headers: noCookie })).status, 401);
   assert.equal((await s.api('/api/beads/t-1/session', { method: 'POST', body: { mode: 'work' }, headers: { origin: 'http://evil.test' } })).status, 403);
   assert.deepEqual(s.started, []);
+});
+
+test('GET /api/host reports the host; with no terminals it is not running', async (t) => {
+  const s = await setup(t);
+  assert.deepEqual(await (await s.api('/api/host')).json(), { running: true, version: 'test', readOnly: false });
+  const none = await setup(t, { unavailable: true });
+  assert.deepEqual(await (await none.api('/api/host')).json(), { running: false });
+});
+
+test('over an older host: GET /api/host is read-only with the message, a start is 409 with it, and End host ends it', async (t) => {
+  const message = skewMessage('0.9.0');
+  let ends = 0;
+  const s = await setup(t, {
+    wrap: (c) => ({
+      ...c,
+      host: async () => ({ running: true, version: '0.9.0', readOnly: true, message }),
+      start: async () => {
+        throw new HostSkewError('0.9.0');
+      },
+      endHost: async () => {
+        ends++;
+        return true;
+      },
+    }),
+  });
+  assert.deepEqual(await (await s.api('/api/host')).json(), { running: true, version: '0.9.0', readOnly: true, message });
+  const r = await s.start('t-1', { mode: 'work' });
+  assert.equal(r.status, 409);
+  assert.deepEqual(await r.json(), { error: message });
+  assert.equal(s.started.length, 0);
+  const end = await s.api('/api/host/end', { method: 'POST' });
+  assert.equal(end.status, 200);
+  assert.deepEqual(await end.json(), { ended: true });
+  assert.equal(ends, 1);
+});
+
+test('POST /api/host/end with no terminals ends nothing', async (t) => {
+  const s = await setup(t, { unavailable: true });
+  const end = await s.api('/api/host/end', { method: 'POST' });
+  assert.deepEqual(await end.json(), { ended: false });
 });

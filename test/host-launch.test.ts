@@ -13,7 +13,7 @@ import { ensureHost, findHost, pruneOtherCopies, sweepIfDead } from '../src/host
 import { COPY_ENTRIES, hostCopiesDir, PACKAGED_MARKER } from '../src/host/copy.ts';
 import { homeDir } from '../src/core/config.ts';
 import { ensurePrivateDir, hostFile, journalFile, lockFile, logFile, pipePath, runDir } from '../src/host/paths.ts';
-import { serverHandshake } from '../src/host/protocol.ts';
+import { PROTOCOL, serverHandshake } from '../src/host/protocol.ts';
 import { TerminalBusyError, TerminalLimitError } from '../src/host/terminals.ts';
 import { recordStart, sessionsFor } from '../src/core/sessions.ts';
 import { baseEnv, runWith } from './fixtures/env.ts';
@@ -428,6 +428,7 @@ function fakeClient(answer: (op: string) => HostResponse | Error, requests: stri
   let closed = false;
   return {
     version: 'test',
+    protocol: PROTOCOL,
     get closed() {
       return closed;
     },

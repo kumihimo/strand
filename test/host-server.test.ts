@@ -6,7 +6,7 @@ import { createConnection } from 'node:net';
 import { basename, join, sep } from 'node:path';
 import { Terminals, type PtyProcess, type SpawnPty } from '../src/host/terminals.ts';
 import { createHostServer } from '../src/host/server.ts';
-import { connectHost, type HostClient, type HostStream } from '../src/host/client.ts';
+import { connectHost, HostSkewError, HostTerminals, type HostClient, type HostStream } from '../src/host/client.ts';
 import { clientHandshake, encodeJson, MAX_FRAME } from '../src/host/protocol.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
@@ -59,7 +59,7 @@ class TestTerminals extends Terminals {
 }
 
 /** A real host server on a temp socket (a pipe on Windows) over the real Terminals and a fake spawn. */
-async function setup(t: TestContext, o: { maxSessions?: number; logThrowsOn?: RegExp } = {}) {
+async function setup(t: TestContext, o: { maxSessions?: number; logThrowsOn?: RegExp; onEnd?: () => void; protocol?: number; version?: string } = {}) {
   const started: Started[] = [];
   const logs: string[] = [];
   let changed = 0;
@@ -85,11 +85,14 @@ async function setup(t: TestContext, o: { maxSessions?: number; logThrowsOn?: Re
       if (o.logThrowsOn?.test(l)) throw new Error('log failed');
     },
     onSessionsChanged: () => changed++,
+    onEnd: o.onEnd,
+    protocol: o.protocol,
+    version: o.version,
   });
   await new Promise<void>((resolve) => host.server.listen(pipe, resolve));
   t.after(() => host.close());
-  const connect = async (role = 'control'): Promise<HostClient> => {
-    const c = await connectHost(pipe, { key: KEY }, role);
+  const connect = async (role = 'control', protocol?: number): Promise<HostClient> => {
+    const c = await connectHost(pipe, { key: KEY }, role, { protocol });
     t.after(() => c.close());
     return c;
   };
@@ -441,4 +444,75 @@ test('a client with the wrong key is refused at the handshake', async (t) => {
   await assert.rejects(connectHost(h.pipe, { key: 'f'.repeat(64) }, 'control'));
   const c = await h.connect();
   assert.equal((await c.request('ping')).ok, true);
+});
+
+test('end answers, then asks the host to stop', async (t) => {
+  let ended = 0;
+  const h = await setup(t, { onEnd: () => ended++ });
+  const c = await h.connect();
+  const r = await c.request('end');
+  assert.equal(r.ok, true);
+  await until(() => ended === 1);
+  assert.equal((await c.request('end', { extra: 1 })).code, 'invalid');
+});
+
+test('a control client of another protocol may only list and end', async (t) => {
+  let ended = 0;
+  const h = await setup(t, { onEnd: () => ended++ });
+  const older = await h.connect('control', 0);
+  const newer = await h.connect('control', 99);
+  for (const c of [older, newer]) {
+    const l = await c.request('list');
+    assert.equal(l.ok, true);
+    assert.deepEqual(l.terminals, []);
+    for (const op of ['ping', 'start', 'stop', 'typeLine', 'write', 'resize']) {
+      const r = await c.request(op);
+      assert.equal(r.ok, false, op);
+      assert.equal(r.code, 'invalid', op);
+      assert.match(r.error!, /another protocol/, op);
+    }
+  }
+  assert.equal(h.started.length, 0);
+  assert.equal((await newer.request('end')).ok, true);
+  await until(() => ended === 1);
+});
+
+test('a newer app lists an older host\'s sessions read-only and offers End host', async (t) => {
+  let ended = 0;
+  const h = await setup(t, { protocol: 0, version: '0.9.0', onEnd: () => ended++ });
+  // A session the older app started.
+  const old = await h.connect('control', 0);
+  const started = await old.request('start', { beadId: 'b-1', mode: 'work', cwd: h.cwd });
+  assert.equal(started.ok, true);
+  const id = (started.terminal as { id: string }).id;
+  const connect = () => connectHost(h.pipe, { key: KEY }, 'control');
+  const ht = new HostTerminals({ configDir: '', root: '', env: {}, ensure: connect, find: connect });
+  t.after(() => ht.close());
+
+  assert.deepEqual((await ht.list()).map((x) => x.id), [id]);
+  assert.equal((await ht.liveFor('b-1'))?.id, id);
+  const message = "These sessions run on Strand 0.9.0. End them to use this version's terminals.";
+  assert.deepEqual(await ht.host(), { running: true, version: '0.9.0', readOnly: true, message });
+  await assert.rejects(ht.start({ beadId: 'b-2', cwd: h.cwd, mode: 'work' }), (e: Error) => e instanceof HostSkewError && e.message === message);
+  assert.equal(await ht.kill(id), false);
+  assert.equal(await ht.write(id, 'x'), false);
+  assert.equal(await ht.resize(id, 100, 30), false);
+  assert.equal(await ht.typeLine('b-1', 'hi'), 0);
+  assert.equal(await ht.attach(id, () => {}, () => {}), undefined);
+  assert.equal(h.started.length, 1, 'nothing more started');
+  assert.equal(h.started[0]!.pty.written.length, 0, 'nothing typed into the old session');
+
+  assert.equal(await ht.endHost(), true);
+  await until(() => ended === 1);
+});
+
+test('HostTerminals.host says whether a host runs and whether it is this version', async (t) => {
+  const none = new HostTerminals({ configDir: '', root: '', env: {}, find: async () => undefined });
+  assert.deepEqual(await none.host(), { running: false });
+  assert.equal(await none.endHost(), false);
+  const h = await setup(t, { version: '1.2.3', onEnd: () => {} });
+  const connect = () => connectHost(h.pipe, { key: KEY }, 'control');
+  const ht = new HostTerminals({ configDir: '', root: '', env: {}, ensure: connect, find: connect });
+  t.after(() => ht.close());
+  assert.deepEqual(await ht.host(), { running: true, version: '1.2.3', readOnly: false });
 });

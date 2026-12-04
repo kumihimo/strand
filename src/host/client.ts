@@ -1,6 +1,6 @@
 import { createConnection, type Socket } from 'node:net';
 import { ensureHost, findHost } from './launch.ts';
-import { clientHandshake, encodeJson, validRole, type Frame, type FrameSource } from './protocol.ts';
+import { clientHandshake, encodeJson, FROZEN_OPS, PROTOCOL, validRole, type Frame, type FrameSource } from './protocol.ts';
 import { TerminalBusyError, TerminalLimitError, oneLine, type TerminalInfo, type TerminalMode } from './terminals.ts';
 
 /** How long a control request waits for its response by default. */
@@ -30,6 +30,8 @@ export type HostStream = {
 export type HostClient = {
   /** The host's version, from its handshake. */
   version: string;
+  /** The host's protocol. When it is not this client's, only the frozen ops (`list`, `end`) may be sent. */
+  protocol: number;
   /** Whether the connection has closed; every later request rejects. */
   readonly closed: boolean;
   /**
@@ -43,7 +45,7 @@ export type HostClient = {
 };
 
 /** Connect to `pipe` and complete the handshake for `role`. Rejects on a connect or handshake fault. */
-async function open(pipe: string, auth: HostAuth, role: string): Promise<{ socket: Socket; version: string; frames: FrameSource }> {
+async function open(pipe: string, auth: HostAuth, role: string, protocol?: number): Promise<{ socket: Socket; version: string; protocol: number; frames: FrameSource }> {
   const socket = createConnection(pipe);
   await new Promise<void>((resolve, reject) => {
     const fail = (e: Error) => reject(e);
@@ -53,18 +55,18 @@ async function open(pipe: string, auth: HostAuth, role: string): Promise<{ socke
       resolve();
     });
   });
-  const opts = 'key' in auth ? { key: auth.key, role } : { token: auth.token, session: auth.session, role };
-  const { version, frames } = await clientHandshake(socket, opts);
-  return { socket, version, frames };
+  const opts = 'key' in auth ? { key: auth.key, role, protocol } : { token: auth.token, session: auth.session, role, protocol };
+  const r = await clientHandshake(socket, opts);
+  return { socket, version: r.version, protocol: r.protocol, frames: r.frames };
 }
 
 /** Options for {@link connectHost}. */
-export type ConnectOptions = { requestTimeoutMs?: number };
+export type ConnectOptions = { requestTimeoutMs?: number; /** A test seam: the protocol to speak (default PROTOCOL). */ protocol?: number };
 
 /** Connect to the host at `pipe` as `role` (`control` or `session`). */
 export async function connectHost(pipe: string, auth: HostAuth, role: string, opts: ConnectOptions = {}): Promise<HostClient> {
   const timeoutMs = opts.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
-  const { socket, version, frames } = await open(pipe, auth, role);
+  const { socket, version, protocol, frames } = await open(pipe, auth, role, opts.protocol);
   type Pending = { resolve: (r: HostResponse) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
   const pending = new Map<number, Pending>();
   /** Ids that timed out: a late response to one is dropped, not taken as a fault. */
@@ -95,6 +97,7 @@ export async function connectHost(pipe: string, auth: HostAuth, role: string, op
 
   return {
     version,
+    protocol,
     get closed() {
       return closed !== undefined;
     },
@@ -113,7 +116,7 @@ export async function connectHost(pipe: string, auth: HostAuth, role: string, op
     },
     async stream(terminalId, h) {
       if (!('key' in auth)) throw new Error('a stream needs the host key');
-      const s = await open(pipe, auth, `stream:${terminalId}`);
+      const s = await open(pipe, auth, `stream:${terminalId}`, opts.protocol);
       let ended = false;
       const done = () => {
         if (ended) return;
@@ -154,6 +157,26 @@ export type HostStart = { beadId: string; cwd: string; mode: TerminalMode; sessi
 export type HostAttachment = { scrollback: Buffer; detach(): void };
 
 /**
+ * The session host as the cockpit shows it: none, or its version and whether this app may only read it. A
+ * host of another protocol (an older app's, after an update) is read-only, with the message to show beside
+ * End host.
+ */
+export type HostState = { running: false } | { running: true; version: string; readOnly: boolean; message?: string };
+
+/** What the cockpit shows over a host of another version: its sessions are read-only until it is ended. */
+export function skewMessage(version: string): string {
+  return `These sessions run on Strand ${version}. End them to use this version's terminals.`;
+}
+
+/** A start refused because the running host is of another version; its message is {@link skewMessage}. */
+export class HostSkewError extends Error {
+  constructor(version: string) {
+    super(skewMessage(version));
+    this.name = 'HostSkewError';
+  }
+}
+
+/**
  * The terminals as the cockpit's routes and work queue use them: every call is async. `HostTerminals`
  * is the real one; tests pass a fake over the in-process manager.
  */
@@ -167,6 +190,10 @@ export type CockpitTerminals = {
   write(id: string, data: string): Promise<boolean>;
   resize(id: string, cols: number, rows: number): Promise<boolean>;
   attach(id: string, onData: (chunk: Buffer) => void, onExit: (code: number) => void, onClose?: () => void): Promise<HostAttachment | undefined>;
+  /** The running host, if any; never starts one. */
+  host(): Promise<HostState>;
+  /** Ask the running host to end its sessions and stop; false when no host runs. */
+  endHost(): Promise<boolean>;
   close(): void;
 };
 
@@ -199,8 +226,9 @@ const RETRY = ['list', 'stop', 'resize'];
 /**
  * The session host's terminals, as the cockpit (or any client, RFC 0005 section 14) uses them. Every
  * call is async. Only `start` starts a host (through `ensureHost`); with no host, `list` is empty,
- * `typeLine` 0 and the others false or undefined. One control connection is kept and opened again
- * when it closed.
+ * `typeLine` 0 and the others false or undefined. A host of another protocol is read-only: `list` works,
+ * `start` throws a HostSkewError, and the rest answer as with no host (ADR 0037). One control connection is
+ * kept and opened again when it closed.
  */
 export class HostTerminals implements CockpitTerminals {
   readonly #ensure: () => Promise<HostClient>;
@@ -242,11 +270,15 @@ export class HostTerminals implements CockpitTerminals {
     return c;
   }
 
-  /** Send `op`; undefined when there is no host. A closed connection is opened again once for a safe op. */
+  /**
+   * Send `op`; undefined when there is no host, or when the host is of another protocol and `op` is not one
+   * every version keeps. A closed connection is opened again once for a safe op.
+   */
   async #call(op: string, body: Record<string, unknown>, start = false): Promise<HostResponse | undefined> {
     for (let attempt = 0; ; attempt++) {
       const c = await this.#connect(start);
       if (!c) return undefined;
+      if (c.protocol !== PROTOCOL && !FROZEN_OPS.includes(op)) return undefined;
       try {
         return await c.request(op, body);
       } catch (e) {
@@ -288,13 +320,44 @@ export class HostTerminals implements CockpitTerminals {
     return r.terminal as TerminalInfo;
   }
 
-  /** Send `start` once (never again on a new connection: it may have started). A transport fault is a HostUnavailableError. */
+  /**
+   * Send `start` once (never again on a new connection: it may have started). A transport fault is a
+   * HostUnavailableError; a host of another protocol, a HostSkewError.
+   */
   async #startOnce(o: HostStart): Promise<HostResponse> {
+    let c: HostClient | undefined;
+    try {
+      c = await this.#connect(true);
+    } catch (e) {
+      throw new HostUnavailableError(oneLine(e));
+    }
+    if (c && c.protocol !== PROTOCOL) throw new HostSkewError(c.version);
     try {
       return (await this.#call('start', { ...o }, true))!;
     } catch (e) {
       throw new HostUnavailableError(oneLine(e));
     }
+  }
+
+  async host(): Promise<HostState> {
+    let c: HostClient | undefined;
+    try {
+      c = await this.#connect(false);
+    } catch {
+      c = undefined;
+    }
+    if (!c) return { running: false };
+    if (c.protocol === PROTOCOL) return { running: true, version: c.version, readOnly: false };
+    return { running: true, version: c.version, readOnly: true, message: skewMessage(c.version) };
+  }
+
+  /** Send `end`, which every version keeps, and let go of the connection the stop closes. */
+  async endHost(): Promise<boolean> {
+    const r = await this.#call('end', {});
+    if (!r) return false;
+    if (!r.ok) throw refusal(r);
+    this.close();
+    return true;
   }
 
   /** Let go of a stopping host and wait until it no longer answers; a HostUnavailableError when it still does after the wait. */
@@ -357,7 +420,7 @@ export class HostTerminals implements CockpitTerminals {
   ): Promise<HostAttachment | undefined> {
     if (!validRole(`stream:${id}`)) return undefined;
     const c = await this.#connect(false);
-    if (!c) return undefined;
+    if (!c || c.protocol !== PROTOCOL) return undefined;
     let stream: HostStream | undefined;
     let detached = false;
     const detach = () => {
