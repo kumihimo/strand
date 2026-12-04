@@ -7,7 +7,10 @@ import { closeSync, linkSync, openSync, readFileSync, renameSync, rmSync, statSy
 import { createConnection } from 'node:net';
 import { userInfo } from 'node:os';
 import path from 'node:path';
+import { homeDir } from '../core/config.ts';
+import { vendorExe } from '../core/vendor.ts';
 import { connectHost, type HostClient } from './client.ts';
+import { ensureHostCopy, hostCopiesDir, isPackaged, pruneHostCopies, rootVersion } from './copy.ts';
 import { readHostFile, removeHostFile } from './hostfile.ts';
 import { pidAlive, sweepDeadHosts } from './journal.ts';
 import { createLog } from './log.ts';
@@ -29,11 +32,14 @@ export type SpawnHost = (command: string, args: string[], options: SpawnOptions)
 /** Options for {@link ensureHost}. */
 export type EnsureHostOptions = {
   configDir: string;
-  /** The folder holding `src/host/run.ts` and `src/cli/strand.ts`. */
+  /**
+   * The folder holding `src/host/run.ts` and `src/cli/strand.ts`. In a packaged app (see `isPackaged`) the host
+   * runs from its per-version copy of this folder instead (ADR 0037).
+   */
   root: string;
   /** The host's environment, and where the pipe path is derived from. */
   env: NodeJS.ProcessEnv;
-  /** The Node that runs the host (default `process.execPath`). */
+  /** The Node that runs the host (default: the copy's bundled Node when packaged, else `process.execPath`). */
   node?: string;
   spawn?: SpawnHost;
   platform?: NodeJS.Platform;
@@ -169,14 +175,14 @@ async function spawnHost(o: EnsureHostOptions, platform: NodeJS.Platform, waitMs
   const ready = await find();
   if (ready) return ready;
   const configDir = path.resolve(o.configDir);
-  const root = path.resolve(o.root);
   const log = logFile(configDir);
-  createLog(log)(`launcher ${process.pid}: starting the host`);
+  const { root, node, packaged } = hostRuntime(o, platform);
+  createLog(log)(`launcher ${process.pid}: starting the host from ${root}`);
   const fd = openSync(log, 'a', 0o600);
   let child: ChildProcess;
   try {
     const spawn = o.spawn ?? ((cmd, args, opts) => nodeSpawn(cmd, args, opts));
-    child = spawn(o.node ?? process.execPath, [path.join(root, 'src', 'host', 'run.ts'), '--config-dir', configDir, '--root', root], {
+    child = spawn(node, [path.join(root, 'src', 'host', 'run.ts'), '--config-dir', configDir, '--root', root], {
       detached: true,
       windowsHide: true,
       stdio: ['ignore', fd, fd],
@@ -194,10 +200,47 @@ async function spawnHost(o: EnsureHostOptions, platform: NodeJS.Platform, waitMs
   const deadline = Date.now() + waitMs;
   for (;;) {
     const c = await find();
-    if (c) return c;
+    if (c) {
+      if (packaged) pruneOtherCopies({ configDir, root: o.root, env: o.env, platform });
+      return c;
+    }
     if (ended !== undefined) throw new Error(`The session host ${ended} before it answered; see ${log}`);
     if (Date.now() >= deadline) throw new Error(`The session host did not answer within ${waitMs} ms; see ${log}`);
     await sleep(POLL_MS);
+  }
+}
+
+/**
+ * Where the host runs from. A checkout: `root` itself and this Node. A packaged app: its per-version copy, made
+ * now when it is not complete, and the copy's bundled Node, so nothing the host or a session loads stays in the
+ * install folder (ADR 0037).
+ */
+function hostRuntime(o: EnsureHostOptions, platform: NodeJS.Platform): { root: string; node: string; packaged: boolean } {
+  const root = path.resolve(o.root);
+  if (!isPackaged(root)) return { root, node: o.node ?? process.execPath, packaged: false };
+  const copy = ensureHostCopy({ root, base: copiesDir(o.env, platform), version: rootVersion(root) });
+  return { root: copy, node: o.node ?? vendorExe('node', copy, platform), packaged: true };
+}
+
+const copiesDir = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => hostCopiesDir(platform, env, homeDir(env, platform));
+
+/**
+ * In a packaged app, delete the host copies of every version except this app's and that of the live host
+ * `host.json` names. Returns the names deleted; a checkout deletes nothing. Never throws: a copy that cannot go
+ * is logged to the host log and tried again next time.
+ */
+export function pruneOtherCopies(o: { configDir: string; root: string; env: NodeJS.ProcessEnv; platform?: NodeJS.Platform }): string[] {
+  const log = createLog(logFile(o.configDir));
+  try {
+    const root = path.resolve(o.root);
+    if (!isPackaged(root)) return [];
+    const keep = [rootVersion(root)];
+    const live = readHostFile(hostFile(o.configDir));
+    if (live && pidAlive(live.pid)) keep.push(live.version);
+    return pruneHostCopies({ base: copiesDir(o.env, o.platform ?? process.platform), keep, log });
+  } catch (e) {
+    log(`could not prune the host copies: ${(e as Error).message}`);
+    return [];
   }
 }
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import afterPack from '../scripts/after-pack.ts';
 import { tmpDir } from './fixtures/tmp.ts';
@@ -33,6 +33,7 @@ test('AT-3 afterPack rewrites the packaged hooks.json to the bundled Node', asyn
       assert.ok(cmds.length >= 7);
       for (const c of cmds) assert.ok(c.startsWith(`"\${CLAUDE_PLUGIN_ROOT}/vendor/node/${exe}" "\${CLAUDE_PLUGIN_ROOT}/`), c);
       assert.ok(!cmds.some((c) => /^node /.test(c)));
+      assert.ok(existsSync(path.join(out, 'resources', 'app', 'packaged')), 'the app is marked as packaged, so its host runs from a copy');
     } finally {
       rmSync(out, { recursive: true, force: true });
     }

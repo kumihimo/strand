@@ -9,7 +9,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { connectHost, HostTerminals, HostUnavailableError, type HostClient, type HostResponse } from '../src/host/client.ts';
 import { readHostFile } from '../src/host/hostfile.ts';
 import { readJournal, writeJournal } from '../src/host/journal.ts';
-import { ensureHost, findHost, sweepIfDead } from '../src/host/launch.ts';
+import { ensureHost, findHost, pruneOtherCopies, sweepIfDead } from '../src/host/launch.ts';
+import { COPY_ENTRIES, hostCopiesDir, PACKAGED_MARKER } from '../src/host/copy.ts';
+import { homeDir } from '../src/core/config.ts';
 import { ensurePrivateDir, hostFile, journalFile, lockFile, logFile, pipePath, runDir } from '../src/host/paths.ts';
 import { serverHandshake } from '../src/host/protocol.ts';
 import { TerminalBusyError, TerminalLimitError } from '../src/host/terminals.ts';
@@ -23,8 +25,8 @@ const HOSTFILE = pathToFileURL(join(REPO, 'src', 'host', 'hostfile.ts')).href;
 const RUN = pathToFileURL(join(REPO, 'src', 'host', 'run.ts')).href;
 const posix = process.platform !== 'win32';
 
-/** A fake `strand.ts`: says it is ready, then waits. */
-const FAKE_CLI = "console.log('READY');\nsetInterval(() => {}, 1000);\n";
+/** A fake `strand.ts`: says it is ready and where it runs from, then waits. */
+const FAKE_CLI = "console.log('READY ' + import.meta.filename);\nsetInterval(() => {}, 1000);\n";
 
 type Sandbox = { configDir: string; trackerDir: string; root: string; cwd: string; env: NodeJS.ProcessEnv; pids: Set<number> };
 
@@ -58,6 +60,8 @@ function sandbox(t: TestContext, extraEnv: NodeJS.ProcessEnv = {}): Sandbox {
     APPDATA: join(home, 'AppData'),
     XDG_CONFIG_HOME: join(home, '.config'),
     XDG_RUNTIME_DIR: runtime,
+    XDG_DATA_HOME: join(home, '.local', 'share'),
+    LOCALAPPDATA: join(home, 'AppData', 'Local'),
     STRAND_CONFIG_DIR: configDir,
     STRAND_WORKSPACE: cwd,
     ...extraEnv,
@@ -489,4 +493,59 @@ test('HostTerminals.start maps a host that cannot be reached or a closed connect
   const refused = new HostTerminals({ configDir: '', root: '', env: {}, ensure: async () => fakeClient(() => ({ id: 1, ok: false, code: 'invalid', error: 'bad bead id' })) });
   t.after(() => refused.close());
   await assert.rejects(refused.start(START), (e: Error) => !(e instanceof HostUnavailableError) && /bad bead id/.test(e.message));
+});
+
+/** Make the sandbox's fake root look like an installed app: every copy entry, a version and the packaged marker. */
+function packaged(sb: Sandbox, version = '1.2.3'): void {
+  writeFileSync(join(sb.root, 'package.json'), JSON.stringify({ name: 'strand', version }));
+  for (const e of COPY_ENTRIES) if (e !== 'package.json') mkdirSync(join(sb.root, e), { recursive: true });
+  writeFileSync(join(sb.root, PACKAGED_MARKER), '');
+}
+
+const copiesOf = (sb: Sandbox) => hostCopiesDir(process.platform, sb.env, homeDir(sb.env));
+
+test('a packaged host and its sessions run from the per-version copy, never from the install folder', async (t) => {
+  const sb = sandbox(t);
+  packaged(sb);
+  const base = copiesOf(sb);
+  mkdirSync(join(base, '1.0.0'), { recursive: true });
+  // The bundled Node is a stand-in here, so the test's own Node runs the host.
+  const c = await ensureHost({ configDir: sb.configDir, root: sb.root, env: sb.env, node: process.execPath });
+  t.after(() => c.close());
+  const copy = join(base, '1.2.3');
+  assert.ok(existsSync(join(copy, 'complete')));
+  assert.ok(readFileSync(logFile(sb.configDir), 'utf8').includes(`starting the host from ${copy}\n`));
+  assert.deepEqual(readdirSync(base).sort(), ['1.2.3'], 'the copy of another version is deleted once no host runs from it');
+  const ht = new HostTerminals({ configDir: sb.configDir, root: sb.root, env: sb.env, ensure: async () => c });
+  t.after(() => ht.close());
+  const info = await ht.start({ beadId: 'b-1', cwd: sb.cwd, mode: 'work' });
+  let text = '';
+  const a = await ht.attach(info.id, (b) => (text += b.toString('utf8')), () => {});
+  assert.ok(a);
+  t.after(() => a.detach());
+  await until(() => /READY/.test(a.scrollback.toString('utf8') + text));
+  const ran = /READY (.+?)\r?\n/.exec(a.scrollback.toString('utf8') + text)![1]!;
+  assert.equal(ran, join(copy, 'src', 'cli', 'strand.ts'));
+});
+
+test('a checkout runs the host from the checkout, with no copy', async (t) => {
+  const sb = sandbox(t);
+  const c = await ensureHost({ configDir: sb.configDir, root: sb.root, env: sb.env });
+  t.after(() => c.close());
+  assert.equal(existsSync(copiesOf(sb)), false);
+  assert.ok(readFileSync(logFile(sb.configDir), 'utf8').includes(`starting the host from ${sb.root}\n`));
+});
+
+test('pruneOtherCopies keeps this version and a live host\'s, deletes the rest, and does nothing in a checkout', async (t) => {
+  const sb = sandbox(t);
+  const base = copiesOf(sb);
+  for (const v of ['0.8.0', '0.9.0', '1.2.3']) mkdirSync(join(base, v), { recursive: true });
+  assert.deepEqual(pruneOtherCopies({ configDir: sb.configDir, root: sb.root, env: sb.env }), [], 'a checkout deletes nothing');
+  packaged(sb);
+  const hostInfo = (pid: number) => ({ protocol: 1, version: '0.9.0', pid, key: 'a'.repeat(64), id: 'b'.repeat(32), startedAt: new Date().toISOString() });
+  writeFileSync(hostFile(sb.configDir), JSON.stringify(hostInfo(livePid(sb))));
+  assert.deepEqual(pruneOtherCopies({ configDir: sb.configDir, root: sb.root, env: sb.env }), ['0.8.0']);
+  writeFileSync(hostFile(sb.configDir), JSON.stringify(hostInfo(await deadPid(sb))));
+  assert.deepEqual(pruneOtherCopies({ configDir: sb.configDir, root: sb.root, env: sb.env }), ['0.9.0']);
+  assert.deepEqual(readdirSync(base), ['1.2.3']);
 });

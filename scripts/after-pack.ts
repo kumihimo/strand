@@ -1,8 +1,10 @@
 // electron-builder's afterPack step (ADR 0031): checks the packaged app carries the tools fetched for its
-// platform, and points the packaged plugin's hooks at the bundled Node. The checkout's hooks.json is untouched.
+// platform, points the packaged plugin's hooks at the bundled Node and marks the app as packaged. The checkout's
+// hooks.json is untouched.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { vendorExe } from '../src/core/vendor.ts';
+import { PACKAGED_MARKER } from '../src/host/copy.ts';
 import { rewriteHooks } from './hooks-rewrite.ts';
 
 export default async function afterPack(context: { appOutDir: string; electronPlatformName: string }): Promise<void> {
@@ -23,4 +25,6 @@ export default async function afterPack(context: { appOutDir: string; electronPl
   }
   const hooks = path.join(app, 'hooks', 'hooks.json');
   writeFileSync(hooks, rewriteHooks(readFileSync(hooks, 'utf8'), platform));
+  // Marks an installed app, whose session host runs from a per-version copy (ADR 0037); a checkout has none.
+  writeFileSync(path.join(app, PACKAGED_MARKER), '');
 }
