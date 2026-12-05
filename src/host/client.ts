@@ -161,7 +161,8 @@ export type HostAttachment = { scrollback: Buffer; detach(): void };
  * host of another protocol (an older app's, after an update) is read-only, with the message to show beside
  * End host.
  */
-export type HostState = { running: false } | { running: true; version: string; readOnly: boolean; message?: string };
+/** `preparing`: no host answers yet, and a start is making the per-version copy it will run from. */
+export type HostState = { running: false; preparing?: true } | { running: true; version: string; readOnly: boolean; message?: string };
 
 /** What the cockpit shows over a host of another version: its sessions are read-only until it is ended. */
 export function skewMessage(version: string): string {
@@ -231,21 +232,26 @@ const RETRY = ['list', 'stop', 'resize'];
  * kept and opened again when it closed.
  */
 export class HostTerminals implements CockpitTerminals {
-  readonly #ensure: () => Promise<HostClient>;
+  readonly #ensure: (onPreparing: (preparing: boolean) => void) => Promise<HostClient>;
   readonly #find: () => Promise<HostClient | undefined>;
   readonly #goneWaitMs: number;
   #client: HostClient | undefined;
+  /** Starts of this cockpit now making the per-version copy. */
+  #preparing = 0;
+  readonly #onPreparing = (v: boolean): void => {
+    this.#preparing += v ? 1 : -1;
+  };
 
   constructor(o: {
     configDir: string;
     root: string;
     env: NodeJS.ProcessEnv;
-    ensure?: () => Promise<HostClient>;
+    ensure?: (onPreparing: (preparing: boolean) => void) => Promise<HostClient>;
     find?: () => Promise<HostClient | undefined>;
     /** How long `start` waits for a stopping host to go (default 10 s). */
     goneWaitMs?: number;
   }) {
-    this.#ensure = o.ensure ?? (() => ensureHost({ configDir: o.configDir, root: o.root, env: o.env }));
+    this.#ensure = o.ensure ?? ((onPreparing) => ensureHost({ configDir: o.configDir, root: o.root, env: o.env, onPreparing }));
     this.#find = o.find ?? (() => findHost(o.configDir, o.env));
     this.#goneWaitMs = o.goneWaitMs ?? 10_000;
   }
@@ -258,7 +264,7 @@ export class HostTerminals implements CockpitTerminals {
   async #connect(start: boolean): Promise<HostClient | undefined> {
     const now = this.#open();
     if (now) return now;
-    const c = start ? await this.#ensure() : await this.#find();
+    const c = start ? await this.#ensure(this.#onPreparing) : await this.#find();
     if (!c) return undefined;
     // Another call may have connected meanwhile: keep one connection.
     const other = this.#open();
@@ -346,7 +352,7 @@ export class HostTerminals implements CockpitTerminals {
     } catch {
       c = undefined;
     }
-    if (!c) return { running: false };
+    if (!c) return this.#preparing > 0 ? { running: false, preparing: true } : { running: false };
     if (c.protocol === PROTOCOL) return { running: true, version: c.version, readOnly: false };
     return { running: true, version: c.version, readOnly: true, message: skewMessage(c.version) };
   }

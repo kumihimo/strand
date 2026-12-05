@@ -2,7 +2,8 @@
 // sessions outlive the app, so they must not hold files in the install folder that an update replaces, nor run
 // from an AppImage mount that goes when the app quits. A checkout has no copy.
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { cp, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pidAlive } from './journal.ts';
 
@@ -60,11 +61,12 @@ export function rootVersion(root: string): string {
 const notBin = (src: string): boolean => path.basename(src) !== '.bin' || path.basename(path.dirname(src)) !== 'node_modules';
 
 /**
- * `<base>/<version>`, complete. A complete copy is used as it is. Otherwise every entry is copied into a new
- * folder beside it, `complete` is written last and the folder renamed into place, replacing an incomplete one.
- * Throws when the app lacks an entry, leaving no folder.
+ * `<base>/<version>`, complete. A complete copy is used as it is. Otherwise `onCopy` is called, every entry is
+ * copied into a new folder beside it, `complete` is written last and the folder renamed into place, replacing an
+ * incomplete one. The copy is asynchronous: it runs in the cockpit server, and a few hundred MB must not stall it.
+ * Rejects when the app lacks an entry, leaving no folder.
  */
-export function ensureHostCopy(o: { root: string; base: string; version: string }): string {
+export async function ensureHostCopy(o: { root: string; base: string; version: string; onCopy?: () => void }): Promise<string> {
   if (!VERSION.test(o.version)) throw new Error(`not a version: ${o.version}`);
   const dir = path.join(o.base, o.version);
   const done = () => existsSync(path.join(dir, COMPLETE));
@@ -72,22 +74,23 @@ export function ensureHostCopy(o: { root: string; base: string; version: string 
   for (const e of COPY_ENTRIES) {
     if (!existsSync(path.join(o.root, e))) throw new Error(`the app at ${o.root} has no ${e} to copy for the session host`);
   }
+  o.onCopy?.();
   const tmp = path.join(o.base, `.${o.version}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`);
   try {
-    for (const e of COPY_ENTRIES) cpSync(path.join(o.root, e), path.join(tmp, e), { recursive: true, verbatimSymlinks: true, filter: notBin });
-    writeFileSync(path.join(tmp, COMPLETE), JSON.stringify({ version: o.version, from: o.root, at: new Date().toISOString() }) + '\n');
+    for (const e of COPY_ENTRIES) await cp(path.join(o.root, e), path.join(tmp, e), { recursive: true, verbatimSymlinks: true, filter: notBin });
+    await writeFile(path.join(tmp, COMPLETE), JSON.stringify({ version: o.version, from: o.root, at: new Date().toISOString() }) + '\n');
     // A launcher of another config dir may have finished meanwhile: keep its copy.
     if (done()) return dir;
-    rmSync(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
     try {
-      renameSync(tmp, dir);
+      await rename(tmp, dir);
     } catch (e) {
       if (done()) return dir;
       throw e;
     }
     return dir;
   } finally {
-    rmSync(tmp, { recursive: true, force: true });
+    await rm(tmp, { recursive: true, force: true });
   }
 }
 

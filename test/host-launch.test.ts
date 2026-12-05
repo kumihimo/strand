@@ -496,6 +496,31 @@ test('HostTerminals.start maps a host that cannot be reached or a closed connect
   await assert.rejects(refused.start(START), (e: Error) => !(e instanceof HostUnavailableError) && /bad bead id/.test(e.message));
 });
 
+test('HostTerminals.host says preparing while a start makes the copy, and not after', async (t) => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const fresh = fakeClient(() => ({ id: 1, ok: true, terminal: STARTED }));
+  const ht = new HostTerminals({
+    configDir: '',
+    root: '',
+    env: {},
+    ensure: async (onPreparing) => {
+      onPreparing(true);
+      await gate;
+      onPreparing(false);
+      return fresh;
+    },
+    find: async () => undefined,
+  });
+  t.after(() => ht.close());
+  const started = ht.start(START);
+  await until(async () => ((await ht.host()) as { preparing?: boolean }).preparing === true);
+  assert.deepEqual(await ht.host(), { running: false, preparing: true });
+  release();
+  await started;
+  assert.equal(((await ht.host()) as { preparing?: boolean }).preparing, undefined);
+});
+
 /** Make the sandbox's fake root look like an installed app: every copy entry, a version and the packaged marker. */
 function packaged(sb: Sandbox, version = '1.2.3'): void {
   writeFileSync(join(sb.root, 'package.json'), JSON.stringify({ name: 'strand', version }));
@@ -529,11 +554,28 @@ test('a packaged host and its sessions run from the per-version copy, never from
   assert.equal(ran, join(copy, 'src', 'cli', 'strand.ts'));
 });
 
+test('a packaged start reports preparing around the copy, made before the start lock; a ready copy reports nothing', async (t) => {
+  const sb = sandbox(t);
+  packaged(sb);
+  const events: string[] = [];
+  const onPreparing = (v: boolean) => events.push(`${v}${existsSync(lockFile(sb.configDir)) ? ' locked' : ''}`);
+  const c = await ensureHost({ configDir: sb.configDir, root: sb.root, env: sb.env, node: process.execPath, onPreparing });
+  assert.deepEqual(events, ['true', 'false'], 'the copy runs outside the 30 s start lock');
+  await c.request('end').catch(() => undefined);
+  c.close();
+  await until(async () => (await findHost(sb.configDir, sb.env)) === undefined);
+  const again = await ensureHost({ configDir: sb.configDir, root: sb.root, env: sb.env, node: process.execPath, onPreparing });
+  t.after(() => again.close());
+  assert.deepEqual(events, ['true', 'false'], 'a complete copy is not prepared again');
+});
+
 test('a checkout runs the host from the checkout, with no copy', async (t) => {
   const sb = sandbox(t);
-  const c = await ensureHost({ configDir: sb.configDir, root: sb.root, env: sb.env });
+  const events: boolean[] = [];
+  const c = await ensureHost({ configDir: sb.configDir, root: sb.root, env: sb.env, onPreparing: (v) => events.push(v) });
   t.after(() => c.close());
   assert.equal(existsSync(copiesOf(sb)), false);
+  assert.deepEqual(events, []);
   assert.ok(readFileSync(logFile(sb.configDir), 'utf8').includes(`starting the host from ${sb.root}\n`));
 });
 

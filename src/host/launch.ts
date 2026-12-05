@@ -49,7 +49,12 @@ export type EnsureHostOptions = {
   waitMs?: number;
   /** A test seam: called after a lock was judged stale and before it is cleared. */
   beforeClear?: () => void;
+  /** Called with true when a packaged start begins making its per-version copy, and with false when that ends. */
+  onPreparing?: (preparing: boolean) => void;
 };
+
+/** Where and with which Node the host runs: the checkout, or a packaged app's per-version copy. */
+type Runtime = { root: string; node: string; packaged: boolean };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -169,14 +174,14 @@ function takeOrClear(file: string, now: () => number, cleared: { done: boolean }
 }
 
 /** With the lock held: spawn the host detached, its output to the host log, and wait for it to answer. */
-async function spawnHost(o: EnsureHostOptions, platform: NodeJS.Platform, waitMs: number): Promise<HostClient> {
+async function spawnHost(o: EnsureHostOptions, platform: NodeJS.Platform, waitMs: number, runtime: Runtime): Promise<HostClient> {
   const find = () => findHost(o.configDir, o.env, platform);
   // Another launcher may have finished between our first look and the lock.
   const ready = await find();
   if (ready) return ready;
   const configDir = path.resolve(o.configDir);
   const log = logFile(configDir);
-  const { root, node, packaged } = hostRuntime(o, platform);
+  const { root, node, packaged } = runtime;
   createLog(log)(`launcher ${process.pid}: starting the host from ${root}`);
   const fd = openSync(log, 'a', 0o600);
   let child: ChildProcess;
@@ -215,11 +220,24 @@ async function spawnHost(o: EnsureHostOptions, platform: NodeJS.Platform, waitMs
  * now when it is not complete, and the copy's bundled Node, so nothing the host or a session loads stays in the
  * install folder (ADR 0037).
  */
-function hostRuntime(o: EnsureHostOptions, platform: NodeJS.Platform): { root: string; node: string; packaged: boolean } {
+async function hostRuntime(o: EnsureHostOptions, platform: NodeJS.Platform): Promise<Runtime> {
   const root = path.resolve(o.root);
   if (!isPackaged(root)) return { root, node: o.node ?? process.execPath, packaged: false };
-  const copy = ensureHostCopy({ root, base: copiesDir(o.env, platform), version: rootVersion(root) });
-  return { root: copy, node: o.node ?? vendorExe('node', copy, platform), packaged: true };
+  let copying = false;
+  try {
+    const copy = await ensureHostCopy({
+      root,
+      base: copiesDir(o.env, platform),
+      version: rootVersion(root),
+      onCopy: () => {
+        copying = true;
+        o.onPreparing?.(true);
+      },
+    });
+    return { root: copy, node: o.node ?? vendorExe('node', copy, platform), packaged: true };
+  } finally {
+    if (copying) o.onPreparing?.(false);
+  }
 }
 
 const copiesDir = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => hostCopiesDir(platform, env, homeDir(env, platform));
@@ -251,6 +269,9 @@ async function launch(o: EnsureHostOptions): Promise<HostClient> {
   const find = () => findHost(o.configDir, o.env, platform);
   const running = await find();
   if (running) return running;
+  // The copy can take longer than a stale lock's 30 s on a slow disk: make it before taking the lock. Two
+  // launchers copying at once is safe, since each copies into a folder of its own and renames it into place.
+  const runtime = await hostRuntime(o, platform);
   ensurePrivateDir(runDir(o.configDir));
   const file = lockFile(o.configDir);
   const cleared = { done: false };
@@ -259,7 +280,7 @@ async function launch(o: EnsureHostOptions): Promise<HostClient> {
     const l = takeOrClear(file, now, cleared, o.beforeClear);
     if (l.taken) {
       try {
-        return await spawnHost(o, platform, waitMs);
+        return await spawnHost(o, platform, waitMs, runtime);
       } finally {
         releaseLock(file, l.body);
       }

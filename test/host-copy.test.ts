@@ -43,10 +43,10 @@ test('isPackaged needs the marker; rootVersion reads a plain version and refuses
   }
 });
 
-test('ensureHostCopy copies every entry, leaves the marker, the UI and .bin out, and writes complete last', () => {
+test('ensureHostCopy copies every entry, leaves the marker, the UI and .bin out, and writes complete last', async () => {
   const root = installed();
   const base = path.join(tmpDir('strand-cdata-'), 'strand', 'host');
-  const dir = ensureHostCopy({ root, base, version: '1.2.3' });
+  const dir = await ensureHostCopy({ root, base, version: '1.2.3' });
   assert.equal(dir, path.join(base, '1.2.3'));
   for (const e of COPY_ENTRIES) assert.ok(existsSync(path.join(dir, e)), e);
   assert.equal(readFileSync(path.join(dir, 'vendor', 'node', 'file.txt'), 'utf8'), 'vendor/node');
@@ -57,33 +57,46 @@ test('ensureHostCopy copies every entry, leaves the marker, the UI and .bin out,
   assert.deepEqual(readdirSync(base), ['1.2.3']);
 });
 
-test('a complete copy is used as it is', () => {
+test('a complete copy is used as it is, without copying', async () => {
   const root = installed();
   const base = tmpDir('strand-cdata-');
-  const dir = ensureHostCopy({ root, base, version: '1.2.3' });
+  const dir = await ensureHostCopy({ root, base, version: '1.2.3' });
   writeFileSync(path.join(dir, 'src', 'file.txt'), 'kept');
-  assert.equal(ensureHostCopy({ root, base, version: '1.2.3' }), dir);
+  let copied = 0;
+  assert.equal(await ensureHostCopy({ root, base, version: '1.2.3', onCopy: () => copied++ }), dir);
+  assert.equal(copied, 0);
   assert.equal(readFileSync(path.join(dir, 'src', 'file.txt'), 'utf8'), 'kept');
 });
 
-test('a copy without its complete marker is deleted and copied again', () => {
+test('a copy without its complete marker is deleted and copied again', async () => {
   const root = installed();
   const base = tmpDir('strand-cdata-');
   const dir = path.join(base, '1.2.3');
   mkdirSync(path.join(dir, 'src'), { recursive: true });
   writeFileSync(path.join(dir, 'src', 'file.txt'), 'half');
   writeFileSync(path.join(dir, 'stray'), 'x');
-  ensureHostCopy({ root, base, version: '1.2.3' });
+  let copied = 0;
+  await ensureHostCopy({ root, base, version: '1.2.3', onCopy: () => copied++ });
+  assert.equal(copied, 1);
   assert.equal(readFileSync(path.join(dir, 'src', 'file.txt'), 'utf8'), 'src');
   assert.ok(!existsSync(path.join(dir, 'stray')));
   assert.ok(existsSync(path.join(dir, 'complete')));
 });
 
-test('ensureHostCopy refuses an app that lacks an entry, and leaves no folder behind', () => {
+test('ensureHostCopy leaves the event loop free while it copies', async () => {
+  const root = installed();
+  const base = tmpDir('strand-cdata-');
+  let turned = false;
+  setImmediate(() => (turned = true));
+  await ensureHostCopy({ root, base, version: '1.2.3' });
+  assert.ok(turned, 'a copy of hundreds of MB must not block the cockpit server');
+});
+
+test('ensureHostCopy refuses an app that lacks an entry, and leaves no folder behind', async () => {
   const base = tmpDir('strand-cdata-');
   const lacking = tmpDir('strand-clack-');
   writeFileSync(path.join(lacking, 'package.json'), JSON.stringify({ version: '1.2.3' }));
-  assert.throws(() => ensureHostCopy({ root: lacking, base, version: '1.2.3' }), /src/);
+  await assert.rejects(ensureHostCopy({ root: lacking, base, version: '1.2.3' }), /src/);
   assert.deepEqual(readdirSync(base), []);
 });
 
