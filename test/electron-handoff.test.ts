@@ -138,18 +138,32 @@ test('nodeStartError says which Node could not start and what to do', () => {
 });
 
 test('serverEnv drops what would make Node behave as Electron or carry Electron flags, and keeps the rest', () => {
-  const env = serverEnv({ PATH: '/bin', STRAND_CONFIG_DIR: '/c', ELECTRON_RUN_AS_NODE: '1', ELECTRON_NO_ATTACH_CONSOLE: '1', electron_enable_logging: '1' });
+  const env = serverEnv({ PATH: '/bin', STRAND_CONFIG_DIR: '/c', ELECTRON_RUN_AS_NODE: '1', ELECTRON_NO_ATTACH_CONSOLE: '1', electron_enable_logging: '1' }, { packaged: true });
   assert.deepEqual(env, { PATH: '/bin', STRAND_CONFIG_DIR: '/c' });
+});
+
+test('serverEnv marks an unpacked build\'s server as dev, and a packaged build\'s never', () => {
+  assert.deepEqual(serverEnv({ PATH: '/bin' }, { packaged: false }), { PATH: '/bin', STRAND_DEV: '1' });
+  // Started from a dev cockpit's terminal, the installed app must still be the installed app.
+  assert.deepEqual(serverEnv({ PATH: '/bin', STRAND_DEV: '1' }, { packaged: true }), { PATH: '/bin' });
 });
 
 test('userDataDir stays out of the strand config folder on every OS, case-insensitively', () => {
   for (const appData of ['/home/u/.config', 'C:\\Users\\u\\AppData\\Roaming', '/Users/u/Library/Application Support']) {
-    const p = userDataDir(appData);
-    const name = p.slice(appData.length + 1);
-    assert.ok(p.startsWith(appData));
-    assert.notEqual(name.toLowerCase(), 'strand');
-    assert.doesNotMatch(name, /[\\/]/);
+    for (const packaged of [true, false]) {
+      const p = userDataDir(appData, { packaged });
+      const name = p.slice(appData.length + 1);
+      assert.ok(p.startsWith(appData));
+      assert.notEqual(name.toLowerCase(), 'strand');
+      assert.doesNotMatch(name, /[\\/]/);
+    }
   }
+});
+
+test('an unpacked build has a profile of its own, so it runs beside the installed app', () => {
+  assert.equal(userDataDir('/home/u/.config', { packaged: true }), '/home/u/.config/strand-desktop');
+  assert.equal(userDataDir('/home/u/.config', { packaged: false }), '/home/u/.config/strand-desktop-dev');
+  assert.equal(userDataDir('C:\\Users\\u\\AppData\\Roaming', { packaged: false }), 'C:\\Users\\u\\AppData\\Roaming\\strand-desktop-dev');
 });
 
 test('the error page escapes the reason and the stderr lines', () => {

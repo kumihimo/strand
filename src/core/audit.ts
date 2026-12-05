@@ -98,17 +98,12 @@ export async function auditReport(repoDir: string, s: Snapshot, opts: AuditOptio
 }
 
 /**
- * Lines for live index entries that ran in a session host which is gone: the entry names a `host` that is
- * neither the running host's id nor the host of any journal entry. Entries without a `host` (made by a
+ * Lines for live index entries that ran in a session host which is gone: the entry names a `host` that is not
+ * among `knownHostIds` (the running hosts and the hosts of journal entries). Entries without a `host` (made by a
  * terminal outside a host) are never reported. No lines when there is no problem.
  */
-export function goneHostLines(
-  live: readonly Pick<SessionEntry, 'sessionId' | 'beadId' | 'endedAt' | 'host'>[],
-  runningHostId: string | undefined,
-  journalHostIds: Iterable<string>,
-): string[] {
-  const known = new Set(journalHostIds);
-  if (runningHostId !== undefined) known.add(runningHostId);
+export function goneHostLines(live: readonly Pick<SessionEntry, 'sessionId' | 'beadId' | 'endedAt' | 'host'>[], knownHostIds: Iterable<string>): string[] {
+  const known = new Set(knownHostIds);
   const out: string[] = [];
   for (const e of live) {
     if (e.endedAt || e.host === undefined || known.has(e.host)) continue;

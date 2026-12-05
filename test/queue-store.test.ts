@@ -15,6 +15,11 @@ test('queueFile sits beside config.json', () => {
   assert.equal(queueFile({ STRAND_CONFIG_DIR: '/tmp/cfg' }, 'linux', '/home/u'), '/tmp/cfg/queue.json');
 });
 
+test('a dev cockpit has its own queue, so queued work never starts twice', () => {
+  assert.equal(queueFile({ STRAND_DEV: '1' }, 'linux', '/home/u'), '/home/u/.config/strand/dev/queue.json');
+  assert.equal(queueFile({ STRAND_DEV: '1', STRAND_CONFIG_DIR: '/tmp/cfg' }, 'linux', '/home/u'), '/tmp/cfg/dev/queue.json');
+});
+
 test('AT-3 a written queue reads back with the same ids in the same order', () => {
   const file = tempFile();
   writeQueue(file, ['b-2', 'a-1', 'c-3']);

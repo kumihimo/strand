@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,6 +9,10 @@ import type { Snapshot } from '../src/core/snapshot.ts';
 import { auditReport, goneHostLines } from '../src/core/audit.ts';
 import type { StackHead } from '../src/core/audit.ts';
 import { parseStackHeads } from '../src/core/but.ts';
+import { knownHostIds } from '../src/cli/commands/audit.ts';
+import { writeJournal } from '../src/host/journal.ts';
+import { hostFile, journalFile } from '../src/host/paths.ts';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpDir } from './fixtures/tmp.ts';
 
 function bead(id: string, over: Partial<ListedBead> = {}): ListedBead {
@@ -121,7 +126,7 @@ const e = (sessionId: string, host?: string, endedAt?: string) => ({ sessionId, 
 
 test('goneHostLines: reports a live entry whose host is neither running nor in the journal', () => {
   const sid = '12345678-aaaa-4bbb-8ccc-0123456789ab';
-  const lines = goneHostLines([e(sid, HC)], HA, [HB]);
+  const lines = goneHostLines([e(sid, HC)], [HA, HB]);
   assert.deepEqual(lines, [
     `  ! session 12345678 of bead sub-aa1 ran in a session host that is gone (host cccccccc)`,
     `    Resume it from the cockpit, or run \`strand work sub-aa1 --resume ${sid}\` and end it.`,
@@ -129,20 +134,35 @@ test('goneHostLines: reports a live entry whose host is neither running nor in t
 });
 
 test('goneHostLines: each gone session gets its own hint with its full session id', () => {
-  const lines = goneHostLines([e('s1-full-id', HC), e('s2-full-id', HC)], undefined, []);
+  const lines = goneHostLines([e('s1-full-id', HC), e('s2-full-id', HC)], []);
   assert.equal(lines.length, 4);
   assert.match(lines[1]!, /--resume s1-full-id`/);
   assert.match(lines[3]!, /--resume s2-full-id`/);
 });
 
 test('goneHostLines: the running host and journal hosts are fine', () => {
-  assert.deepEqual(goneHostLines([e('s1', HA), e('s2', HB)], HA, [HB]), []);
+  assert.deepEqual(goneHostLines([e('s1', HA), e('s2', HB)], [HA, HB]), []);
 });
 
 test('goneHostLines: no running host and no journal reports every hosted entry', () => {
-  assert.equal(goneHostLines([e('s1', HA)], undefined, []).length, 2);
+  assert.equal(goneHostLines([e('s1', HA)], []).length, 2);
 });
 
 test('goneHostLines: entries without a host or already ended are not reported', () => {
-  assert.deepEqual(goneHostLines([e('s1'), e('s2', HC, '2026-01-01T00:00:00Z')], HA, []), []);
+  assert.deepEqual(goneHostLines([e('s1'), e('s2', HC, '2026-01-01T00:00:00Z')], [HA]), []);
+});
+
+test('knownHostIds counts the installed and the dev host, running or in a journal, from either cockpit', () => {
+  const dir = tmpDir('strand-audit-hosts-');
+  const dev = join(dir, 'dev');
+  mkdirSync(join(dev, 'run'), { recursive: true });
+  mkdirSync(join(dir, 'run'), { recursive: true });
+  const info = (id: string) => JSON.stringify({ protocol: 1, version: '1.0.0', pid: process.pid, key: 'a'.repeat(64), id, startedAt: new Date().toISOString() });
+  writeFileSync(hostFile(dir), info('a'.repeat(32)));
+  writeFileSync(hostFile(dev), info('b'.repeat(32)));
+  const entry = (hostId: string) => ({ hostId, sessionId: randomUUID(), beadId: 'x-1', startedAt: '', trackerDir: '/t', pid: 1 });
+  writeJournal(journalFile(dir), [entry('c'.repeat(32))]);
+  writeJournal(journalFile(dev), [entry('d'.repeat(32))]);
+  const want = ['a', 'b', 'c', 'd'].map((x) => x.repeat(32));
+  assert.deepEqual([...knownHostIds(dir)].sort(), want);
 });

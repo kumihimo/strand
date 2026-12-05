@@ -1,9 +1,18 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { stateDirOf } from '../core/config.ts';
 
 /** The longest socket path we accept, in UTF-8 bytes (sockaddr_un holds 104 on macOS and 108 on Linux). */
 const MAX_SOCKET_BYTES = 100;
+
+/**
+ * The host's own folder, which every path below takes as `configDir`: the strand config folder, or its `dev` folder
+ * for a dev cockpit (`stateDirOf`), so a checkout's host never meets the installed app's. The socket hash follows it.
+ */
+export function hostDir(configDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): string {
+  return stateDirOf(configDir, env, platform);
+}
 
 /** The folder for the host's lock, journal, log and fallback socket: `<config dir>/run`. */
 export function runDir(configDir: string): string {

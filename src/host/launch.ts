@@ -14,7 +14,7 @@ import { ensureHostCopy, hostCopiesDir, isPackaged, pruneHostCopies, rootVersion
 import { readHostFile, removeHostFile } from './hostfile.ts';
 import { pidAlive, sweepDeadHosts } from './journal.ts';
 import { createLog } from './log.ts';
-import { ensurePrivateDir, hostFile, lockFile, logFile, pipePath, runDir } from './paths.ts';
+import { ensurePrivateDir, hostDir, hostFile, lockFile, logFile, pipePath, runDir } from './paths.ts';
 
 /** A start lock older than this is stale, whatever its pid. */
 export const STALE_LOCK_MS = 30_000;
@@ -58,10 +58,10 @@ type Runtime = { root: string; node: string; packaged: boolean };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** The host's pipe for this config and user, or undefined when no valid path exists. */
-function pipeFor(configDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | undefined {
+/** The pipe of the host whose folder is `dir` (`hostDir`), for this user, or undefined when no valid path exists. */
+function pipeFor(dir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | undefined {
   try {
-    return pipePath({ platform, env, configDir, user: userInfo().username });
+    return pipePath({ platform, env, configDir: dir, user: userInfo().username });
   } catch {
     return undefined;
   }
@@ -72,8 +72,9 @@ function pipeFor(configDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Pla
  * or bad or the connect or handshake fails. It never starts anything.
  */
 export async function findHost(configDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): Promise<HostClient | undefined> {
-  const info = readHostFile(hostFile(configDir));
-  const pipe = pipeFor(configDir, env, platform);
+  const dir = hostDir(configDir, env, platform);
+  const info = readHostFile(hostFile(dir));
+  const pipe = pipeFor(dir, env, platform);
   if (!info || !pipe) return undefined;
   try {
     return await connectHost(pipe, { key: info.key }, 'control');
@@ -179,8 +180,9 @@ async function spawnHost(o: EnsureHostOptions, platform: NodeJS.Platform, waitMs
   // Another launcher may have finished between our first look and the lock.
   const ready = await find();
   if (ready) return ready;
+  // The host gets the config folder itself, for config.json; it finds its own folder from the env as we do.
   const configDir = path.resolve(o.configDir);
-  const log = logFile(configDir);
+  const log = logFile(hostDir(configDir, o.env, platform));
   const { root, node, packaged } = runtime;
   createLog(log)(`launcher ${process.pid}: starting the host from ${root}`);
   const fd = openSync(log, 'a', 0o600);
@@ -248,12 +250,13 @@ const copiesDir = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => hostCop
  * is logged to the host log and tried again next time.
  */
 export function pruneOtherCopies(o: { configDir: string; root: string; env: NodeJS.ProcessEnv; platform?: NodeJS.Platform }): string[] {
-  const log = createLog(logFile(o.configDir));
+  const dir = hostDir(o.configDir, o.env, o.platform);
+  const log = createLog(logFile(dir));
   try {
     const root = path.resolve(o.root);
     if (!isPackaged(root)) return [];
     const keep = [rootVersion(root)];
-    const live = readHostFile(hostFile(o.configDir));
+    const live = readHostFile(hostFile(dir));
     if (live && pidAlive(live.pid)) keep.push(live.version);
     return pruneHostCopies({ base: copiesDir(o.env, o.platform ?? process.platform), keep, log });
   } catch (e) {
@@ -272,8 +275,9 @@ async function launch(o: EnsureHostOptions): Promise<HostClient> {
   // The copy can take longer than a stale lock's 30 s on a slow disk: make it before taking the lock. Two
   // launchers copying at once is safe, since each copies into a folder of its own and renames it into place.
   const runtime = await hostRuntime(o, platform);
-  ensurePrivateDir(runDir(o.configDir));
-  const file = lockFile(o.configDir);
+  const dir = hostDir(o.configDir, o.env, platform);
+  ensurePrivateDir(runDir(dir));
+  const file = lockFile(dir);
   const cleared = { done: false };
   const deadline = Date.now() + waitMs;
   for (;;) {
@@ -295,7 +299,7 @@ async function launch(o: EnsureHostOptions): Promise<HostClient> {
   }
 }
 
-/** Launches in flight in this process, by resolved config dir. */
+/** Launches in flight in this process, by resolved host folder. */
 const inflight = new Map<string, Promise<HostClient>>();
 
 /**
@@ -306,7 +310,7 @@ const inflight = new Map<string, Promise<HostClient>>();
  * calls in one process share one start; each caller gets its own connection.
  */
 export async function ensureHost(o: EnsureHostOptions): Promise<HostClient> {
-  const key = path.resolve(o.configDir);
+  const key = path.resolve(hostDir(o.configDir, o.env, o.platform));
   const pending = inflight.get(key);
   if (pending) {
     await pending;
@@ -350,22 +354,23 @@ function refuses(pipe: string): Promise<boolean> {
  * instead. Returns whether it swept. It never starts anything.
  */
 export async function sweepIfDead(configDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): Promise<boolean> {
-  const file = hostFile(configDir);
+  const dir = hostDir(configDir, env, platform);
+  const file = hostFile(dir);
   const info = readHostFile(file);
   if (!info) return false;
-  const pipe = pipeFor(configDir, env, platform);
+  const pipe = pipeFor(dir, env, platform);
   if (pidAlive(info.pid) && (pipe === undefined || !(await refuses(pipe)))) return false;
-  ensurePrivateDir(runDir(configDir));
-  const lock = lockFile(configDir);
+  ensurePrivateDir(runDir(dir));
+  const lock = lockFile(dir);
   const l = takeOrClear(lock, Date.now, { done: false });
   if (!l.taken) return false;
   try {
     // A new host may have written its file meanwhile.
     if (readHostFile(file)?.pid !== info.pid) return false;
-    const log = createLog(logFile(configDir));
+    const log = createLog(logFile(dir));
     log(`host ${info.pid} is gone; sweeping its sessions`);
     // Only the dead host's own sessions: an entry of another host is not this one's to end.
-    await sweepDeadHosts({ configDir, onlyHostId: info.id, log, env, platform });
+    await sweepDeadHosts({ dir, onlyHostId: info.id, log, env, platform });
     removeHostFile(file, info.pid);
     return true;
   } finally {

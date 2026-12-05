@@ -149,13 +149,13 @@ export function pidAlive(pid: number): boolean {
 }
 
 /**
- * Settle the sessions in the journal of `configDir` that no live host owns: every entry not of
+ * Settle the sessions in the journal of the host folder `dir` (`hostDir`) that no live host owns: every entry not of
  * `keepHostId` (and, with `onlyHostId`, only entries of that host) is swept (see `sweep`) and the
  * journal is written back with the rest. The host runs this at start, keeping its own id; a client
  * runs it for one host that died hard, by its id. This process's own group is spared.
  */
 export async function sweepDeadHosts(o: {
-  configDir: string;
+  dir: string;
   keepHostIds?: readonly string[];
   onlyHostId?: string;
   log: (message: string) => void;
@@ -163,7 +163,7 @@ export async function sweepDeadHosts(o: {
   platform?: NodeJS.Platform;
 }): Promise<void> {
   const platform = o.platform ?? process.platform;
-  const file = journalFile(o.configDir);
+  const file = journalFile(o.dir);
   const all = readJournal(file);
   const keep = new Set(o.keepHostIds ?? []);
   const left = (e: JournalEntry) => keep.has(e.hostId) || (o.onlyHostId !== undefined && e.hostId !== o.onlyHostId);

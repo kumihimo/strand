@@ -97,18 +97,24 @@ export function nodeStartError(cmd: string, code: string | undefined, bundled = 
   return `Strand could not start Node (${cmd}): ${message}`;
 }
 
-/** The child's env: Electron's own, minus the `ELECTRON_*` variables that would change how Node runs. */
-export function serverEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(env).filter(([k]) => !k.toUpperCase().startsWith('ELECTRON_')));
+/**
+ * The child's env: Electron's own, minus the `ELECTRON_*` variables that would change how Node runs. An unpacked build
+ * sets `STRAND_DEV=1`, so its cockpit keeps its own state (`stateDir`); a packaged build drops it, even when started
+ * from a dev cockpit's terminal.
+ */
+export function serverEnv(env: NodeJS.ProcessEnv, o: { packaged: boolean }): NodeJS.ProcessEnv {
+  const out = Object.fromEntries(Object.entries(env).filter(([k]) => !k.toUpperCase().startsWith('ELECTRON_') && k !== 'STRAND_DEV'));
+  return o.packaged ? out : { ...out, STRAND_DEV: '1' };
 }
 
 /**
  * Electron's profile folder. Its default would be `<appData>/strand`, the strand config folder itself (and on
- * Windows `Strand` is the same folder), so it gets a name of its own.
+ * Windows `Strand` is the same folder), so it gets a name of its own. An unpacked build has another, so its
+ * single-instance lock does not meet the installed app's and both can run.
  */
-export function userDataDir(appData: string): string {
+export function userDataDir(appData: string, o: { packaged: boolean }): string {
   const p = /^[A-Za-z]:\\/.test(appData) ? path.win32 : path.posix;
-  return p.join(appData, 'strand-desktop');
+  return p.join(appData, o.packaged ? 'strand-desktop' : 'strand-desktop-dev');
 }
 
 /** Title-bar heights match the header's in ui/src/layout.css. */

@@ -1,13 +1,13 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { renameWithRetry } from './binding.ts';
-import { configPath } from './config.ts';
+import { stateDir } from './config.ts';
 import { BEAD_ID } from './create-bead.ts';
 
-/** `queue.json` beside the strand `config.json` (ADR 0023). */
+/** `queue.json` in the cockpit's state folder, beside the strand `config.json` but for a dev cockpit (ADR 0023). */
 export function queueFile(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, home: string): string {
   const p = platform === 'win32' ? path.win32 : path.posix;
-  return p.join(p.dirname(configPath(platform, env, home)), 'queue.json');
+  return p.join(stateDir(env, platform, home), 'queue.json');
 }
 
 /** Whether `ids` is a list of distinct bead ids. */

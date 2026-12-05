@@ -49,7 +49,7 @@ const TITLE_BAR =
     : ({ titleBarStyle: 'hidden', titleBarOverlay: titleBarOverlay('light') } as const);
 
 // Electron's default profile folder would be the strand config folder itself.
-app.setPath('userData', userDataDir(app.getPath('appData')));
+app.setPath('userData', userDataDir(app.getPath('appData'), { packaged: app.isPackaged }));
 
 let win: BrowserWindow | undefined;
 let server: ChildProcess | undefined;
@@ -140,7 +140,7 @@ async function startServer(): Promise<void> {
   const bundled = app.isPackaged && !process.env.STRAND_NODE;
   let child: ChildProcess;
   try {
-    child = spawn(cmd, args, { shell: false, env: serverEnv(env), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true });
+    child = spawn(cmd, args, { shell: false, env: serverEnv(env, { packaged: app.isPackaged }), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true });
   } catch (e) {
     const err = e as NodeJS.ErrnoException;
     return showError(nodeStartError(cmd, err.code, bundled, err.message ?? String(e)));
