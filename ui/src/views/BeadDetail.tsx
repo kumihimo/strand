@@ -8,6 +8,7 @@ import { COMMENT_MAX, commentProblem } from '../../../src/core/bead-rules.ts';
 import { Artefacts } from '../components/Artefacts.tsx';
 import { BeadActions } from '../components/BeadActions.tsx';
 import { CopyCommand } from '../components/CopyCommand.tsx';
+import { usePreparing } from '../usePreparing.ts';
 import { TerminalBoundary } from '../components/TerminalBoundary.tsx';
 import { EditBead, type EditOutcome } from '../components/EditBead.tsx';
 import { ExtraPills, Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
@@ -584,6 +585,7 @@ function SessionPane({
   const [slow, setSlow] = useState(false);
   const [presses, setPresses] = useState(0);
   const [resumeId, setResumeId] = useState<string>();
+  const preparing = usePreparing(busy);
   const resumeField = useId();
   const tabs = useRef<HTMLDivElement>(null);
   const stopBtn = useRef<HTMLButtonElement>(null);
@@ -697,6 +699,11 @@ function SessionPane({
               <Button ref={stopBtn} type="button" variant="outline" disabled={stoppingNow && !slow} onClick={() => stop(buttons.stop!)}>
                 {stoppingNow && !slow ? 'Stopping…' : 'Stop'}
               </Button>
+            )}
+            {preparing && (
+              <span className="text-muted-foreground" role="status">
+                Preparing sessions…
+              </span>
             )}
             {stoppingNow && slow && (
               <span className="text-warning" role="status">

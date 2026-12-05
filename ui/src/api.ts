@@ -123,8 +123,11 @@ export const openTarget = (t: { path?: string; url?: string; beadId?: string }) 
 export type TerminalList = { available: boolean; reason?: string; terminals: TerminalInfo[] };
 export type SessionBody = { mode: 'work' | 'specify' } | { mode: 'resume'; sessionId: string };
 export const getTerminals = () => call<TerminalList>('/api/terminals');
-/** The session host: none, or its version and whether it is an older app's, whose sessions are read-only. */
-export type HostState = { running: false } | { running: true; version: string; readOnly: boolean; message?: string };
+/**
+ * The session host: none (`preparing` while a start makes the copy it will run from), or its version and whether
+ * it is an older app's, whose sessions are read-only.
+ */
+export type HostState = { running: false; preparing?: true } | { running: true; version: string; readOnly: boolean; message?: string };
 export const getHost = () => call<HostState>('/api/host');
 /** Asks the session host to end every session and stop; `ended` is false when no host ran. */
 export const endHost = () => call<{ ended: boolean }>('/api/host/end', { method: 'POST', body: {} });
