@@ -7,7 +7,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildCtx } from '../src/cli/ctx.ts';
 import { createServer } from '../src/cockpit/server.ts';
-import { instanceFile, probeInstance, readInstance, removeInstance, writeInstance } from '../src/cockpit/instance.ts';
+import { cockpitPort, instanceFile, probeInstance, readInstance, removeInstance, writeInstance } from '../src/cockpit/instance.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
 const KEY = 'c'.repeat(64);
@@ -41,6 +41,24 @@ test('instanceFile sits beside config.json on every platform', () => {
   assert.equal(instanceFile({}, 'darwin', '/Users/u'), '/Users/u/Library/Application Support/strand/cockpit.json');
   assert.equal(instanceFile({ XDG_CONFIG_HOME: '/x' }, 'linux', '/home/u'), '/x/strand/cockpit.json');
   assert.equal(instanceFile({}, 'linux', '/home/u'), '/home/u/.config/strand/cockpit.json');
+});
+
+test('a dev cockpit has its own instance file, so it never attaches to the installed one', () => {
+  assert.equal(instanceFile({ STRAND_DEV: '1' }, 'linux', '/home/u'), '/home/u/.config/strand/dev/cockpit.json');
+  assert.equal(instanceFile({ STRAND_DEV: '1', STRAND_CONFIG_DIR: '/tmp/cfg' }, 'linux', '/home/u'), '/tmp/cfg/dev/cockpit.json');
+  assert.equal(
+    instanceFile({ STRAND_DEV: '1', APPDATA: 'C:\\Users\\u\\AppData\\Roaming' }, 'win32', 'C:\\Users\\u'),
+    'C:\\Users\\u\\AppData\\Roaming\\strand\\dev\\cockpit.json',
+  );
+  // Only the exact value 1 makes a dev cockpit.
+  assert.equal(instanceFile({ STRAND_DEV: '0' }, 'linux', '/home/u'), '/home/u/.config/strand/cockpit.json');
+});
+
+test('cockpitPort: 4747, 4748 for a dev cockpit, and STRAND_COCKPIT_PORT over either', () => {
+  assert.equal(cockpitPort({}), '4747');
+  assert.equal(cockpitPort({ STRAND_DEV: '1' }), '4748');
+  assert.equal(cockpitPort({ STRAND_DEV: '1', STRAND_COCKPIT_PORT: '5000' }), '5000');
+  assert.equal(cockpitPort({ STRAND_COCKPIT_PORT: '0' }), '0');
 });
 
 test('writeInstance and readInstance round trip, creating the folder', () => {

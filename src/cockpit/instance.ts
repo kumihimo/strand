@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { configPath } from '../core/config.ts';
+import { stateDir } from '../core/config.ts';
 import { renameWithRetry } from '../core/binding.ts';
 import { COOKIE_NAME } from './auth.ts';
 
@@ -27,12 +27,20 @@ function valid(v: unknown): v is Instance {
 }
 
 /**
- * `cockpit.json` in the folder of the strand `config.json` (`configPath`): `<config dir>/strand/cockpit.json`, or
- * `<STRAND_CONFIG_DIR>/cockpit.json` when that override is set.
+ * `cockpit.json` in the cockpit's state folder (`stateDir`): `<config dir>/strand/cockpit.json`, or
+ * `<STRAND_CONFIG_DIR>/cockpit.json` when that override is set; under `dev/` for a dev cockpit.
  */
 export function instanceFile(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, home: string): string {
   const p = platform === 'win32' ? path.win32 : path.posix;
-  return p.join(p.dirname(configPath(platform, env, home)), 'cockpit.json');
+  return p.join(stateDir(env, platform, home), 'cockpit.json');
+}
+
+/**
+ * The cockpit's default port, unchecked: `STRAND_COCKPIT_PORT` (so a demo app can run beside the real cockpit), else
+ * 4748 for a dev cockpit and 4747 for the installed one.
+ */
+export function cockpitPort(env: NodeJS.ProcessEnv): string {
+  return env.STRAND_COCKPIT_PORT ?? (env.STRAND_DEV === '1' ? '4748' : '4747');
 }
 
 /**

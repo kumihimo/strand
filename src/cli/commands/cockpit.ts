@@ -6,7 +6,7 @@ import { appTrackerDir, COCKPIT_WINDOWS, configPath, homeDir, type CockpitWindow
 import { sameFolder } from '../../core/folders.ts';
 import { initBeads, type BdRun } from '../../core/tracker.ts';
 import { newToken } from '../../cockpit/auth.ts';
-import { instanceFile, probeInstance, readInstance, removeInstance, writeInstance } from '../../cockpit/instance.ts';
+import { cockpitPort, instanceFile, probeInstance, readInstance, removeInstance, writeInstance } from '../../cockpit/instance.ts';
 import { Model } from '../../cockpit/model.ts';
 import { WorkQueue } from '../../cockpit/queue-runner.ts';
 import { queueFile } from '../../core/queue-store.ts';
@@ -236,9 +236,8 @@ export async function main(args: string[], ctx: Ctx, opts: MainOptions = {}): Pr
     args,
     options: { port: { type: 'string' }, 'no-open': { type: 'boolean' }, window: { type: 'string' }, ipc: { type: 'boolean' } },
   });
-  // STRAND_COCKPIT_PORT sets the default, so a demo app can run beside the real cockpit; --port wins.
-  const portRaw = values.port ?? ctx.env.STRAND_COCKPIT_PORT;
-  const port = portRaw === undefined ? 4747 : /^\d+$/.test(portRaw) ? Number(portRaw) : NaN;
+  const portRaw = values.port ?? cockpitPort(ctx.env);
+  const port = /^\d+$/.test(portRaw) ? Number(portRaw) : NaN;
   if (!(port >= 0 && port <= 65535)) throw new Error(USAGE);
   if (values.window !== undefined && !(COCKPIT_WINDOWS as readonly string[]).includes(values.window)) throw new Error(USAGE);
   // Started by the desktop app: the key goes back over IPC, and the app is the window.

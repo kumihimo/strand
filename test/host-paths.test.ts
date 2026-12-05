@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ensurePrivateDir, hostFile, hostHash, journalFile, lockFile, logFile, pipePath, runDir } from '../src/host/paths.ts';
+import { ensurePrivateDir, hostDir, hostFile, hostHash, journalFile, lockFile, logFile, pipePath, runDir } from '../src/host/paths.ts';
 import { readHostFile, removeHostFile, writeHostFile, type HostInfo } from '../src/host/hostfile.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
@@ -19,6 +19,14 @@ test('hostHash is 16 hex, stable, and differs per dir and user', () => {
 test('hostHash folds case on win32 only', () => {
   assert.equal(hostHash('ann', 'C:\\Users\\Ann\\strand', 'win32'), hostHash('ann', 'c:\\users\\ann\\STRAND', 'win32'));
   assert.notEqual(hostHash('ann', '/a/Strand', 'linux'), hostHash('ann', '/a/strand', 'linux'));
+});
+
+test('hostDir is the config dir, or its dev folder for a dev cockpit, so the two hosts never meet', () => {
+  assert.equal(hostDir('/c', {}), '/c');
+  assert.equal(hostDir('/c', { STRAND_DEV: '1' }), join('/c', 'dev'));
+  const pipe = (env: NodeJS.ProcessEnv) => pipePath({ platform: 'linux', env: { XDG_RUNTIME_DIR: '/run/user/1' }, configDir: hostDir('/c', env), user: 'ann' });
+  assert.notEqual(pipe({}), pipe({ STRAND_DEV: '1' }));
+  assert.notEqual(hostFile(hostDir('/c', {})), hostFile(hostDir('/c', { STRAND_DEV: '1' })));
 });
 
 test('file names sit under the config dir', () => {

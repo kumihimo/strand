@@ -147,6 +147,20 @@ export function configPath(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, ho
 }
 
 /**
+ * The folder for one cockpit's own state: its instance file, work queue and session host. That is the folder of
+ * `config.json`, or its `dev` folder when `STRAND_DEV` is `1` (set by an unpacked desktop app), so a cockpit run from
+ * a checkout never attaches to the installed one or shares its host. `config.json` and the tracker stay shared.
+ */
+export function stateDirOf(configDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): string {
+  return env.STRAND_DEV === '1' ? pathFor(platform).join(configDir, 'dev') : configDir;
+}
+
+/** `stateDirOf` for the folder of this environment's `config.json`. */
+export function stateDir(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, home: string): string {
+  return stateDirOf(pathFor(platform).dirname(configPath(platform, env, home)), env, platform);
+}
+
+/**
  * Where the config lived before the rename to Strand: `sdlc/config.json` in the user config folder. Undefined
  * when a config dir override is in force, since that folder was never renamed.
  */

@@ -592,3 +592,37 @@ test('pruneOtherCopies keeps this version and a live host\'s, deletes the rest, 
   assert.deepEqual(pruneOtherCopies({ configDir: sb.configDir, root: sb.root, env: sb.env }), ['0.9.0']);
   assert.deepEqual(readdirSync(base), ['1.2.3']);
 });
+
+test('a dev cockpit starts and finds its own host, apart from the installed app\'s', async (t) => {
+  const sb = sandbox(t);
+  const devEnv = { ...sb.env, STRAND_DEV: '1' };
+  const devDir = join(sb.configDir, 'dev');
+  t.after(() => {
+    const info = readHostFile(hostFile(devDir));
+    try {
+      if (info) process.kill(info.pid, 'SIGKILL');
+    } catch {
+      // Already gone.
+    }
+    for (const e of readJournal(journalFile(devDir))) {
+      try {
+        process.kill(posix ? -(e.pgid ?? e.pid) : e.pid, 'SIGKILL');
+      } catch {
+        // Already gone.
+      }
+    }
+  });
+  const installed = await ensureHost({ configDir: sb.configDir, root: sb.root, env: sb.env });
+  t.after(() => installed.close());
+  const dev = await ensureHost({ configDir: sb.configDir, root: sb.root, env: devEnv });
+  t.after(() => dev.close());
+  const devInfo = readHostFile(hostFile(devDir));
+  const info = readHostFile(hostFile(sb.configDir));
+  assert.ok(devInfo && info, 'each host writes its own host.json');
+  assert.notEqual(devInfo.id, info.id);
+  assert.notEqual(devInfo.pid, info.pid);
+  const found = await findHost(sb.configDir, devEnv);
+  t.after(() => found?.close());
+  assert.ok(found, 'the dev cockpit finds the dev host');
+  assert.ok(existsSync(logFile(devDir)), 'the dev host logs in its own run folder');
+});

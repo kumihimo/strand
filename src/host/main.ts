@@ -13,7 +13,7 @@ import { connectHost } from './client.ts';
 import { readHostFile, removeHostFile, writeHostFile } from './hostfile.ts';
 import { pidAlive, sweepDeadHosts, writeJournal, type JournalEntry } from './journal.ts';
 import { createLog } from './log.ts';
-import { ensurePrivateDir, hostFile, journalFile, logFile, pipePath, runDir } from './paths.ts';
+import { ensurePrivateDir, hostDir, hostFile, journalFile, logFile, pipePath, runDir } from './paths.ts';
 import { createRecords } from './records.ts';
 import { createHostServer, type HostServer } from './server.ts';
 import { loadNodePty, oneLine, Terminals } from './terminals.ts';
@@ -113,8 +113,8 @@ async function answers(pipe: string, key: string | undefined): Promise<boolean> 
  * POSIX a socket that refuses connections is stale: it is removed once and the listen tried again.
  * Anything else, a second EADDRINUSE, or EADDRINUSE on win32 with no host answering, is `failed`.
  */
-async function own(server: Server, pipe: string, configDir: string, log: (m: string) => void): Promise<'owned' | 'running' | 'failed'> {
-  const file = hostFile(configDir);
+async function own(server: Server, pipe: string, dir: string, log: (m: string) => void): Promise<'owned' | 'running' | 'failed'> {
+  const file = hostFile(dir);
   for (let attempt = 0; ; attempt++) {
     try {
       await listen(server, pipe);
@@ -157,23 +157,24 @@ export async function main(argv: string[]): Promise<void> {
   }
   const { configDir, root, idleMs } = args;
   const platform = process.platform;
-  // The host and its sessions read the same config.
+  // The host and its sessions read the same config. A dev cockpit's host (STRAND_DEV=1) keeps its own files.
   process.env.STRAND_CONFIG_DIR = configDir;
+  const dir = hostDir(configDir, process.env, platform);
 
   let config: Config;
   let pipe: string;
   try {
     config = loadConfig({ env: process.env });
-    pipe = pipePath({ platform, env: process.env, configDir, user: userInfo().username });
-    ensurePrivateDir(runDir(configDir));
+    pipe = pipePath({ platform, env: process.env, configDir: dir, user: userInfo().username });
+    ensurePrivateDir(runDir(dir));
     if (platform !== 'win32') ensurePrivateDir(path.dirname(pipe));
   } catch (e) {
     process.stderr.write(`strand host: ${oneLine(e)}\n`);
     process.exit(1);
   }
-  const log = createLog(logFile(configDir));
-  const jf = journalFile(configDir);
-  const hf = hostFile(configDir);
+  const log = createLog(logFile(dir));
+  const jf = journalFile(dir);
+  const hf = hostFile(dir);
 
   const hostId = randomBytes(16).toString('hex');
   const key = randomBytes(32).toString('hex');
@@ -249,7 +250,7 @@ export async function main(argv: string[]): Promise<void> {
     return stop(1, 'no node-pty');
   }
 
-  const taken = await own(gate, pipe, configDir, log);
+  const taken = await own(gate, pipe, dir, log);
   if (taken === 'running') {
     log('a host is already running for this config; this one exits');
     return stop(0, 'already running');
@@ -265,7 +266,7 @@ export async function main(argv: string[]): Promise<void> {
     keep.push(other.id);
     log(`host ${other.id} named in host.json is alive (pid ${other.pid}); its sessions are not swept`);
   }
-  await sweepDeadHosts({ configDir, keepHostIds: keep, log, env: process.env, platform });
+  await sweepDeadHosts({ dir, keepHostIds: keep, log, env: process.env, platform });
 
   const beads = new Beads(config.trackerDir);
   const records = createRecords({
