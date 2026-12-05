@@ -17,6 +17,22 @@ npm run cockpit      # or the cockpit server alone
 
 Server and CLI code is TypeScript that Node runs directly, so there is no build step except the UI. `npm run dev:ui` starts the Vite dev server, which proxies `/api` to a running cockpit.
 
+`npm run app` runs beside an installed Strand. An unpacked build uses its own Electron profile (`strand-desktop-dev`) and starts its cockpit with `STRAND_DEV=1`. That cockpit keeps its instance file, work queue and session host in `dev/` under the strand config folder, and listens on port 4748. It reads the same `config.json` and tracker, so it shows your real beads. Sessions you start there run in the dev host, apart from the installed app's (`stateDir` in `src/core/config.ts`, `hostDir` in `src/host/paths.ts`).
+
+On Ubuntu with `kernel.apparmor_restrict_unprivileged_userns=1` (Ubuntu's default), the checkout's Electron needs an AppArmor profile, or Chromium refuses to start. Save this as `/etc/apparmor.d/strand-dev`, with the path to your checkout:
+
+```
+abi <abi/4.0>,
+include <tunables/global>
+
+profile "strand-dev" "/path/to/strand/node_modules/electron/dist/electron" flags=(unconfined) {
+  userns,
+  include if exists <local/strand-dev>
+}
+```
+
+Then load it with `sudo apparmor_parser -r /etc/apparmor.d/strand-dev`. It survives `npm install`. Setting `chrome-sandbox` to root and mode 4755 also works, but `npm install` resets it.
+
 To try changes against throwaway data, use the [demo workspace](guide/demo.md).
 
 To set up the full workflow on your machine from this checkout (config and tracker), run the installer: `installer/install.sh` or `installer\install.ps1`. See [getting started](guide/getting-started.md#3-set-up-the-workflow).

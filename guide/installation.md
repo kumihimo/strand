@@ -59,6 +59,8 @@ An unpacked build (from `npm run package`, see [CONTRIBUTING](../CONTRIBUTING.md
 sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox
 ```
 
+For `npm run app` from a checkout, an AppArmor profile at `/etc/apparmor.d/strand-dev` that grants `userns` to the checkout's `node_modules/electron/dist/electron` does the same job, and it survives `npm install`. [CONTRIBUTING](../CONTRIBUTING.md#build-from-source) gives the profile. The checkout's app runs beside an installed Strand, with its own profile folder (`strand-desktop-dev`), port and session host.
+
 ## Updates
 
 From 0.1.1 the app updates itself and checks each update the same way. See [updates](updates.md).
