@@ -61,6 +61,17 @@ export function isClaudeEffort(v: unknown): v is string {
   return v === CLAUDE_DEFAULT || (typeof v === 'string' && (CLAUDE_EFFORTS as readonly string[]).includes(v));
 }
 
+/**
+ * Claude Code's permission mode for a `strand work` session, passed as `--permission-mode`. `plan` is left out
+ * because Strand drives plan mode itself, and `dontAsk` because it refuses every tool not on the allow list.
+ * Strand's hooks run in every mode.
+ */
+export const CLAUDE_PERMISSION_MODES = [CLAUDE_DEFAULT, 'acceptEdits', 'auto', 'bypassPermissions'] as const;
+
+export function isClaudePermissionMode(v: unknown): v is string {
+  return typeof v === 'string' && (CLAUDE_PERMISSION_MODES as readonly string[]).includes(v);
+}
+
 export { repoOf } from './facts.ts';
 
 /** The bead's branch: the first `branch:` label for which isOpen is true, else the last one. */

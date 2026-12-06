@@ -1,5 +1,14 @@
 import type { SettingField } from '../../../src/core/settings.ts';
 
+/** Fields grouped as the Settings screen shows them. */
+export const SETTING_GROUPS: readonly [string, readonly string[]][] = [
+  ['Folders', ['workspaceRoot', 'trackerDir', 'docsRepo']],
+  ['Work in progress', ['wip.build', 'wip.review', 'wip.mode']],
+  ['Claude Code', ['claudePath', 'claudeModel', 'claudeEffort', 'claudePermissionMode']],
+  ['Git and forge', ['branchPrefix', 'giteaUrl', 'artefactsVcs', 'butPath', 'ghPath']],
+  ['Cockpit', ['cockpit.window', 'cockpit.maxSessions']],
+];
+
 /** The form's text per field: the file value, or the value in force for a field the env sets (shown read-only). */
 export function draftOf(fields: readonly SettingField[]): Record<string, string> {
   const out: Record<string, string> = {};

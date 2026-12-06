@@ -1,7 +1,10 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CLAUDE_DEFAULT, CLAUDE_EFFORTS, DEFAULT_CLAUDE_EFFORT, DEFAULT_CLAUDE_MODEL, isClaudeEffort, isClaudeModel } from './naming.ts';
+import {
+  CLAUDE_DEFAULT, CLAUDE_EFFORTS, CLAUDE_PERMISSION_MODES, DEFAULT_CLAUDE_EFFORT, DEFAULT_CLAUDE_MODEL, isClaudeEffort, isClaudeModel,
+  isClaudePermissionMode,
+} from './naming.ts';
 
 /** Version control of the tracker's artefacts folder (ADR 0009). */
 export type ArtefactsVcs = 'none' | 'git' | 'git-lfs';
@@ -34,8 +37,19 @@ export type Config = {
   claudeModel?: string;
   /** Effort for `strand work` sessions: low, medium, high, xhigh, max, or `default` for no flag. loadConfig always sets it. */
   claudeEffort?: string;
+  /** Permission mode for `strand work` sessions, or `default` for no flag. loadConfig always sets it. */
+  claudePermissionMode?: string;
   cockpit: CockpitConfig;
 };
+
+/**
+ * Validate a claudePermissionMode value (from the config file or the env). Unlike model and effort, a bad value
+ * fails the load: guessing a mode could grant more than the engineer meant.
+ */
+export function parseClaudePermissionMode(v: unknown, where: string): string {
+  if (isClaudePermissionMode(v)) return v;
+  throw new Error(`${where}: claudePermissionMode must be one of ${CLAUDE_PERMISSION_MODES.join(', ')}, got ${String(v)}`);
+}
 
 /** Validate a cockpit.window value (from the config file or the env). */
 export function parseCockpitWindow(v: unknown, where: string): CockpitWindow {
@@ -271,6 +285,11 @@ export function loadConfig(opts: ConfigOptions = {}): Config {
     `is not one of ${[...CLAUDE_EFFORTS, CLAUDE_DEFAULT].join(', ')}`, DEFAULT_CLAUDE_EFFORT,
   );
 
+  const permissionRaw = env.STRAND_CLAUDE_PERMISSION_MODE || raw.claudePermissionMode;
+  const claudePermissionMode = permissionRaw === undefined
+    ? CLAUDE_DEFAULT
+    : parseClaudePermissionMode(permissionRaw, env.STRAND_CLAUDE_PERMISSION_MODE ? 'STRAND_CLAUDE_PERMISSION_MODE' : file);
+
   const cockpitRaw = (raw.cockpit && typeof raw.cockpit === 'object' ? raw.cockpit : {}) as Record<string, unknown>;
   const windowRaw = env.STRAND_COCKPIT_WINDOW || cockpitRaw.window;
   const cockpitWindow =
@@ -287,6 +306,7 @@ export function loadConfig(opts: ConfigOptions = {}): Config {
     artefactsVcs,
     claudeModel,
     claudeEffort,
+    claudePermissionMode,
     cockpit: { window: cockpitWindow, maxSessions },
   };
   if (giteaUrl) cfg.giteaUrl = giteaUrl;

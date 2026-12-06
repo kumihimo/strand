@@ -151,7 +151,7 @@ test('saveConfig round-trips via temp dir', () => {
   const home = tmpDir('strand-cfg-');
   try {
     const opts = { platform: 'linux' as const, env: { XDG_CONFIG_HOME: join(home, 'xdg') }, home };
-    const cfg = { workspaceRoot: '/w', trackerDir: '/w/t', docsRepo: '/w/d', giteaUrl: 'http://g', wip: { build: 5, review: 1, mode: 'refuse' as const }, artefactsVcs: 'git-lfs' as const, branchPrefix: 'ada', claudePath: '/c/claude', claudeModel: 'sonnet', claudeEffort: 'low', cockpit: { window: 'tab' as const, maxSessions: 2 } };
+    const cfg = { workspaceRoot: '/w', trackerDir: '/w/t', docsRepo: '/w/d', giteaUrl: 'http://g', wip: { build: 5, review: 1, mode: 'refuse' as const }, artefactsVcs: 'git-lfs' as const, branchPrefix: 'ada', claudePath: '/c/claude', claudeModel: 'sonnet', claudeEffort: 'low', claudePermissionMode: 'bypassPermissions', cockpit: { window: 'tab' as const, maxSessions: 2 } };
     saveConfig(cfg, opts);
     assert.ok(readFileSync(configPath('linux', opts.env, home), 'utf8').includes('\n'));
     assert.deepEqual(loadConfig(opts), cfg);
@@ -310,6 +310,35 @@ test('an invalid claudeEffort falls back to high with one warning line', (t) => 
   assert.equal(err.mock.calls[0]!.arguments[0], 'warning: STRAND_CLAUDE_EFFORT "ultra" is not one of low, medium, high, xhigh, max, default; using high');
   assert.equal(claudeCfg({ claudeEffort: 'HIGH' }).claudeEffort, 'high');
   assert.equal(err.mock.callCount(), 2);
+});
+
+test('claudePermissionMode defaults to default and comes from the file; env overrides', () => {
+  assert.equal(claudeCfg(undefined).claudePermissionMode, 'default');
+  assert.equal(claudeCfg({ claudePermissionMode: 'bypassPermissions' }).claudePermissionMode, 'bypassPermissions');
+  const env = claudeCfg({ claudePermissionMode: 'bypassPermissions' }, { STRAND_CLAUDE_PERMISSION_MODE: 'acceptEdits' });
+  assert.equal(env.claudePermissionMode, 'acceptEdits');
+  for (const m of ['default', 'acceptEdits', 'auto', 'bypassPermissions']) {
+    assert.equal(claudeCfg(undefined, { STRAND_CLAUDE_PERMISSION_MODE: m }).claudePermissionMode, m);
+  }
+});
+
+test('an unknown claudePermissionMode fails the load, naming its source and the allowed values', () => {
+  const allowed = /default, acceptEdits, auto, bypassPermissions/;
+  for (const bad of ['plan', 'yolo', 'dontAsk', 'BYPASSPERMISSIONS']) {
+    assert.throws(() => claudeCfg(undefined, { STRAND_CLAUDE_PERMISSION_MODE: bad }), (e: unknown) => {
+      assert.ok(e instanceof Error);
+      assert.match(e.message, /STRAND_CLAUDE_PERMISSION_MODE/);
+      assert.match(e.message, allowed);
+      return true;
+    });
+    assert.throws(() => claudeCfg({ claudePermissionMode: bad }), (e: unknown) => {
+      assert.ok(e instanceof Error);
+      assert.match(e.message, /config\.json: claudePermissionMode/);
+      assert.match(e.message, allowed);
+      return true;
+    });
+  }
+  assert.throws(() => claudeCfg({ claudePermissionMode: 7 }), allowed);
 });
 
 test('wip.mode, branchPrefix and claudePath come from the file; env overrides; bad mode throws', () => {

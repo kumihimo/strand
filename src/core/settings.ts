@@ -5,7 +5,7 @@ import {
   ARTEFACTS_VCS, COCKPIT_WINDOWS, ENV_PREFIX, LEGACY_ENV_PREFIX, WIP_MODES, configPath, homeDir, loadConfig, readRawConfig,
   type Config, type ConfigOptions,
 } from './config.ts';
-import { CLAUDE_DEFAULT, CLAUDE_EFFORTS, isClaudeEffort, isClaudeModel } from './naming.ts';
+import { CLAUDE_DEFAULT, CLAUDE_EFFORTS, CLAUDE_PERMISSION_MODES, isClaudeEffort, isClaudeModel } from './naming.ts';
 
 /**
  * The Settings screen's view of `config.json` (ADR 0028). One writer for every caller: values are checked here
@@ -98,6 +98,10 @@ const SPECS: readonly Spec[] = [
     key: 'claudeEffort', label: 'Claude effort', kind: 'choice', choices: EFFORTS, env: 'CLAUDE_EFFORT', restart: false,
     check: (v) => (isClaudeEffort(v) ? undefined : `must be one of ${EFFORTS.join(', ')}`),
     effective: (c) => c.claudeEffort,
+  },
+  {
+    key: 'claudePermissionMode', label: 'Claude permission mode', kind: 'choice', choices: CLAUDE_PERMISSION_MODES,
+    env: 'CLAUDE_PERMISSION_MODE', restart: false, check: oneOf(CLAUDE_PERMISSION_MODES), effective: (c) => c.claudePermissionMode,
   },
   { key: 'cockpit.window', label: 'Cockpit opens in', kind: 'choice', choices: COCKPIT_WINDOWS, env: 'COCKPIT_WINDOW', restart: true, check: oneOf(COCKPIT_WINDOWS), effective: (c) => c.cockpit.window },
   { key: 'cockpit.maxSessions', label: 'Most live terminals', kind: 'number', env: 'COCKPIT_MAX_SESSIONS', restart: true, check: wholeNumber(1, 32), effective: (c) => c.cockpit.maxSessions },
@@ -242,6 +246,7 @@ export function applyLiveSettings(cfg: Config, next: Config): void {
   cfg.artefactsVcs = next.artefactsVcs;
   cfg.claudeModel = next.claudeModel;
   cfg.claudeEffort = next.claudeEffort;
+  cfg.claudePermissionMode = next.claudePermissionMode;
   for (const k of ['branchPrefix', 'claudePath', 'butPath', 'ghPath'] as const) {
     if (next[k] === undefined) delete cfg[k];
     else cfg[k] = next[k];

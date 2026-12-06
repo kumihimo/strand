@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SettingField } from '../src/core/settings.ts';
-import { draftOf, hintsOf, patchOf, placeholderOf } from '../ui/src/lib/settings.ts';
+import { SETTING_GROUPS, draftOf, hintsOf, patchOf, placeholderOf } from '../ui/src/lib/settings.ts';
+import { SETTING_KEYS } from '../src/core/settings.ts';
 import { errorFromResponse } from '../ui/src/lib/errors.ts';
 import { parseRoute } from '../ui/src/lib/route.ts';
 
@@ -49,4 +50,10 @@ test('errorFromResponse keeps per-field messages', () => {
 
 test('parseRoute knows the settings view', () => {
   assert.deepEqual(parseRoute('#/settings'), { view: 'settings' });
+});
+
+test('the Claude Code group shows the permission mode, and every setting sits in one group', () => {
+  const groups = new Map(SETTING_GROUPS);
+  assert.deepEqual(groups.get('Claude Code'), ['claudePath', 'claudeModel', 'claudeEffort', 'claudePermissionMode']);
+  assert.deepEqual(SETTING_GROUPS.flatMap(([, keys]) => keys).sort(), [...SETTING_KEYS].sort());
 });

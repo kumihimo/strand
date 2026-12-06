@@ -385,6 +385,27 @@ test('work passes no flag for a value of default, each one on its own', async ()
   }
 });
 
+test('work passes --permission-mode only for a mode other than default, before --name', async () => {
+  const t = workCtx([bead('sub-a1', { status: 'in_progress' })]);
+  try {
+    await work(['sub-a1', '--json'], t.ctx);
+    assert.ok(!JSON.parse(t.out.pop()!).args.includes('--permission-mode'));
+    t.ctx.config.claudePermissionMode = 'default';
+    await work(['sub-a1', '--json'], t.ctx);
+    assert.ok(!JSON.parse(t.out.pop()!).args.includes('--permission-mode'));
+    t.ctx.config.claudePermissionMode = 'bypassPermissions';
+    await work(['sub-a1', '--specify', '--json'], t.ctx);
+    const spec = JSON.parse(t.out.pop()!);
+    assert.deepEqual(spec.args, [
+      '--session-id', spec.sessionId, '--model', 'opus', '--effort', 'high', '--permission-mode', 'bypassPermissions',
+      ...t.plugin, '--name', 'sub-a1 title sub-a1', '/strand:work sub-a1',
+    ]);
+    await assert.rejects(work(['sub-a1', '--permission-mode', 'bypassPermissions'], t.ctx));
+  } finally {
+    t.done();
+  }
+});
+
 test('work takes model and effort only from the config: no option or env reaches the command line', async () => {
   const t = workCtx([bead('sub-a1', { status: 'in_progress' })]);
   try {

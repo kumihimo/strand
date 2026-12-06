@@ -39,7 +39,7 @@ test('AT-1 GET /api/settings lists every value and whether a Gitea token is pres
   assert.equal(r.statusCode, 200);
   const body = r.json();
   assert.equal(body.path, path);
-  assert.equal(body.fields.length, 16);
+  assert.equal(body.fields.length, 17);
   assert.equal(body.giteaToken, false);
   // The workspace is set by STRAND_WORKSPACE in this sandbox.
   assert.equal(body.fields.find((f: { key: string }) => f.key === 'workspaceRoot').envVar, 'STRAND_WORKSPACE');
@@ -50,7 +50,7 @@ test('AT-3 an invalid value answers 400 naming the field and leaves the file byt
   const { ctx, path } = sandbox();
   const before = readFileSync(path, 'utf8');
   const s = await server(ctx);
-  for (const payload of [{ 'wip.mode': 'x' }, { 'cockpit.maxSessions': 0 }, { claudeModel: 'bad model' }, { 'wip.build': 'three' }]) {
+  for (const payload of [{ 'wip.mode': 'x' }, { 'cockpit.maxSessions': 0 }, { claudeModel: 'bad model' }, { claudePermissionMode: 'yolo' }, { 'wip.build': 'three' }]) {
     const r = await s.inject({ method: 'PUT', url: '/api/settings', headers: H, payload });
     assert.equal(r.statusCode, 400, JSON.stringify(payload));
     const key = Object.keys(payload)[0] as string;

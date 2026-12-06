@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { SETTING_KEYS, SettingsError, readSettings, writeSettings } from '../src/core/settings.ts';
+import { SETTING_KEYS, SettingsError, applyLiveSettings, readSettings, writeSettings } from '../src/core/settings.ts';
+import { loadConfig } from '../src/core/config.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
 /** A sandboxed config folder and the env that points at it. No real config is read or written. */
@@ -30,7 +31,7 @@ test('AT-1 every config value is listed with its file value, effective value and
     v.fields.map((f) => f.key),
     [
       'workspaceRoot', 'trackerDir', 'docsRepo', 'giteaUrl', 'wip.build', 'wip.review', 'wip.mode', 'artefactsVcs',
-      'branchPrefix', 'claudePath', 'butPath', 'ghPath', 'claudeModel', 'claudeEffort', 'cockpit.window', 'cockpit.maxSessions',
+      'branchPrefix', 'claudePath', 'butPath', 'ghPath', 'claudeModel', 'claudeEffort', 'claudePermissionMode', 'cockpit.window', 'cockpit.maxSessions',
     ],
   );
   assert.deepEqual(SETTING_KEYS, v.fields.map((f) => f.key));
@@ -100,6 +101,7 @@ test('invalid values are refused with a message per field, and the file is left 
     'wip.build': 'three',
     'wip.review': 1.5,
     claudeEffort: 'huge',
+    claudePermissionMode: 'plan',
     artefactsVcs: 'svn',
     'cockpit.window': 'popup',
     branchPrefix: '-x',
@@ -115,6 +117,26 @@ test('invalid values are refused with a message per field, and the file is left 
     },
   );
   assert.equal(readFileSync(path, 'utf8'), text);
+});
+
+test('claudePermissionMode is a choice of the four modes, saved to the file and applied live', () => {
+  const { path, opts } = sandbox({ workspaceRoot: '/w' });
+  const before = readSettings(opts);
+  assert.deepEqual(field(before, 'claudePermissionMode').choices, ['default', 'acceptEdits', 'auto', 'bypassPermissions']);
+  assert.equal(field(before, 'claudePermissionMode').effective, 'default');
+  assert.equal(field(before, 'claudePermissionMode').restart, false);
+  const v = writeSettings({ claudePermissionMode: 'bypassPermissions' }, opts);
+  assert.equal(JSON.parse(readFileSync(path, 'utf8')).claudePermissionMode, 'bypassPermissions');
+  assert.equal(field(v, 'claudePermissionMode').effective, 'bypassPermissions');
+  const cfg = loadConfig(opts);
+  const live = { ...cfg, claudePermissionMode: 'default' };
+  applyLiveSettings(live, cfg);
+  assert.equal(live.claudePermissionMode, 'bypassPermissions');
+  assert.throws(() => writeSettings({ claudePermissionMode: 'yolo' }, opts), (e: unknown) => {
+    assert.ok(e instanceof SettingsError);
+    assert.match(e.fields.claudePermissionMode ?? '', /default, acceptEdits, auto, bypassPermissions/);
+    return true;
+  });
 });
 
 test('an unknown key is refused without echoing it, and nothing is written', () => {
