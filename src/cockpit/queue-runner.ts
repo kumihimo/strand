@@ -4,7 +4,7 @@ import { readQueue, writeQueue } from '../core/queue-store.ts';
 import { localStage } from '../core/snapshot.ts';
 import { isHeld } from '../core/stage.ts';
 import { HostUnavailableError } from '../host/client.ts';
-import { TerminalLimitError, oneLine, type TerminalInfo, type TerminalMode } from '../host/terminals.ts';
+import { TerminalLimitError, oneLine, type TerminalInfo, type TerminalMode } from '../host/terminal-api.ts';
 
 /** How often the runner looks for room when nothing else wakes it. */
 export const TICK_MS = 15_000;

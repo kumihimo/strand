@@ -15,7 +15,7 @@ import { registerQueueRoutes } from './queue-routes.ts';
 import { registerSettingsRoutes } from './settings-routes.ts';
 import { registerSetupRoutes, type SetupDeps } from './setup-routes.ts';
 import type { WorkQueue } from './queue-runner.ts';
-import { MAX_INPUT_BYTES } from '../host/terminals.ts';
+import { MAX_INPUT_BYTES } from '../host/terminal-api.ts';
 import type { CockpitTerminals } from '../host/client.ts';
 import type { TargetOpener } from './open.ts';
 import { COOKIE_NAME, HEADER_NAME, readCookie, sessionCookie, tokenMatches } from './auth.ts';

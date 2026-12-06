@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { FlagIcon } from 'lucide-react';
-import type { TerminalInfo } from '../../../src/host/terminals.ts';
+import type { TerminalInfo } from '../../../src/host/terminal-api.ts';
 import { move } from '../../../src/core/queue.ts';
 import { ApiError, addToQueue, getBoard, getQueue, releaseBead, removeFromQueue, setQueueOrder, startSession, type TerminalList } from '../api.ts';
 import { cn } from 'cn';

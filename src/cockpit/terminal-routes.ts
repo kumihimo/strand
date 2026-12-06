@@ -7,7 +7,7 @@ import { loadSnapshot, localStage } from '../core/snapshot.ts';
 import { isHeld } from '../core/stage.ts';
 import { BdError } from '../core/bd.ts';
 import { SESSION_ID, TERMINAL_MODES, validCols, validRows } from '../core/naming.ts';
-import { MAX_INPUT_BYTES, TerminalBusyError, TerminalLimitError, oneLine, type TerminalMode } from '../host/terminals.ts';
+import { MAX_INPUT_BYTES, TerminalBusyError, TerminalLimitError, oneLine, type TerminalMode } from '../host/terminal-api.ts';
 import { HostSkewError, type CockpitTerminals } from '../host/client.ts';
 
 /** A socket that holds more unsent output than this is closed; the client reattaches and gets the scrollback. */

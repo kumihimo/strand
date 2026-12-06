@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { BEAD_ID } from '../core/create-bead.ts';
 import { SESSION_ID, TERMINAL_MODES, validCols, validRows } from '../core/naming.ts';
 import { Ring } from './ring.ts';
+import { MAX_INPUT_BYTES, TerminalBusyError, TerminalInputError, TerminalLimitError, oneLine, type TerminalInfo, type TerminalMode } from './terminal-api.ts';
 
 export type PtyProcess = {
   pid: number;
@@ -21,51 +22,15 @@ export type SpawnPty = (
   opts: { cwd: string; env: NodeJS.ProcessEnv; cols: number; rows: number },
 ) => PtyProcess;
 
-export type TerminalMode = (typeof TERMINAL_MODES)[number];
-
-export type TerminalInfo = {
-  id: string;
-  beadId: string;
-  mode: TerminalMode;
-  startedAt: string;
-  exited?: { code: number; at: string };
-};
+// The shared shapes live in terminal-api.ts, which clients import without loading node-pty.
+export { MAX_INPUT_BYTES, TerminalBusyError, TerminalInputError, TerminalLimitError, oneLine, type TerminalInfo, type TerminalMode } from './terminal-api.ts';
 
 const MAX_EXITED_KEPT = 20;
 const MODES: readonly string[] = TERMINAL_MODES;
-export const MAX_INPUT_BYTES = 64 * 1024;
 const DEFAULT_RING_BYTES = 1024 * 1024;
 const DEFAULT_KEEP_EXITED_MS = 10 * 60 * 1000;
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
-
-export class TerminalLimitError extends Error {
-  constructor(max: number) {
-    super(`terminal limit reached (${max})`);
-    this.name = 'TerminalLimitError';
-  }
-}
-
-/** A start or input the manager refuses because a value is malformed: a bead id, mode, session id, folder or size. */
-export class TerminalInputError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'TerminalInputError';
-  }
-}
-
-export class TerminalBusyError extends Error {
-  constructor() {
-    super('this bead already has a live terminal');
-    this.name = 'TerminalBusyError';
-  }
-}
-
-/** One line from an error, for messages shown in a pane. */
-export function oneLine(e: unknown): string {
-  const text = e instanceof Error ? e.message : String(e);
-  return text.replace(/\s+/g, ' ').trim().slice(0, 300) || 'unknown error';
-}
 
 /**
  * On Windows, node-pty 1.1.0 frees the conout worker thread and the pseudoconsole only inside
