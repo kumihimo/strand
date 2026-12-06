@@ -113,6 +113,15 @@ function lockStale(file: string, now: () => number): { stale: boolean; text?: st
   return { stale: !pidAlive(pid as number), text };
 }
 
+/**
+ * Whether a failed exclusive create means the lock is busy rather than broken. On Windows a file
+ * that one launcher has deleted while another still has it open stays, delete-pending, until that
+ * handle closes, and creating it meanwhile fails with EPERM instead of EEXIST.
+ */
+export function lockBusy(e: unknown, platform: NodeJS.Platform): boolean {
+  return platform === 'win32' && (e as NodeJS.ErrnoException | undefined)?.code === 'EPERM';
+}
+
 /** Create the lock exclusively, user-only, holding our pid and the time; or say whether the one there is stale. */
 function takeLock(file: string, now: () => number): Lock {
   const body = JSON.stringify({ pid: process.pid, at: new Date(now()).toISOString() });
@@ -120,6 +129,8 @@ function takeLock(file: string, now: () => number): Lock {
     writeFileSync(file, body, { flag: 'wx', mode: 0o600 });
     return { taken: true, body };
   } catch (e) {
+    // Being deleted: neither ours nor stale, so wait and look again.
+    if (lockBusy(e, process.platform)) return { taken: false, stale: false };
     if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
   }
   return { taken: false, ...lockStale(file, now) };
