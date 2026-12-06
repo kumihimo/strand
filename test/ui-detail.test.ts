@@ -443,10 +443,16 @@ test('relationGroups: nothing for a bead without relations', () => {
 
 test('relationGroups: only filled groups, in the fixed order', () => {
   const r: Relations = { parent: 'e', children: ['c'], blockedBy: ['bb'], blockers: ['bb'], blocks: ['b'], related: ['r'], discoveredFrom: ['f'], spawned: ['s'] };
-  assert.deepEqual(relationGroups(r).map((g) => g.label), ['Parent', 'Children', 'Blocked by', 'Blocks', 'Related', 'Discovered from', 'Spawned']);
+  assert.deepEqual(relationGroups(r).map((g) => g.name), ['Parent', 'Children', 'Blocked by', 'Blocks', 'Related', 'Discovered from', 'Spawned']);
   const some = relationGroups({ ...none, related: ['r'], parent: 'e', spawned: ['s'] });
-  assert.deepEqual(some.map((g) => g.label), ['Parent', 'Related', 'Spawned']);
-  assert.deepEqual(some[0], { label: 'Parent', ids: ['e'], hidden: 0 });
+  assert.deepEqual(some.map((g) => g.name), ['Parent', 'Related', 'Spawned']);
+  assert.deepEqual(some[0], { kind: 'parent', name: 'Parent', label: 'Parent', ids: ['e'], hidden: 0 });
+});
+
+test('relationGroups: Blocked by and Blocks read differently but keep the bd terms as their names', () => {
+  const [by, blocks] = relationGroups({ ...none, blockedBy: ['x'], blockers: ['x'], blocks: ['y'] });
+  assert.deepEqual([by.kind, by.name, by.label], ['blockedBy', 'Blocked by', 'Waiting on']);
+  assert.deepEqual([blocks.kind, blocks.name, blocks.label], ['blocks', 'Blocks', 'Holds up']);
 });
 
 test('relationGroups: a long group shows the first six and counts the rest, until expanded', () => {

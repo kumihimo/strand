@@ -313,28 +313,30 @@ export function resolveReason(conflicts: ConflictField[]): string | undefined {
 }
 
 export const RELATION_LIMIT = 6;
-export type RelationGroup = { label: string; ids: string[]; hidden: number };
+export type RelationKind = 'parent' | 'children' | 'blockedBy' | 'blocks' | 'related' | 'discoveredFrom' | 'spawned';
+/** `name` is the bd term (the group's accessible name); `label` is the shown word, plainer where the bd term is easy to misread. */
+export type RelationGroup = { kind: RelationKind; name: string; label: string; ids: string[]; hidden: number };
 
 /**
  * The relation groups to show, in order: Parent, Children, Blocked by, Blocks, Related, Discovered from, Spawned.
- * Empty groups are left out. A group longer than RELATION_LIMIT shows its first ones and counts the rest in `hidden`,
- * unless its label is in `expanded`.
+ * Empty groups are left out. A group longer than RELATION_LIMIT shows its first ids and counts the rest, unless its
+ * name is in `expanded`. Blocked by reads "Waiting on" and Blocks "Holds up", so the two are not mistaken.
  */
 export function relationGroups(r: Relations, expanded: readonly string[] = []): RelationGroup[] {
-  const all: [string, string[]][] = [
-    ['Parent', r.parent ? [r.parent] : []],
-    ['Children', r.children],
-    ['Blocked by', r.blockedBy],
-    ['Blocks', r.blocks],
-    ['Related', r.related],
-    ['Discovered from', r.discoveredFrom],
-    ['Spawned', r.spawned],
+  const all: [RelationKind, string, string, string[]][] = [
+    ['parent', 'Parent', 'Parent', r.parent ? [r.parent] : []],
+    ['children', 'Children', 'Children', r.children],
+    ['blockedBy', 'Blocked by', 'Waiting on', r.blockedBy],
+    ['blocks', 'Blocks', 'Holds up', r.blocks],
+    ['related', 'Related', 'Related', r.related],
+    ['discoveredFrom', 'Discovered from', 'Discovered from', r.discoveredFrom],
+    ['spawned', 'Spawned', 'Spawned', r.spawned],
   ];
   return all
-    .filter(([, ids]) => ids.length > 0)
-    .map(([label, ids]) => {
-      const open = expanded.includes(label) || ids.length <= RELATION_LIMIT;
-      return { label, ids: open ? ids : ids.slice(0, RELATION_LIMIT), hidden: open ? 0 : ids.length - RELATION_LIMIT };
+    .filter(([, , , ids]) => ids.length > 0)
+    .map(([kind, name, label, ids]) => {
+      const open = expanded.includes(name) || ids.length <= RELATION_LIMIT;
+      return { kind, name, label, ids: open ? ids : ids.slice(0, RELATION_LIMIT), hidden: open ? 0 : ids.length - RELATION_LIMIT };
     });
 }
 
