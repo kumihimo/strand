@@ -17,6 +17,14 @@ The terminal endpoint runs only `strand work <id>` for a validated bead id, with
 
 The terminals run in a session host, a detached process. It listens on a Unix socket in a user-only folder (Linux, macOS) or a named pipe (Windows), with no TCP port. On Windows the pipe name is global and the pipe's default access lets other local users connect: the key handshake is what keeps them out. Each connection first proves the per-launch key kept in the user-only `host.json`, both ways, so a process that took the pipe name first learns nothing and one without the key gets nothing. The host runs only `strand work`.
 
+## Claude permission mode
+
+The `claudePermissionMode` setting ([configuration](configuration.md)) sets Claude Code's permission mode for the sessions `strand work` starts. It comes from the config file or the environment only, never from a bead or a request.
+
+Strand's hooks run in every mode, so the workflow rules still hold: no file edits before the spec is approved, a branch before Build, no bead id in a commit. They do not guard anything else.
+
+`bypassPermissions` turns off Claude Code's permission prompts. Claude then runs any command, edits any file the session's user can write and fetches any address without asking. Use it only for repos and machines where that is acceptable. `acceptEdits` and `auto` keep more checks in place.
+
 ## Opening files and links
 
 Only `http` and `https` links open, and only allow-listed artefact types open in your default app.
