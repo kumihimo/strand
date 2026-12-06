@@ -30,6 +30,7 @@ const PAIRS: [string, string][] = [
   ['--accent-foreground', '--accent'],
   ['--destructive', '--background'],
   ['--destructive', '--card'],
+  ['--background', '--destructive'],
   ['--sidebar-foreground', '--sidebar'],
   ['--sidebar-accent-foreground', '--sidebar-accent'],
   ...(['warning', 'success', 'info'] as const).flatMap((s): [string, string][] => [
@@ -84,11 +85,15 @@ test('AT-6 no view or component outside components/ui names a palette or literal
   const found: string[] = [];
   for (const file of sources(UI)) {
     readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
-      // The terminal's own tokens are defined per theme in layout.css; the artefact preview shows its own page.
-      if (/^\s*--term-[\w-]+:|\.preview-body iframe/.test(line) || /--term-\w+:/.test(line)) return;
       if (PALETTE.test(line) || COLOUR.test(line)) found.push(`${path.relative(UI, file)}:${i + 1}: ${line.trim()}`);
     });
   }
+  assert.deepEqual(found, []);
+});
+
+test('Badge variants take their colours from theme tokens, not the stock palette', () => {
+  const badge = readFileSync(path.join(UI, 'components', 'ui', 'badge.tsx'), 'utf8');
+  const found = badge.split('\n').filter((line) => PALETTE.test(line) || COLOUR.test(line));
   assert.deepEqual(found, []);
 });
 

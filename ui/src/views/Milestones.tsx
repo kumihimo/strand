@@ -9,6 +9,8 @@ import { FieldError, FieldLabel, fieldGap } from '../components/form.tsx';
 import { Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Card } from '../components/ui/card.tsx';
+import { Checkbox } from '../components/ui/checkbox.tsx';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog.tsx';
 import { Input } from '../components/ui/input.tsx';
 import { messageOf } from '../lib/errors.ts';
@@ -128,16 +130,16 @@ function AddBeads({ m, milestoneTitles, onClose, onError }: { m: Milestone; mile
         <div className="max-h-[50vh] overflow-auto" role="group" aria-label="Beads to add">
           {groups.map((g) => (
             <fieldset key={g.epic ?? ''} className="mb-2">
-              <legend className="mb-1 flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
+              <legend className="mb-1 flex items-center gap-1.5 text-xs uppercase tracking-wide text-muted-foreground">
                 <EpicDot epic={g.epic} />
                 {g.epic ? `${g.epic} ${epicTitles[g.epic] ?? ''}` : 'No epic'}
               </legend>
               {g.cards.map((c) => (
-                <label key={c.id} className="flex cursor-pointer items-center gap-1.5 py-0.5 text-[12.5px]">
-                  <input type="checkbox" className="accent-primary" checked={picked.includes(c.id)} onChange={() => toggle(c.id)} disabled={busy} aria-label={`Add ${c.id}`} />
-                  <span className="font-mono text-[11px] text-muted-foreground">{c.id}</span>
+                <label key={c.id} className="flex cursor-pointer items-center gap-1.5 py-0.5 text-xs">
+                  <Checkbox checked={picked.includes(c.id)} onCheckedChange={() => toggle(c.id)} disabled={busy} aria-label={`Add ${c.id}`} />
+                  <span className="font-mono text-xs text-muted-foreground">{c.id}</span>
                   <span className="min-w-0 flex-1 truncate">{c.title}</span>
-                  {c.milestone && <span className="text-[11px] text-muted-foreground">moves from {milestoneTitles[c.milestone] ?? c.milestone}</span>}
+                  {c.milestone && <span className="text-xs text-muted-foreground">moves from {milestoneTitles[c.milestone] ?? c.milestone}</span>}
                 </label>
               ))}
             </fieldset>
@@ -157,20 +159,20 @@ function AddBeads({ m, milestoneTitles, onClose, onError }: { m: Milestone; mile
 
 function BeadRow({ c, onRemove, busy }: { c: BeadCard; onRemove: () => void; busy: boolean }) {
   return (
-    <tr>
-      <td><EpicDot epic={c.parent} /></td>
-      <td><BeadLink id={c.id} /></td>
-      <td><PriorityPill priority={c.priority} /></td>
-      <td>{c.title}</td>
-      <td><Pill>{c.type}</Pill></td>
-      <td><StatusPill card={c} /></td>
-      <td className="whitespace-nowrap">{stageLabel(c.stage)}</td>
-      <td>
+    <TableRow>
+      <TableCell><EpicDot epic={c.parent} /></TableCell>
+      <TableCell><BeadLink id={c.id} /></TableCell>
+      <TableCell><PriorityPill priority={c.priority} /></TableCell>
+      <TableCell className="whitespace-normal">{c.title}</TableCell>
+      <TableCell><Pill>{c.type}</Pill></TableCell>
+      <TableCell><StatusPill card={c} /></TableCell>
+      <TableCell className="whitespace-nowrap">{stageLabel(c.stage)}</TableCell>
+      <TableCell>
         <Button type="button" variant="outline" size="xs" disabled={busy} onClick={onRemove} aria-label={`Remove ${c.id} from the milestone`}>
           Remove
         </Button>
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -230,7 +232,7 @@ export function MilestonesView({ selected, onError }: { selected?: string; onErr
               <span className="text-xs"><Due m={m} /></span>
             </div>
             <Progress m={m} />
-            <div className="mb-2.5 flex flex-wrap gap-3 text-[11.5px] text-muted-foreground" aria-label="Beads per stage">
+            <div className="mb-2.5 flex flex-wrap gap-3 text-xs text-muted-foreground" aria-label="Beads per stage">
               {STAGE_ORDER.map((s) => (
                 <span key={s}>{stageLabel(s)} {m.counts[s]}</span>
               ))}
@@ -246,16 +248,16 @@ export function MilestonesView({ selected, onError }: { selected?: string; onErr
             {m.children.length === 0 ? (
               <p className="text-xs text-muted-foreground">No beads yet. Add some with Add beads, or pick this milestone in New bead or Edit.</p>
             ) : (
-              <table className="w-full border-collapse text-[12.5px] [&_td]:border-b [&_td]:px-1.5 [&_td]:py-1 [&_td]:text-left [&_td]:align-top [&_th]:border-b [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-left [&_th]:text-[11px] [&_th]:font-medium [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-muted-foreground">
-                <thead>
-                  <tr><th><span className="sr-only">Epic</span></th><th>Bead</th><th>Prio</th><th>Title</th><th>Type</th><th>Status</th><th>Stage</th><th><span className="sr-only">Remove</span></th></tr>
-                </thead>
-                <tbody>
+              <Table className="text-xs [&_td]:align-top">
+                <TableHeader>
+                  <TableRow><TableHead><span className="sr-only">Epic</span></TableHead><TableHead>Bead</TableHead><TableHead>Prio</TableHead><TableHead>Title</TableHead><TableHead>Type</TableHead><TableHead>Status</TableHead><TableHead>Stage</TableHead><TableHead><span className="sr-only">Remove</span></TableHead></TableRow>
+                </TableHeader>
+                <TableBody>
                   {m.children.map((c) => (
                     <BeadRow key={c.id} c={c} busy={busy} onRemove={() => remove(c.id)} />
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             )}
           </Card>
           {adding && <AddBeads m={m} milestoneTitles={titles} onClose={() => setAdding(false)} onError={onError} />}

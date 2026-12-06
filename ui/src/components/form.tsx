@@ -4,7 +4,7 @@ import { Label } from './ui/label.tsx';
 
 /** The small upper-case label above a form field. */
 export function FieldLabel({ className, ...props }: ComponentProps<typeof Label>) {
-  return <Label className={cn('mt-0.5 mb-1 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground', className)} {...props} />;
+  return <Label className={cn('mt-0.5 mb-1 block text-xs font-medium uppercase tracking-wide text-muted-foreground', className)} {...props} />;
 }
 
 /** A field's error line, under the field. */

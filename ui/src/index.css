@@ -190,6 +190,25 @@
     --info-foreground: oklch(0 0 0);
 }
 
+/* The terminal's own colours, per theme (ADR 0032). TerminalPane reads them from its host and re-reads them when
+   the html class changes. */
+.termhost {
+    --term-bg: #fbfbf9; --term-text: #1d1d16; --term-accent: #0f766e;
+    --term-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.dark .termhost {
+    --term-bg: #0f1115; --term-text: #e6e9ef; --term-accent: #7aa2ff;
+}
+.contrast .termhost {
+    --term-bg: #000000; --term-text: #ffffff; --term-accent: #ffff00;
+}
+
+/* A previewed artefact is a page of its own that expects a white page under it, whatever the theme. */
+.preview-body iframe {
+    border: 0;
+    background: #fff;
+}
+
 /* A 3 px focus ring in High contrast, outside the layers so no utility can thin or remove it. */
 .contrast :focus-visible {
     outline: 3px solid var(--ring);

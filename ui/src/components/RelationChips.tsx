@@ -25,7 +25,7 @@ export function RelationChips({ relations, cards }: { relations: Relations; card
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 pt-0.5 pb-1 text-xs" role="group" aria-label="Relations">
       {groups.map((g) => (
         <span key={g.label} className="inline-flex flex-wrap items-center gap-1">
-          <span className="text-[11px] text-muted-foreground">{g.label}</span>
+          <span className="text-xs text-muted-foreground">{g.label}</span>
           {g.ids.map((id) => (
             <Chip key={id} id={id} card={cards.get(id)} parent={g.label === 'Parent'} />
           ))}

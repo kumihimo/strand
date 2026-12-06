@@ -32,7 +32,7 @@ function Control({ f, value, onChange, error }: { f: SettingField; value: string
       type={f.kind === 'number' ? 'number' : 'text'}
       inputMode={f.kind === 'number' ? 'numeric' : undefined}
       spellCheck={false}
-      className={f.kind === 'path' || f.kind === 'url' ? 'font-mono text-[12.5px]' : undefined}
+      className={f.kind === 'path' || f.kind === 'url' ? 'font-mono text-xs' : undefined}
       value={value}
       placeholder={placeholderOf(f)}
       onChange={(e) => onChange(e.target.value)}
@@ -85,7 +85,7 @@ export function SettingsView({ onError }: { onError: (e: unknown) => void }) {
       <SetupView onError={onError} />
       <h3 className="mb-1 text-base font-semibold">Configuration</h3>
       <p className="mb-3.5 text-muted-foreground">
-        Saved to <code className="font-mono text-[12.5px]">{current?.path ?? 'config.json'}</code>. An empty field uses the default shown in it.
+        Saved to <code className="font-mono text-xs">{current?.path ?? 'config.json'}</code>. An empty field uses the default shown in it.
       </p>
       {!current && <p className="text-xs text-muted-foreground">Loading…</p>}
       {current && (

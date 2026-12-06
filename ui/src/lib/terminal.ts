@@ -180,7 +180,7 @@ export function socketUrl(loc: { protocol: string; host: string }, tid: string):
 type Token = (name: string) => string;
 
 /**
- * xterm colours from the terminal's own CSS tokens (`--term-*` on `.termhost` in `layout.css`), not the page theme.
+ * xterm colours from the terminal's own CSS tokens (`--term-*` on `.termhost` in `index.css`), not the page theme.
  * `token` reads one custom property.
  */
 export function terminalTheme(token: Token): { background: string; foreground: string; cursor: string; cursorAccent: string; selectionBackground: string } {

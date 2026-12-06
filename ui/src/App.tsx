@@ -188,8 +188,8 @@ export function App() {
 
   return (
     <TooltipProvider delayDuration={300}>
-      <SidebarProvider open={sidebarOpen || peek} onOpenChange={onSidebarChange} className={peek && !sidebarOpen ? 'peek min-h-0 flex-1 flex-col' : 'min-h-0 flex-1 flex-col'}>
-        <header className="appbar">
+      <SidebarProvider open={sidebarOpen || peek} onOpenChange={onSidebarChange} className={peek && !sidebarOpen ? 'peek min-h-0 flex-1 flex-col [&_[data-slot=sidebar-container]]:shadow-lg' : 'min-h-0 flex-1 flex-col'}>
+        <header className="appbar border-b bg-card">
           <img src={iconUrl} alt="" aria-hidden className="appicon" />
           <h1 className="sr-only">Strand</h1>
           <AppMenubar menus={menu.menus} open={menu.open} onOpenChange={menu.setOpen} onAction={menu.run} selected={`theme:${theme.theme}`} />
