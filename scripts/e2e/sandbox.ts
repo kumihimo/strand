@@ -10,6 +10,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron, type ElectronApplication, type Page } from 'playwright-core';
+import { findHost } from '../../src/host/launch.ts';
+import { readHostFile } from '../../src/host/hostfile.ts';
+import { hostDir, hostFile } from '../../src/host/paths.ts';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 export const VERSION = (JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string }).version;
@@ -99,9 +102,12 @@ export async function seedBuildBead(s: Sandbox): Promise<string> {
 
 export type Launched = { app: ElectronApplication; page: Page; origin: string; port: number };
 
-/** Launch the app and wait for its window to show the cockpit and the API to answer. */
-export async function launchApp(executablePath: string, env: NodeJS.ProcessEnv): Promise<Launched> {
-  const app = await _electron.launch({ executablePath, env: env as Record<string, string>, timeout: 60_000 });
+/**
+ * Launch the app and wait for its window to show the cockpit and the API to answer. `args` go to the executable:
+ * the checkout's Electron takes the repo folder as its app.
+ */
+export async function launchApp(executablePath: string, env: NodeJS.ProcessEnv, args: string[] = []): Promise<Launched> {
+  const app = await _electron.launch({ executablePath, args, env: env as Record<string, string>, timeout: 60_000 });
   const page = await app.firstWindow();
   const origin = await until('the window to load the cockpit', 60_000, () => {
     const u = page.url();
@@ -134,3 +140,37 @@ export async function quitApp(app: ElectronApplication, ms = 30_000): Promise<vo
   await until('the app to exit', ms, () => (exited() ? true : undefined));
 }
 
+
+/** At most 10 s for a cleanup step, so a stuck one never hangs the check. */
+export function withTimeout<T>(p: Promise<T>, ms = 10_000): Promise<T> {
+  return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timed out')), ms).unref())]);
+}
+
+/**
+ * End the sandbox's session host and its sessions, then wait for the process to exit, so nothing still writes into
+ * the sandbox when it is removed. The packaged app keeps its host in the config folder and the checkout's app (run
+ * with STRAND_DEV=1) in its dev folder (hostDir), so both are tried. `knownPid` is used when host.json is gone.
+ */
+export async function stopHost(s: Sandbox, knownPid?: number): Promise<void> {
+  const pids = new Set<number>(knownPid ? [knownPid] : []);
+  for (const env of [{ ...s.env, STRAND_DEV: undefined }, { ...s.env, STRAND_DEV: '1' }]) {
+    const host = readHostFile(hostFile(hostDir(s.configDir, env, 'linux')));
+    if (!host) continue;
+    pids.add(host.pid);
+    const c = await withTimeout(findHost(s.configDir, env, 'linux')).catch(() => undefined);
+    await (c ? withTimeout(c.request('end')) : undefined)?.catch(() => undefined);
+    c?.close();
+  }
+  for (const pid of pids) {
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (alive()) process.kill(pid, 'SIGTERM');
+    await until('the sandbox host to exit', 15_000, () => (alive() ? undefined : true)).catch(() => process.kill(pid, 'SIGKILL'));
+  }
+}
