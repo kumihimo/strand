@@ -31,4 +31,4 @@ The plugin adds these to Claude Code:
 
 ## Session model and effort
 
-Sessions started by `strand work` (new, specify and resume, in the cockpit or a terminal) run the latest Opus model at high effort. See `claudeModel` and `claudeEffort` in [configuration](configuration.md). `STRAND_DRY_RUN_CLAUDE=1 strand work <id>` prints the Claude command instead of running it.
+Sessions started by `strand work` (new, specify and resume, in the cockpit or a terminal) run the latest Opus model at high effort. See `claudeModel` and `claudeEffort` in [configuration](configuration.md); `claudePermissionMode` sets Claude Code's permission mode. `STRAND_DRY_RUN_CLAUDE=1 strand work <id>` prints the Claude command instead of running it.

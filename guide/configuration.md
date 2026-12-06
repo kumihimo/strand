@@ -32,10 +32,15 @@ An environment variable, where one exists, wins over the file. Settings marked "
 | `ghPath` | GitHub CLI program | `STRAND_GH_PATH` | restart |
 | `claudeModel` | Claude model | `STRAND_CLAUDE_MODEL` | `opus` |
 | `claudeEffort` | Claude effort | `STRAND_CLAUDE_EFFORT` | `high`; one of `low`, `medium`, `high`, `xhigh`, `max` |
+| `claudePermissionMode` | Claude permission mode | `STRAND_CLAUDE_PERMISSION_MODE` | `default`; one of `default`, `acceptEdits`, `auto`, `bypassPermissions` |
 | `cockpit.window` | Cockpit opens in | `STRAND_COCKPIT_WINDOW` | `app` (default), `tab` or `none`; restart |
 | `cockpit.maxSessions` | Most live terminals | `STRAND_COCKPIT_MAX_SESSIONS` | 4 (1 to 32); restart |
 
-For `claudeModel` and `claudeEffort`, the value `default` passes no flag, so Claude Code's own default applies. A bad value is ignored with a warning and the default is used. They are never taken from a bead or a request. An old `cockpit.browserPath` is ignored.
+For `claudeModel` and `claudeEffort`, the value `default` passes no flag, so Claude Code's own default applies. A bad value is ignored with a warning and the default is used. They are never taken from a bead or a request.
+
+`claudePermissionMode` is passed to Claude Code as `--permission-mode` when it is not `default`. A bad value stops the config from loading, so a typo never grants more than you meant. `plan` and `dontAsk` are not offered: Strand starts plan mode itself, and `dontAsk` refuses every tool not on the allow list. See [security](security.md#claude-permission-mode) before choosing `bypassPermissions`.
+
+An old `cockpit.browserPath` is ignored.
 
 ## Other environment variables
 
