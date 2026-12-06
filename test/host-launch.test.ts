@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { connectHost, HostTerminals, HostUnavailableError, type HostClient, type HostResponse } from '../src/host/client.ts';
 import { readHostFile } from '../src/host/hostfile.ts';
 import { readJournal, writeJournal } from '../src/host/journal.ts';
-import { ensureHost, findHost, pruneOtherCopies, sweepIfDead } from '../src/host/launch.ts';
+import { ensureHost, findHost, lockBusy, pruneOtherCopies, sweepIfDead } from '../src/host/launch.ts';
 import { COPY_ENTRIES, hostCopiesDir, PACKAGED_MARKER } from '../src/host/copy.ts';
 import { homeDir } from '../src/core/config.ts';
 import { ensurePrivateDir, hostFile, journalFile, lockFile, logFile, pipePath, runDir } from '../src/host/paths.ts';
@@ -625,4 +625,13 @@ test('a dev cockpit starts and finds its own host, apart from the installed app\
   t.after(() => found?.close());
   assert.ok(found, 'the dev cockpit finds the dev host');
   assert.ok(existsSync(logFile(devDir)), 'the dev host logs in its own run folder');
+});
+
+test('lockBusy: on Windows an EPERM from the exclusive create is a lock being deleted, so it is busy; nothing else is', () => {
+  const err = (code: string) => Object.assign(new Error(code), { code });
+  assert.equal(lockBusy(err('EPERM'), 'win32'), true);
+  assert.equal(lockBusy(err('EPERM'), 'linux'), false);
+  assert.equal(lockBusy(err('EACCES'), 'win32'), false);
+  assert.equal(lockBusy(err('ENOENT'), 'win32'), false);
+  assert.equal(lockBusy(new Error('no code'), 'win32'), false);
 });
