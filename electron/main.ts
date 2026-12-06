@@ -1,33 +1,27 @@
-// The Strand desktop app's main process (ADR 0022). It starts the strand CLI as a child (`cockpit --ipc`),
-// which finds the running server through the key file or starts one, and sends back {kind, port, key}
-// over the IPC channel. The key is set here as the session cookie, on an in-memory partition, and the window
-// loads the server's root with no key in the URL. Electron runs this file with Node's type stripping.
-import { spawn, type ChildProcess } from 'node:child_process';
+// The Strand desktop app's main process. It runs the cockpit server itself (ADR 0036): it makes the per-launch key,
+// listens on 127.0.0.1, sets the key as the session cookie on an in-memory partition, and the window loads the
+// server's root with no key in the URL. The key never leaves this process. Terminals run in the session host, which
+// outlives the app. Electron runs this file with Node's type stripping.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, net, session, shell, type MenuItemConstructorOptions } from 'electron';
 import { parseTheme, resolveTheme, type ThemeChoice } from '../src/core/theme.ts';
+import { buildCtx } from '../src/cli/ctx.ts';
+import { newToken } from '../src/cockpit/auth.ts';
+import { appServerPort, startAppServer, type AppServer } from '../src/cockpit/app-server.ts';
 import {
-  READY_TIMEOUT_MS,
-  STOP_GRACE_MS,
-  STOP_MESSAGE,
-  StderrTail,
   cockpitOrigin,
   cookieDetails,
   errorPage,
   nativeThemeSource,
   navigationAllowed,
-  nodeStartError,
-  parseReady,
   permissionAllowed,
-  serverCommand,
   serverEnv,
   titleBarOverlay,
   userDataDir,
   windowOpenDecision,
-  type Ready,
 } from './handoff.ts';
 import { electronNoticeDir, licencesNavigation, licencesPage, licencesRequestAllowed, readNotices } from './licences.ts';
 import { isPageCommand, linkFor, mainCommandAllowed, menuTemplate, unloadPrompt, type Command, type Item, type PageMessage } from './menu.ts';
@@ -48,20 +42,29 @@ const TITLE_BAR =
     ? ({ titleBarStyle: 'hiddenInset' } as const)
     : ({ titleBarStyle: 'hidden', titleBarOverlay: titleBarOverlay('light') } as const);
 
-// Electron's default profile folder would be the strand config folder itself.
-app.setPath('userData', userDataDir(app.getPath('appData'), { packaged: app.isPackaged }));
+/** Set before the single-instance lock: the lock is per profile folder. False when STRAND_ELECTRON_PROFILE is bad. */
+const profileSet = ((): boolean => {
+  try {
+    app.setPath('userData', userDataDir(app.getPath('appData'), { packaged: app.isPackaged, env: process.env }));
+    return true;
+  } catch (e) {
+    dialog.showErrorBox('Strand', e instanceof Error ? e.message : String(e));
+    app.exit(1);
+    return false;
+  }
+})();
 
 let win: BrowserWindow | undefined;
-let server: ChildProcess | undefined;
-/** The server this app started and stops on quit; undefined when it attached to a server it does not own. */
-let owned: ChildProcess | undefined;
-let ready: Ready | undefined;
-let stopping = false;
+/** The cockpit server this process runs, once it listens. */
+let server: AppServer | undefined;
+/** The key the window's cookie carries; made once per launch and kept in memory only. */
+let key: string | undefined;
+/** The server has been closed for a quit. */
+let serverClosed = false;
 let updates: Updates | undefined;
-const tail = new StderrTail(20);
 
 function showError(reason: string): void {
-  const page = `data:text/html;charset=utf-8,${encodeURIComponent(errorPage(reason, tail.lines()))}`;
+  const page = `data:text/html;charset=utf-8,${encodeURIComponent(errorPage(reason))}`;
   (win ?? createWindow()).loadURL(page).catch(() => {});
 }
 
@@ -98,22 +101,21 @@ function createWindow(): BrowserWindow {
     return { action };
   });
   const guard = (e: { preventDefault(): void }, url: string) => {
-    if (!ready || !navigationAllowed(url, ready.port)) e.preventDefault();
+    if (!server || !navigationAllowed(url, server.port)) e.preventDefault();
   };
   wc.on('will-navigate', guard);
   wc.on('will-redirect', guard);
   wc.on('will-attach-webview', (e) => e.preventDefault());
-  // The page's unload guard fires while a terminal is live or an edit is unsaved. 'close' comes before the page's
-  // beforeunload, so an unload with no close is a reload, which keeps the server and asks in its own words.
+  // The page's unload guard fires only while an edit is unsaved. 'close' comes before the page's beforeunload, so
+  // an unload with no close is a reload, which asks in its own words.
   let closing = false;
   w.on('close', () => {
     closing = true;
   });
   wc.on('will-prevent-unload', (e) => {
-    const prompt = unloadPrompt({ closing, owned: owned !== undefined });
+    const prompt = unloadPrompt({ closing });
     const wasClosing = closing;
     closing = false;
-    if (!prompt) return e.preventDefault();
     const choice = dialog.showMessageBoxSync(w, { type: 'warning', buttons: prompt.buttons, defaultId: 1, cancelId: 1, title: 'Strand', message: prompt.message, detail: prompt.detail });
     if (choice === 0) e.preventDefault();
     else if (wasClosing) updates?.cancelRestart();
@@ -125,62 +127,43 @@ function createWindow(): BrowserWindow {
   return w;
 }
 
-async function openCockpit(r: Ready): Promise<void> {
+async function openCockpit(port: number, k: string): Promise<void> {
   const ses = session.fromPartition('strand');
-  await ses.cookies.set(cookieDetails(r.port, r.key));
+  await ses.cookies.set(cookieDetails(port, k));
   const w = win ?? createWindow();
-  await w.loadURL(`${cockpitOrigin(r.port)}/`);
+  await w.loadURL(`${cockpitOrigin(port)}/`);
 }
 
+const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Start the cockpit server in this process. From a launcher the app has the session's thin PATH; the server and the
+ * session host get the login shell's. An unpacked build marks its state as dev (`serverEnv`).
+ */
 async function startServer(): Promise<void> {
-  // From a launcher the app has the session's thin PATH; the server and its terminals get the login shell's.
   const shellPath = await resolveShellPath({ platform: process.platform, env: process.env });
-  const env = shellPath ? { ...process.env, PATH: shellPath } : process.env;
-  const { cmd, args } = serverCommand(APP_ROOT, env, { packaged: app.isPackaged });
-  const bundled = app.isPackaged && !process.env.STRAND_NODE;
-  let child: ChildProcess;
+  if (shellPath) process.env.PATH = shellPath;
+  if (app.isPackaged) delete process.env.STRAND_DEV;
+  else process.env.STRAND_DEV = '1';
+  const k = newToken();
   try {
-    child = spawn(cmd, args, { shell: false, env: serverEnv(env, { packaged: app.isPackaged }), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true });
+    const ctx = buildCtx(process.env);
+    server = await startAppServer({
+      ctx,
+      token: k,
+      port: appServerPort(process.env),
+      hostRoot: APP_ROOT,
+      // Inside Electron, process.execPath is Electron itself: a checkout's host runs under STRAND_NODE or node from
+      // PATH, a packaged app's under the Node its host copy carries (ADR 0037).
+      hostNode: process.env.STRAND_NODE || (app.isPackaged ? undefined : 'node'),
+      hostEnv: serverEnv(process.env, { packaged: app.isPackaged }),
+      onQuit: () => app.quit(),
+    });
   } catch (e) {
-    const err = e as NodeJS.ErrnoException;
-    return showError(nodeStartError(cmd, err.code, bundled, err.message ?? String(e)));
+    return showError(`The cockpit server could not start: ${reasonOf(e)}`);
   }
-  server = child;
-  child.stdout?.on('data', (d: Buffer) => process.stdout.write(d));
-  child.stderr?.on('data', (d: Buffer) => {
-    process.stderr.write(d);
-    tail.push(d.toString('utf8'));
-  });
-  const timer = setTimeout(() => {
-    if (ready) return;
-    child.kill();
-    showError(`The cockpit server did not answer within ${READY_TIMEOUT_MS / 1000} s.`);
-  }, READY_TIMEOUT_MS);
-  child.on('error', (e: NodeJS.ErrnoException) => {
-    clearTimeout(timer);
-    showError(nodeStartError(cmd, e.code, bundled, e.message));
-  });
-  child.once('message', (m) => {
-    clearTimeout(timer);
-    const r = parseReady(m);
-    if (!r) {
-      child.kill();
-      return showError('The cockpit server sent an unexpected message.');
-    }
-    ready = r;
-    if (r.kind === 'started') owned = child;
-    openCockpit(r).catch((e: unknown) => showError(`The window could not open the cockpit: ${e instanceof Error ? e.message : String(e)}`));
-  });
-  child.on('exit', (code, signal) => {
-    clearTimeout(timer);
-    server = undefined;
-    if (!ready) return showError(`The cockpit server stopped before it was ready (${signal ?? `exit code ${code}`}).`);
-    if (owned !== child) return; // An attaching child exits once it has sent its message.
-    owned = undefined;
-    // The server stopped on its own: a clean quit (POST /api/quit, or our stop) ends the app; a crash shows why.
-    if (stopping || code === 0) app.quit();
-    else showError(`The cockpit server stopped (${signal ?? `exit code ${code}`}).`);
-  });
+  key = k;
+  await openCockpit(server.port, k).catch((e: unknown) => showError(`The window could not open the cockpit: ${reasonOf(e)}`));
 }
 
 // Auto-update (ADR 0025): checks GitHub Releases, verifies the download against the GPG-signed SHA256SUMS, and
@@ -244,8 +227,8 @@ function sendToPage(m: PageMessage): void {
 
 /** A window action the page's menu bar asked for: only from the cockpit page in our window, only a listed name. */
 function onRun(e: Electron.IpcMainEvent, name: unknown): void {
-  if (!win || e.sender !== win.webContents || !ready) return;
-  if (!navigationAllowed(e.senderFrame?.url ?? '', ready.port)) return;
+  if (!win || e.sender !== win.webContents || !server) return;
+  if (!navigationAllowed(e.senderFrame?.url ?? '', server.port)) return;
   if (!mainCommandAllowed(name, { packaged: app.isPackaged })) return;
   runCommand(name);
 }
@@ -392,13 +375,21 @@ function setMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(toElectron(menuTemplate({ packaged: app.isPackaged, updateReady, theme }))));
 }
 
-if (!app.requestSingleInstanceLock()) {
+/** Reopen the cockpit in a new window (macOS keeps the app running with none). */
+function reopen(): void {
+  if (server && key) void openCockpit(server.port, key);
+  else createWindow();
+}
+
+if (!profileSet) {
+  // The error was shown; the app is exiting.
+} else if (!app.requestSingleInstanceLock()) {
+  // A second launch: the first instance focuses its window; no second server starts.
   app.quit();
 } else {
   app.on('second-instance', () => {
     if (!win) {
-      if (ready) void openCockpit(ready);
-      else createWindow();
+      reopen();
       return;
     }
     if (win.isMinimized()) win.restore();
@@ -420,40 +411,30 @@ if (!app.requestSingleInstanceLock()) {
     // With System chosen, an OS switch to dark or high contrast repaints the title bar as the page restyles.
     nativeTheme.on('updated', paintTitleBar);
     createWindow();
-    startServer();
+    void startServer();
     void setUpUpdates();
   });
 
   app.on('activate', () => {
-    if (!win && ready) void openCockpit(ready);
+    if (!win && server) reopen();
   });
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
   });
 
-  // An owned server is stopped first, as on SIGTERM, and killed if it has not exited after the grace period.
+  // The server closes before the app exits, so its port is free once the app is gone. Sessions keep running in the
+  // host. Closing takes a few milliseconds: no terminals to settle.
   app.on('before-quit', (e) => {
-    const child = owned;
-    if (!child || child.exitCode !== null) return;
+    if (!server || serverClosed) return;
     e.preventDefault();
-    if (stopping) return;
-    stopping = true;
-    try {
-      child.send(STOP_MESSAGE);
-    } catch {
-      child.kill();
-    }
-    setTimeout(() => {
-      if (child.exitCode === null) child.kill();
-    }, STOP_GRACE_MS).unref();
+    serverClosed = true;
+    server
+      .close()
+      .catch((err: unknown) => console.error(`strand: could not close the cockpit server: ${reasonOf(err)}`))
+      .finally(() => app.quit());
   });
 
   // The last event of a quit that went ahead: the user's quit, never one of ours. A verified update installs here.
   app.on('quit', (_e, exitCode) => updates?.onQuit(exitCode));
-
-  app.on('will-quit', () => {
-    // A child that never became ready, or an attaching one still running, is ended with the app.
-    if (server && server !== owned) server.kill();
-  });
 }

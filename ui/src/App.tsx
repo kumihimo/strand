@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { TerminalInfo } from '../../src/host/terminals.ts';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { TerminalInfo } from '../../src/host/terminal-api.ts';
 import { ApiError, getBoard, getSetup, getTerminals, type TerminalList } from './api.ts';
 import { notifyChanged, useOnChanged } from './changes.ts';
 import { NewBead } from './components/NewBead.tsx';
@@ -9,7 +9,7 @@ import { TooltipProvider } from './components/ui/tooltip.tsx';
 import { boardHref } from './lib/route.ts';
 import { acceptResult } from './lib/detail.ts';
 import { layoutClasses } from './lib/drawer.ts';
-import { liveBeadIds, withTerminal } from './lib/terminal.ts';
+import { withTerminal } from './lib/terminal.ts';
 import { useDrawers } from './useDrawers.ts';
 import { SIDEBAR_KEY, headerCounts, readSidebarOpen, sidebarPinToggle, sidebarToggle } from './lib/views.ts';
 import { useUnloadGuard } from './useUnloadGuard.ts';
@@ -93,8 +93,8 @@ export function App() {
     applied.current = issued.current;
     setTerminals((prev) => withTerminal(prev ?? { available: true, terminals: [] }, t));
   }, []);
-  const anyLive = useMemo(() => liveBeadIds(terminals?.terminals ?? []).size > 0, [terminals]);
-  useUnloadGuard(anyLive || editDirty);
+  // Sessions run in the session host and outlive the window: only an unsaved edit guards an unload.
+  useUnloadGuard(editDirty);
   const [drawers, toggleDrawer, expandForSession] = useDrawers();
   // Bead titles for the Sessions menu, from the same board fetch as the counts.
   const [cards, setCards] = useState<{ id: string; title: string }[]>([]);

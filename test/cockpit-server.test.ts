@@ -216,7 +216,7 @@ test('a bad --port is rejected', async () => {
   const ctx = buildCtx(sandboxEnv());
   await assert.rejects(main(['--port', 'abc'], ctx), /port/);
   for (const bad of ['', ' ', '1e3', '0x10', '+80', '-1', '80.0', '65536', ' 80']) {
-    await assert.rejects(main([`--port=${bad}`], ctx), /^Error: usage: strand cockpit \[--port <0-65535>\] \[--no-open\] \[--window app\|tab\|none\] \[--ipc\]$/, JSON.stringify(bad));
+    await assert.rejects(main([`--port=${bad}`], ctx), /^Error: usage: strand cockpit \[--port <0-65535>\] \[--no-open\] \[--window app\|tab\|none\]$/, JSON.stringify(bad));
   }
 });
 

@@ -93,13 +93,17 @@ test('Help links go to the repo and its issues', () => {
   assert.equal(linkFor('reload'), undefined);
 });
 
-test('AT-9 unloadPrompt: a reload always asks with reload wording; a close asks to quit only when the app owns the server', () => {
-  assert.equal(unloadPrompt({ closing: false, owned: true })?.message, 'Reload Strand?');
-  assert.deepEqual(unloadPrompt({ closing: false, owned: false })?.buttons, ['Reload', 'Cancel']);
-  assert.equal(unloadPrompt({ closing: true, owned: true })?.message, 'A Claude Code session is still running.');
-  assert.equal(unloadPrompt({ closing: true, owned: true })?.detail, 'Quitting Strand stops the cockpit server. The session keeps running in the session host; reopen it from its bead.');
-  assert.deepEqual(unloadPrompt({ closing: true, owned: true })?.buttons, ['Quit', 'Cancel']);
-  assert.equal(unloadPrompt({ closing: true, owned: false }), undefined);
+test('AT-7 unloadPrompt: the page asks only for an unsaved edit; neither prompt is about a running session', () => {
+  const reload = unloadPrompt({ closing: false });
+  assert.deepEqual(reload, { message: 'Reload Strand?', detail: 'Unsaved edits are lost.', buttons: ['Reload', 'Cancel'] });
+  const close = unloadPrompt({ closing: true });
+  assert.deepEqual(close, { message: 'Quit Strand?', detail: 'Unsaved edits are lost. Sessions keep running.', buttons: ['Quit', 'Cancel'] });
+});
+
+test('AT-7 the page guards an unload for an unsaved edit only, never for a live terminal', () => {
+  const app = readFileSync(new URL('../ui/src/App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /useUnloadGuard\(editDirty\);/);
+  assert.equal(app.match(/useUnloadGuard\(/g)?.length, 1);
 });
 
 test('AT-8 Help has Licences on every platform, after the links, carrying the licences command', () => {
