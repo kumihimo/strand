@@ -5,8 +5,8 @@ The cockpit runs Claude Code sessions with your account, so it guards the way in
 ## The server
 
 - It listens on `127.0.0.1` only.
-- Every request needs the per-launch key: 32 random bytes, compared in constant time. The desktop app receives it from the server over IPC and sets it as a cookie. In a browser tab it arrives in the link (`?key=...`). The cookie is `HttpOnly` and `SameSite=Strict`.
-- While the server runs, the key is also kept in a key file readable only by you, so a second `strand cockpit` can find the running server instead of starting another one.
+- Every request needs the per-launch key: 32 random bytes, compared in constant time. The desktop app makes it, runs the server in its own process and sets the key as a cookie in memory: it is never written to a file, a command line or a URL. In a browser tab opened by `strand cockpit` it arrives in the link (`?key=...`). The cookie is `HttpOnly` and `SameSite=Strict`.
+- While a `strand cockpit` server runs, its key is also kept in a key file readable only by you, so a second `strand cockpit` can find the running server instead of starting another one. The desktop app writes no key file.
 - It checks the Host and Origin of every request, the terminal WebSocket included, against an allow-list, and refuses anything not on it.
 - It sends anti-framing headers, so another page cannot embed the cockpit.
 - Served HTML and SVG artefacts carry `Content-Security-Policy: sandbox`, so they cannot run script against the cockpit.
