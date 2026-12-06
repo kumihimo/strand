@@ -12,12 +12,10 @@
  */
 import { connect } from 'node:net';
 import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { userInfo } from 'node:os';
 import path from 'node:path';
-import { connectHost } from '../../src/host/client.ts';
 import { readHostFile } from '../../src/host/hostfile.ts';
-import { hostFile, pipePath } from '../../src/host/paths.ts';
-import { ROOT, api, fail, launchApp, quitApp, sandbox, seedBuildBead, until } from './sandbox.ts';
+import { hostFile } from '../../src/host/paths.ts';
+import { ROOT, api, fail, launchApp, quitApp, sandbox, seedBuildBead, stopHost, until } from './sandbox.ts';
 
 const HEX64 = /[0-9a-f]{64}/gi;
 
@@ -44,11 +42,6 @@ function* filesUnder(dir: string): Generator<string> {
     if (st.isDirectory()) yield* filesUnder(p);
     else if (st.isFile() && st.size <= 64 * 1024 * 1024) yield p;
   }
-}
-
-/** At most 10 s for a cleanup step, so a stuck one never hangs the check. */
-function withTimeout<T>(p: Promise<T>, ms = 10_000): Promise<T> {
-  return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timed out')), ms).unref())]);
 }
 
 function portRefused(port: number): Promise<boolean> {
@@ -112,27 +105,7 @@ async function main(): Promise<void> {
     ok = true;
   } finally {
     if (launched) await quitApp(launched.app).catch(() => launched?.app.process().kill('SIGKILL'));
-    const host = readHostFile(hostFile(s.configDir));
-    if (host) {
-      // End the sandbox's host and its sessions.
-      const c = await withTimeout(connectHost(pipePath({ platform: 'linux', env: s.env, configDir: s.configDir, user: userInfo().username }), { key: host.key }, 'control')).catch(() => undefined);
-      await (c ? withTimeout(c.request('end')) : undefined)?.catch(() => undefined);
-      c?.close();
-    }
-    if (hostPid) {
-      const pid = hostPid;
-      const alive = () => {
-        try {
-          process.kill(pid, 0);
-          return true;
-        } catch {
-          return false;
-        }
-      };
-      if (alive()) process.kill(pid, 'SIGTERM');
-      // The host and its session write into the sandbox as they end: let them go before it is removed.
-      await until('the sandbox host to exit', 15_000, () => (alive() ? undefined : true)).catch(() => process.kill(pid, 'SIGKILL'));
-    }
+    await stopHost(s, hostPid);
     if (ok) rmSync(s.box, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     else console.error(`sandbox kept for inspection: ${s.box}`);
   }
