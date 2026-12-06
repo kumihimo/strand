@@ -71,16 +71,22 @@ test('extraPills: CI unknown shows only when the card says so', () => {
   assert.deepEqual(extraPills(card({ ciUnknown: true })).map((p) => p.label), ['CI unknown']);
 });
 
-import { LEAVE_DRAFT, boardHref, epicHref, leavesDraft, parseRoute, tabLeavesDraft } from '../ui/src/lib/route.ts';
+import { DETAIL_TABS, EDIT_TABS, LEAVE_DRAFT, boardHref, epicHref, leavesDraft, parseRoute, tabLeavesDraft } from '../ui/src/lib/route.ts';
 import { errorFromResponse, SESSION_EXPIRED } from '../ui/src/lib/errors.ts';
 
-test('tabLeavesDraft: leaving the Spec tab with an unsaved draft asks; anything else does not', () => {
-  assert.equal(tabLeavesDraft(true, 'spec', 'activity'), true);
-  assert.equal(tabLeavesDraft(true, 'spec', 'artefacts'), true);
-  assert.equal(tabLeavesDraft(true, 'spec', 'spec'), false);
-  assert.equal(tabLeavesDraft(false, 'spec', 'activity'), false);
+test('tabLeavesDraft: leaving Story, Criteria or Spec for another tab with an unsaved draft asks; moving among them does not', () => {
+  for (const from of ['story', 'criteria', 'spec']) {
+    assert.equal(tabLeavesDraft(true, from, 'activity'), true);
+    assert.equal(tabLeavesDraft(true, from, 'artefacts'), true);
+    for (const to of ['story', 'criteria', 'spec']) assert.equal(tabLeavesDraft(true, from, to), false);
+    assert.equal(tabLeavesDraft(false, from, 'activity'), false);
+  }
   assert.equal(tabLeavesDraft(true, 'activity', 'spec'), false);
-  assert.equal(LEAVE_DRAFT, 'Leave the edit form? Your unsaved changes will be lost.');
+});
+
+test('DETAIL_TABS: Story, Criteria, Spec, Activity, Artefacts; Edit shows on the first three', () => {
+  assert.deepEqual(DETAIL_TABS.map(([, label]) => label), ['Story', 'Criteria', 'Spec', 'Activity', 'Artefacts']);
+  assert.deepEqual(DETAIL_TABS.filter(([k]) => EDIT_TABS.has(k)).map(([k]) => k), ['story', 'criteria', 'spec']);
 });
 
 test('leavesDraft: an unsaved draft is left by any change of route, not by the same route spelled differently', () => {

@@ -82,9 +82,12 @@ main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
 .tabbar { display: flex; align-items: center; gap: 8px; padding: 0 14px; }
 .dbody { padding: 6px 14px; overflow: auto; flex: 1; min-height: 0; }
 
-/* session pane and terminal */
-.session { padding: 12px 14px; overflow: auto; min-height: 0; }
-.termhost { height: min(60vh, 520px); min-height: 240px; padding: 6px; overflow: hidden; }
+/* session pane and terminal: the controls keep their height and the terminal takes the rest, so the pane does not
+   scroll (it can only when the drawer is too short for the terminal's minimum) */
+.session { display: flex; flex-direction: column; padding: 12px 14px; overflow: auto; min-height: 0; }
+.session > * { flex: none; }
+.session > .termwrap { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+.termhost { flex: 1 1 0; min-height: 120px; padding: 6px; overflow: hidden; }
 
 /* artefacts */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
@@ -108,4 +111,6 @@ main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
   .pbody.dcol .strip { flex-direction: row; padding: 4px 14px; justify-content: flex-start; }
   .strip .stripid { writing-mode: horizontal-tb; }
   .epics { grid-template-columns: minmax(0, 1fr); }
+  /* the board view scrolls as one page here, so the terminal has a set height */
+  .termhost { flex: none; height: min(60vh, 520px); min-height: 240px; }
 }
