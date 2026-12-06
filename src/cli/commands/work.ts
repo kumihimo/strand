@@ -157,12 +157,14 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   const claude = ctx.config.claudePath ?? 'claude';
   const name = `${id} ${bead.title}`;
   const claudeArgs = [resume === undefined ? '--session-id' : '--resume', sessionId];
-  // Model and effort come from the config and the environment only, never from a request or a bead (ADR 0017).
+  // Model, effort and permission mode come from the config and the environment only, never from a request or a bead (ADR 0017).
   // `default` means no flag.
   const model = ctx.config.claudeModel ?? DEFAULT_CLAUDE_MODEL;
   const effort = ctx.config.claudeEffort ?? DEFAULT_CLAUDE_EFFORT;
   if (model !== CLAUDE_DEFAULT) claudeArgs.push('--model', model);
   if (effort !== CLAUDE_DEFAULT) claudeArgs.push('--effort', effort);
+  const permissionMode = ctx.config.claudePermissionMode ?? CLAUDE_DEFAULT;
+  if (permissionMode !== CLAUDE_DEFAULT) claudeArgs.push('--permission-mode', permissionMode);
   // `--add-dir` takes several values, so it never sits just before the prompt: `--name` (one value) is always
   // the last option.
   for (const dir of contextDirs(ctx, bead)) claudeArgs.push('--add-dir', dir);

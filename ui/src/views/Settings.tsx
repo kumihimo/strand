@@ -8,18 +8,9 @@ import { Card, CardContent } from '../components/ui/card.tsx';
 import { Input } from '../components/ui/input.tsx';
 import { Label } from '../components/ui/label.tsx';
 import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx';
-import { draftOf, hintsOf, patchOf, placeholderOf } from '../lib/settings.ts';
+import { SETTING_GROUPS as GROUPS, draftOf, hintsOf, patchOf, placeholderOf } from '../lib/settings.ts';
 import { SetupView } from './Setup.tsx';
 import { useApi } from '../useApi.ts';
-
-/** Fields grouped as the screen shows them. */
-const GROUPS: [string, string[]][] = [
-  ['Folders', ['workspaceRoot', 'trackerDir', 'docsRepo']],
-  ['Work in progress', ['wip.build', 'wip.review', 'wip.mode']],
-  ['Claude Code', ['claudePath', 'claudeModel', 'claudeEffort']],
-  ['Git and forge', ['branchPrefix', 'giteaUrl', 'artefactsVcs', 'butPath', 'ghPath']],
-  ['Cockpit', ['cockpit.window', 'cockpit.maxSessions']],
-];
 
 const idOf = (key: string) => `set-${key.replace('.', '-')}`;
 
