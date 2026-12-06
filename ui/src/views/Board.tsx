@@ -58,6 +58,9 @@ const messageOf = (e: unknown) => (e instanceof ApiError || e instanceof Error ?
  * Gives up after 3 s, and at once if the user focuses a field or a button meanwhile (a late match must not
  * take focus from something they started to use). Returns the way to stop looking.
  */
+/** A column's outline while a card is dragged over it; ring for a valid drop, border for a refused one. */
+const DROP = 'rounded-lg outline-2 outline-offset-2 outline-dashed';
+
 export function focusTerminalOf(beadId: string, onGiveUp?: () => void): () => void {
   const selector = `.session [aria-label="Terminal for ${CSS.escape(beadId)}"] textarea`;
   let tries = 0;
@@ -267,7 +270,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
   /** The drop outline a column (or a lane's cell of it) shows while a card is dragged over that stage. */
   const dropClass = (stage: ColumnKey): string => {
     const v = over === stage ? verdictFor(stage) : undefined;
-    return v ? (v.ok ? ' drop-ok' : v.reason ? ' drop-no' : '') : '';
+    return v ? (v.ok ? ` ${DROP} outline-ring` : v.reason ? ` ${DROP} outline-border` : '') : '';
   };
   const dropTarget = (stage: ColumnKey) => ({ onDragEnter: dragOver(stage), onDragOver: dragOver(stage), onDragLeave: dragLeave(stage), onDrop: drop(stage) });
   /** The cards of one column (or one lane's cell of it); Queued cards carry their queue controls. */
@@ -288,7 +291,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
       return (
         <div key={c.id}>
           {card}
-          <div className="-mt-1 mb-2 flex items-center gap-1 text-[11px] text-muted-foreground" aria-label={`Queue controls for ${c.id}`}>
+          <div className="-mt-1 mb-2 flex items-center gap-1 text-xs text-muted-foreground" aria-label={`Queue controls for ${c.id}`}>
             <span className="mr-auto font-mono" title="Place in the queue">#{at + 1}</span>
             <Button type="button" variant="outline" size="icon-xs" aria-label={`Move ${c.id} up`} disabled={busy || at <= 0} onClick={() => editQueue(() => setQueueOrder(moveBy(queue, c.id, -1)))}>↑</Button>
             <Button type="button" variant="outline" size="icon-xs" aria-label={`Move ${c.id} down`} disabled={busy || at >= queue.length - 1} onClick={() => editQueue(() => setQueueOrder(moveBy(queue, c.id, 1)))}>↓</Button>
@@ -299,7 +302,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
     });
 
   const legend = (
-    <span className="inline-flex items-center gap-2.5 whitespace-nowrap text-[11px] text-muted-foreground" aria-label="Card light legend">
+    <span className="inline-flex items-center gap-2.5 whitespace-nowrap text-xs text-muted-foreground" aria-label="Card light legend">
       {SESSION_LEGEND.map((l) => (
         <span key={l.state} className="inline-flex items-center gap-1">
           <Dot state={l.state} />
@@ -313,7 +316,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
     <>
       <div className="boardpane">
         <ViewControls view={view} options={options} onChange={setView} onClear={clearView} showEpic showMilestone compact={!!selected} trailing={legend} />
-        <section className={cn('board', lanes && 'lanes')} aria-label="Board" aria-busy={!data}>
+        <section className={cn('board border-b bg-muted', lanes && 'lanes')} aria-label="Board" aria-busy={!data}>
           {COLUMNS.map((col) => {
             const { shown: items, total } = cols.get(col.key)!;
             const hidden = items.length !== total;
@@ -325,7 +328,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
             const alert = note?.kind === 'alert' && note.stage === col.key ? note.text : '';
             return (
               <div key={col.key} className={`col${dropClass(col.key)}`} {...dropTarget(col.key)}>
-                <h3 className="mb-0.5 flex flex-wrap justify-between gap-x-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <h3 className="mb-0.5 flex flex-wrap justify-between gap-x-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   {col.label}
                   <span className="ml-auto inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 whitespace-nowrap">
                     {hidden && <span title={`${items.length} shown, ${total - items.length} hidden by the filters`}>{items.length} of {total}</span>}
@@ -335,7 +338,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
                           <span
                             tabIndex={0}
                             aria-label={`WIP ${n} of ${limit}${full ? ', at the limit' : ''}`}
-                            className={cn('rounded-full border px-1.5 font-mono text-[10.5px]', full && 'border-warning bg-warning text-warning-foreground')}
+                            className={cn('rounded-full border px-1.5 font-mono text-xs', full && 'border-warning bg-warning text-warning-foreground')}
                           >
                             {n}/{limit}
                           </span>
@@ -347,11 +350,11 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
                     )}
                   </span>
                 </h3>
-                <div className={cn('mb-2 min-h-[15px] text-[10.5px]', col.gate ? 'text-warning' : 'text-muted-foreground')}>
+                <div className={cn('mb-2 min-h-[15px] text-xs', col.gate ? 'text-warning' : 'text-muted-foreground')}>
                   {col.key === 'queued' && queueState && !queueState.available ? queueState.reason ?? 'the queue is not available' : col.sub}
                 </div>
-                <div className="dropmsg mb-2 text-[11px] text-warning" role="status">{reason}</div>
-                {alert && <div className="dropmsg mb-2 text-[11px] text-destructive" role="alert">{alert}</div>}
+                <div className="dropmsg mb-2 text-xs text-warning" role="status">{reason}</div>
+                {alert && <div className="dropmsg mb-2 text-xs text-destructive" role="alert">{alert}</div>}
                 {!lanes && cardsOf(col.key, items)}
                 {!lanes && data && items.length === 0 && <div className="text-xs text-muted-foreground">{total > 0 ? 'No matches' : 'Empty'}</div>}
               </div>

@@ -1,7 +1,7 @@
 /*
- * Layout only. Colours come from the shadcn theme tokens in index.css (--border, --card, --muted, ...) or from
- * Tailwind classes in the markup; controls are the shadcn components in components/ui/. The terminal keeps its own
- * colours (--term-*), read by TerminalPane from its host element.
+ * Layout only: grids, flex, sizes, positions, overflow and spacing. Colours, borders, shadows and type are Tailwind
+ * classes in the markup, from the shadcn theme in index.css (the terminal's --term-* tokens live there too); controls
+ * are the shadcn components in components/ui/.
  */
 body { height: 100vh; }
 #root { height: 100%; display: flex; flex-direction: column; }
@@ -13,14 +13,13 @@ main { flex: 1; overflow: auto; padding: 14px 16px; }
 :root { --header-height: 45px; }
 .appbody { display: flex; flex: 1; min-height: 0; }
 .appcol { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
-.navdot { display: none; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 9999px; background: var(--primary); pointer-events: none; }
+.navdot { display: none; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; pointer-events: none; }
 [data-collapsible="icon"] .navdot { display: block; }
 /* Hover-expanded (not pinned): the sidebar opens over the page, which keeps its place. */
 .peek [data-slot="sidebar-gap"] { width: var(--sidebar-width-icon); }
-.peek [data-slot="sidebar-container"] { box-shadow: 0 8px 24px color-mix(in oklab, black 12%, transparent); }
 
 /* header: one line; below 900 px the Sessions button drops its word and keeps the count */
-.appbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; height: var(--header-height); box-sizing: border-box; padding: 0 14px; border-bottom: 1px solid var(--border); background: var(--card); min-width: 0; }
+.appbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; height: var(--header-height); box-sizing: border-box; padding: 0 14px; min-width: 0; }
 .appbar > * { flex: none; }
 .appbar .spacer { flex: 1 1 0; }
 .appbar .appicon { width: 20px; height: 20px; }
@@ -49,29 +48,25 @@ main.boardview.panel-off { grid-template-rows: minmax(0, 1fr) auto; }
   main.boardview.panel-wide { grid-template-rows: minmax(0, 20%) minmax(0, 1fr); }
 }
 .boardpane { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.board { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; padding: 10px 14px; overflow: auto; border-bottom: 1px solid var(--border); background: var(--muted); }
+.board { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; padding: 10px 14px; overflow: auto; }
 .boardpane .board { flex: 1; min-height: 0; }
 .col { min-width: 0; }
 /* Group by milestone: one full-width heading per lane, then that lane's cell of each column */
 .board.lanes { align-content: start; }
-.board .lane { grid-column: 1 / -1; margin: 0; border-color: var(--border); }
-.col.drop-ok { outline: 2px dashed var(--ring); outline-offset: 2px; border-radius: 8px; }
-.col.drop-no { outline: 2px dashed var(--border); outline-offset: 2px; border-radius: 8px; }
+.board .lane { grid-column: 1 / -1; margin: 0; }
 .col .dropmsg:empty { margin: 0; }
-.dragging { opacity: .5; }
-a[draggable="true"] { cursor: grab; }
 
 /* sort and filter toolbar */
-.vtools { position: relative; z-index: 3; padding: 6px 14px; border-bottom: 1px solid var(--border); background: var(--card); }
+.vtools { position: relative; z-index: 3; padding: 6px 14px; }
 .vrow { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
 .vtools.compact .vrow { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
 .vtools.compact .vrow > :not(.spacer) { flex: none; }
-main > section > .vtools { border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 12px; padding: 6px 10px; }
+main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
 
 /* detail */
 .detail { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; }
 .detail.empty { display: flex; align-items: center; justify-content: center; }
-.panelbar { display: flex; align-items: center; gap: 8px; padding: 3px 14px; border-bottom: 1px solid var(--border); background: var(--card); min-width: 0; }
+.panelbar { display: flex; align-items: center; gap: 8px; padding: 3px 14px; min-width: 0; }
 .panelbar > * { flex: none; }
 .panelbar .pbtitle { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panelbar .spacer { flex: 1 1 0; }
@@ -81,36 +76,23 @@ main > section > .vtools { border: 1px solid var(--border); border-radius: var(-
 .pbody.dcol { grid-template-columns: 40px minmax(0, 1fr); }
 .pbody.dcol .left { display: none; }
 .strip { display: none; }
-.pbody.dcol .strip { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 0; background: var(--card); border-right: 1px solid var(--border); min-height: 0; overflow: hidden; }
+.pbody.dcol .strip { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 0; min-height: 0; overflow: hidden; }
 .strip .stripid { writing-mode: vertical-rl; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 0; }
-.left { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
-.tabbar { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); padding: 0 14px; }
+.left { display: flex; flex-direction: column; min-height: 0; }
+.tabbar { display: flex; align-items: center; gap: 8px; padding: 0 14px; }
 .dbody { padding: 6px 14px; overflow: auto; flex: 1; min-height: 0; }
 
 /* session pane and terminal */
-.session { padding: 12px 14px; overflow: auto; background: var(--muted); min-height: 0; }
-.termhost {
-  --term-bg: #fbfbf9; --term-text: #1d1d16; --term-accent: #0f766e;
-  --term-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  height: min(60vh, 520px); min-height: 240px; padding: 6px; overflow: hidden;
-  background: var(--term-bg); border: 1px solid var(--border); border-radius: var(--radius);
-}
-/* The terminal's colours follow the theme (ADR 0032); TerminalPane re-reads them when the html class changes. */
-.dark .termhost {
-  --term-bg: #0f1115; --term-text: #e6e9ef; --term-accent: #7aa2ff;
-}
-.contrast .termhost {
-  --term-bg: #000000; --term-text: #ffffff; --term-accent: #ffff00;
-}
-.termhost:focus-within { border-color: var(--ring); }
+.session { padding: 12px 14px; overflow: auto; min-height: 0; }
+.termhost { height: min(60vh, 520px); min-height: 240px; padding: 6px; overflow: hidden; }
 
 /* artefacts */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
-.thumb { height: 86px; position: relative; display: flex; align-items: center; justify-content: center; background: var(--muted); border-bottom: 1px solid var(--border); overflow: hidden; }
+.thumb { height: 86px; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
-.preview-body { height: 220px; display: flex; align-items: center; justify-content: center; background: var(--muted); }
-.preview-body img { max-width: 100%; max-height: 100%; object-fit: contain; image-rendering: pixelated; }
-.preview-body iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+.preview-body { height: 220px; display: flex; align-items: center; justify-content: center; }
+.preview-body img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.preview-body iframe { width: 100%; height: 100%; }
 
 /* brief and epics grids */
 .briefgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
@@ -122,9 +104,8 @@ main > section > .vtools { border: 1px solid var(--border); border-radius: var(-
   main.boardview.nosel { display: grid; overflow: hidden; }
   main.boardview.nosel .board { max-height: none; }
   .pbody, .pbody.dcol { grid-template-columns: minmax(0, 1fr); }
-  .left { border-right: 0; border-bottom: 1px solid var(--border); }
   /* a collapsed details drawer is a one-line bar above the terminal */
-  .pbody.dcol .strip { flex-direction: row; padding: 4px 14px; border-right: 0; border-bottom: 1px solid var(--border); justify-content: flex-start; }
+  .pbody.dcol .strip { flex-direction: row; padding: 4px 14px; justify-content: flex-start; }
   .strip .stripid { writing-mode: horizontal-tb; }
   .epics { grid-template-columns: minmax(0, 1fr); }
 }

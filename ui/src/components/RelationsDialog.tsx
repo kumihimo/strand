@@ -70,7 +70,7 @@ export function RelationsDialog({ d, cards, onChanged }: { d: BeadDetail; cards:
         <div aria-busy={busy}>
           {linkGroups(d.relations).map((g) => (
             <section key={g.kind} className="mb-2" aria-label={g.label}>
-              <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{g.label}</h3>
+              <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.label}</h3>
               {g.ids.length === 0 ? (
                 <p className="text-xs text-muted-foreground">None.</p>
               ) : (
@@ -78,7 +78,7 @@ export function RelationsDialog({ d, cards, onChanged }: { d: BeadDetail; cards:
                   {g.ids.map((id) => {
                     const card = cards.get(id);
                     return (
-                      <li key={id} className="flex items-center gap-2 border-b py-1 text-[12.5px]">
+                      <li key={id} className="flex items-center gap-2 border-b py-1 text-xs">
                         <span className="font-mono">{id}</span>
                         <span className="min-w-0 flex-1 truncate">{card?.title}</span>
                         {card && <StatusPill card={card} />}

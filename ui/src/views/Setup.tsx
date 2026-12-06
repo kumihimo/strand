@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Card, CardContent } from '../components/ui/card.tsx';
+import { Checkbox } from '../components/ui/checkbox.tsx';
 import { Label } from '../components/ui/label.tsx';
 import { rowOf, SKIP_KEY, type SetupRow } from '../lib/setup.ts';
 
@@ -26,7 +27,7 @@ function Offer({ row, busy, onInstall }: { row: SetupRow; busy: boolean; onInsta
   const id = `consent-${o.tool}`;
   return (
     <div className="mt-2 rounded-md border p-3" data-testid={`offer-${o.tool}`}>
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-[13px]">
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-sm">
         <dt className="text-muted-foreground">Licence</dt>
         <dd>
           <a href={o.licence.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">{o.licence.name}</a>
@@ -37,7 +38,7 @@ function Offer({ row, busy, onInstall }: { row: SetupRow; busy: boolean; onInsta
         <dd>{o.action}</dd>
       </dl>
       <div className="mt-2.5 flex items-start gap-2">
-        <input id={id} type="checkbox" className="mt-0.5 size-4" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+        <Checkbox id={id} className="mt-0.5" checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} />
         <Label htmlFor={id} className="leading-snug font-normal">
           I accept the {o.title} licence and agree that Strand runs this installer.
         </Label>
@@ -111,8 +112,8 @@ export function SetupView({ onError }: { onError: (e: unknown) => void }) {
                       <Badge variant={row.tool.status === 'ok' ? 'secondary' : 'destructive'}>{row.label}</Badge>
                       {!row.tool.required && <span className="text-xs text-muted-foreground">Needed for repos on GitHub</span>}
                     </div>
-                    {row.tool.path && <p className="mt-1 font-mono text-[12px] text-muted-foreground">{row.tool.path}</p>}
-                    {row.note && <p className="mt-1 text-[13px]">{row.note}</p>}
+                    {row.tool.path && <p className="mt-1 font-mono text-xs text-muted-foreground">{row.tool.path}</p>}
+                    {row.note && <p className="mt-1 text-sm">{row.note}</p>}
                     {row.install && <Offer row={row} busy={running} onInstall={onInstall} />}
                   </CardContent>
                 </Card>
@@ -125,10 +126,10 @@ export function SetupView({ onError }: { onError: (e: unknown) => void }) {
                 <h3 className="text-sm font-semibold">
                   {install.state === 'running' ? `Installing ${doneOffer?.title ?? install.tool}…` : install.state === 'done' ? `${doneOffer?.title ?? install.tool} is installed` : `${doneOffer?.title ?? install.tool} did not install`}
                 </h3>
-                {install.state === 'failed' && <p role="alert" className="mt-1 text-[13px] text-destructive">{install.error}</p>}
-                {install.state === 'done' && doneOffer && <p className="mt-1 text-[13px]">{doneOffer.after}</p>}
+                {install.state === 'failed' && <p role="alert" className="mt-1 text-sm text-destructive">{install.error}</p>}
+                {install.state === 'done' && doneOffer && <p className="mt-1 text-sm">{doneOffer.after}</p>}
                 {install.log.length > 0 && (
-                  <pre className="mt-2 max-h-60 overflow-auto rounded bg-muted p-2 font-mono text-[12px] whitespace-pre-wrap" data-testid="install-log">{install.log.join('\n')}</pre>
+                  <pre className="mt-2 max-h-60 overflow-auto rounded bg-muted p-2 font-mono text-xs whitespace-pre-wrap" data-testid="install-log">{install.log.join('\n')}</pre>
                 )}
               </CardContent>
             </Card>

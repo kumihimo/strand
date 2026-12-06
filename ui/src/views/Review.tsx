@@ -3,6 +3,7 @@ import { ExtraPills, PriorityPill } from '../components/Pill.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
 import { PrButton } from '../components/PrButton.tsx';
 import { Card } from '../components/ui/card.tsx';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx';
 import { useOnChanged } from '../changes.ts';
 import { reviewRows } from '../lib/views.ts';
 import { useApi } from '../useApi.ts';
@@ -26,22 +27,22 @@ export function ReviewView({ onError }: { onError: (e: unknown) => void }) {
       {data && rows.length === 0 && <p className="text-xs text-muted-foreground">Nothing waiting for review.</p>}
       {rows.length > 0 && (
         <Card className="gap-0 py-0">
-        <table className="w-full border-collapse text-[12.5px] [&_td]:border-b [&_td]:px-3 [&_td]:py-2 [&_td]:align-middle [&_th]:border-b [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:text-[11px] [&_th]:font-medium [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-muted-foreground [&_tbody_tr:hover_td]:bg-muted [&_tbody_tr:last-child_td]:border-b-0">
+        <Table className="text-xs [&_td]:px-3 [&_th]:px-3">
           <caption className="sr-only">Beads in review, most urgent first</caption>
-          <thead>
-            <tr>
-              <th scope="col">Bead</th>
-              <th scope="col">Change</th>
-              <th scope="col">Pull request</th>
-            </tr>
-          </thead>
-          <tbody>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">Bead</TableHead>
+              <TableHead scope="col">Change</TableHead>
+              <TableHead scope="col">Pull request</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {rows.map((c) => (
-              <tr key={c.id}>
-                <td className="whitespace-nowrap">
+              <TableRow key={c.id}>
+                <TableCell className="whitespace-nowrap">
                   <BeadLink id={c.id} /> <PriorityPill priority={c.priority} />
-                </td>
-                <td>
+                </TableCell>
+                <TableCell className="whitespace-normal">
                   <b>{c.title}</b>
                   <br />
                   <span className="text-muted-foreground text-xs">
@@ -49,14 +50,14 @@ export function ReviewView({ onError }: { onError: (e: unknown) => void }) {
                     {c.repo ? ` · ${c.repo}` : ''}
                     {c.branch ? ` · ${c.branch}` : ''}
                   </span>
-                </td>
-                <td className="whitespace-nowrap">
+                </TableCell>
+                <TableCell className="whitespace-nowrap">
                   {c.pr ? <PrButton pr={c.pr} onError={onError} /> : <span className="text-xs text-muted-foreground">no PR</span>} <ExtraPills card={c} />
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
         </Card>
       )}
     </section>

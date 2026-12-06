@@ -18,15 +18,13 @@ const badgeVariants = cva(
         ghost:
           "hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50",
         link: "text-primary underline-offset-4 hover:underline",
-        // Strand: colours with no shadcn token (priority, status, epic), from the stock Tailwind palette.
+        // Strand: priority and status colours, from the theme's status tokens (index.css).
         muted: "border-border text-muted-foreground",
-        red: "border-red-200 bg-red-50 text-red-700",
-        "red-solid": "bg-red-600 text-white",
-        amber: "border-amber-200 bg-amber-50 text-amber-800",
-        "amber-solid": "bg-amber-400 text-amber-950",
-        green: "border-green-200 bg-green-50 text-green-700",
-        blue: "border-blue-200 bg-blue-50 text-blue-700",
-        orange: "border-orange-200 bg-orange-50 text-orange-700",
+        "destructive-solid": "bg-destructive text-background",
+        warning: "border-warning/30 bg-warning/10 text-warning",
+        "warning-solid": "bg-warning text-warning-foreground",
+        success: "border-success/30 bg-success/10 text-success",
+        info: "border-info/30 bg-info/10 text-info",
       },
     },
     defaultVariants: {

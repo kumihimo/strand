@@ -18,6 +18,7 @@ import { RelationsDialog } from '../components/RelationsDialog.tsx';
 import { SessionLight } from '../components/SessionLight.tsx';
 import { FieldError, FieldLabel } from '../components/form.tsx';
 import { Button } from '../components/ui/button.tsx';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx';
 import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs.tsx';
 import { Textarea } from '../components/ui/textarea.tsx';
@@ -143,7 +144,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
   const termOpen = liveBeadIds(terminals?.terminals ?? []).has(id);
   return (
     <section className="detail" aria-label={`Bead ${id}`}>
-      <div className="panelbar">
+      <div className="panelbar border-b bg-card">
         <span className="font-mono text-xs">{data.id}</span>
         <span className="pbtitle text-xs font-medium" title={data.title}>{data.title}</span>
         <Pill>stage: {stageLabel(data.stage)}</Pill>
@@ -169,24 +170,24 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
       </div>
       <div id={bodyId} ref={bodyEl} className={`pbody${drawers.details ? ' dcol' : ''}${drawers.panel ? ' pcol' : ''}`} inert={drawers.panel}>
         {drawers.details && (
-          <div className="strip">
+          <div className="strip border-r bg-card max-[900px]:border-r-0 max-[900px]:border-b">
             <Hint text="Show details" side="right">
               <Button ref={showBtn} type="button" variant="outline" size="icon-xs" aria-expanded={false} aria-controls={leftId} aria-label="Show details" onClick={() => toggleDrawer('details')}>
                 ›
               </Button>
             </Hint>
-            <span className="stripid font-mono text-[11px] text-muted-foreground">{data.id}</span>
+            <span className="stripid font-mono text-xs text-muted-foreground">{data.id}</span>
             {dirty && <SessionLight state="dirty" label="Unsaved edits" />}
           </div>
         )}
-      <div id={leftId} ref={leftEl} className="left" inert={drawers.details}>
+      <div id={leftId} ref={leftEl} className="left border-r max-[900px]:border-r-0 max-[900px]:border-b" inert={drawers.details}>
         <div className="px-3.5 pt-1.5 pb-0.5">
           <h2 className="mb-1 truncate text-sm font-semibold" title={data.title}>{data.title}</h2>
           <div className="flex flex-wrap items-center gap-1">
             <Pill className="font-mono">{data.id}</Pill>
             <PriorityPill priority={data.priority} />
             <StatusPill card={data} />
-            {data.needsYou && <Pill variant="amber-solid" className="font-semibold" title="Claude is waiting for you">needs you</Pill>}
+            {data.needsYou && <Pill variant="warning-solid" className="font-semibold" title="Claude is waiting for you">needs you</Pill>}
             <Pill>stage: {stageLabel(data.stage)}</Pill>
             <ExtraPills card={data} />
             <Pill>{data.type}</Pill>
@@ -207,10 +208,10 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
         </div>
         <RelationChips relations={data.relations} cards={cards} />
         <Tabs value={tab} onValueChange={(v) => switchTab(v as TabKey)} className="min-h-0 flex-1 gap-0">
-          <div className="tabbar">
+          <div className="tabbar border-b">
             <TabsList variant="line" aria-label="Bead">
               {TABS.map(([k, label]) => (
-                <TabsTrigger key={k} value={k} className="h-8 px-2 text-[12.5px]">{label}</TabsTrigger>
+                <TabsTrigger key={k} value={k} className="h-8 px-2 text-xs">{label}</TabsTrigger>
               ))}
             </TabsList>
             <span className="spacer" />
@@ -268,7 +269,7 @@ function Hint({ text, side, children }: { text: string; side?: 'top' | 'right' |
 }
 
 const preBox = 'm-0 whitespace-pre-wrap rounded-lg border bg-muted px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]';
-const sectionHead = 'mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground';
+const sectionHead = 'mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
 const actions = 'flex flex-wrap items-center gap-2 py-2';
 
 
@@ -380,20 +381,20 @@ function SpecTab({ d, slot, onApproved, onError, onDirty }: { d: Detail; slot: H
         {rows.length > 0 && !prose && (
           <ul>
             {rows.map((r, i) => (
-              <li key={i} className="flex flex-wrap items-baseline gap-x-2 border-b py-0.5 text-[12.5px]">
+              <li key={i} className="flex flex-wrap items-baseline gap-x-2 border-b py-0.5 text-xs">
                 <span className={cn('w-[1.2em] flex-none text-center', r.state === 'verified' ? 'text-success' : r.state === 'unverified' ? 'text-warning' : 'text-muted-foreground')} role="img" aria-label={CRIT_LABEL[r.state]} title={CRIT_LABEL[r.state]}>
                   {CRIT_MARK[r.state]}
                 </span>
                 <span className="min-w-0 flex-[1_1_14em] whitespace-pre-wrap [overflow-wrap:anywhere]">{r.text}</span>
                 {/* The title is for the mouse only: the hidden word names the note for a screen reader. */}
                 {r.check !== undefined && (
-                  <span className="min-w-0 font-mono text-[11px] text-muted-foreground" title="Check">
+                  <span className="min-w-0 font-mono text-xs text-muted-foreground" title="Check">
                     <span className="sr-only">Check: </span>
                     {r.check}
                   </span>
                 )}
                 {r.evidence !== undefined && (
-                  <span className="min-w-0 whitespace-pre-wrap text-[11px] text-muted-foreground [overflow-wrap:anywhere]" title="Evidence">
+                  <span className="min-w-0 whitespace-pre-wrap text-xs text-muted-foreground [overflow-wrap:anywhere]" title="Evidence">
                     <span className="sr-only">Evidence: </span>
                     {r.evidence}
                   </span>
@@ -540,20 +541,20 @@ function AddComment({ id, onAdded }: { id: string; onAdded: () => void }) {
 
 function CommentTable({ comments }: { comments: Detail['comments'] }) {
   return (
-    <table className="w-full border-collapse text-[12.5px] [&_td]:border-b [&_td]:px-1.5 [&_td]:py-1 [&_td]:text-left [&_td]:align-top [&_th]:border-b [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-left [&_th]:text-[11px] [&_th]:font-medium [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-muted-foreground">
-      <thead>
-        <tr><th>When</th><th>Who</th><th>Comment</th></tr>
-      </thead>
-      <tbody>
+    <Table className="text-xs [&_td]:align-top">
+      <TableHeader>
+        <TableRow><TableHead>When</TableHead><TableHead>Who</TableHead><TableHead>Comment</TableHead></TableRow>
+      </TableHeader>
+      <TableBody>
         {comments.map((c) => (
-          <tr key={c.id}>
-            <td className="text-muted-foreground whitespace-nowrap">{c.created_at.replace('T', ' ').slice(0, 16)}</td>
-            <td className="text-muted-foreground">{c.author}</td>
-            <td className="whitespace-pre-wrap [overflow-wrap:anywhere]">{c.text}</td>
-          </tr>
+          <TableRow key={c.id}>
+            <TableCell className="text-muted-foreground whitespace-nowrap">{c.created_at.replace('T', ' ').slice(0, 16)}</TableCell>
+            <TableCell className="text-muted-foreground">{c.author}</TableCell>
+            <TableCell className="whitespace-pre-wrap [overflow-wrap:anywhere]">{c.text}</TableCell>
+          </TableRow>
         ))}
-      </tbody>
-    </table>
+      </TableBody>
+    </Table>
   );
 }
 
@@ -669,7 +670,7 @@ function SessionPane({
   };
 
   return (
-    <aside ref={aside} className="session text-[13px]">
+    <aside ref={aside} className="session bg-muted text-sm">
       <h4 className={sectionHead}>Session</h4>
       {(!known || buttons.fallback !== undefined) && <CopyCommand command={d.command} reason={known ? buttons.fallback : undefined} />}
       {d.stage === 'specify' && (
@@ -756,7 +757,7 @@ function SessionPane({
       <h4 className={cn(sectionHead, "mt-3.5")}>Sessions</h4>
       {d.sessions.length === 0 && <p className="text-xs text-muted-foreground">No sessions recorded.</p>}
       {d.sessions.map((s) => (
-        <div key={s.sessionId} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-b py-1.5 text-[12.5px]">
+        <div key={s.sessionId} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-b py-1.5 text-xs">
           <span className="truncate font-mono">{s.sessionId}</span>
           <span className="text-muted-foreground">{s.startedAt.replace('T', ' ').slice(0, 16)}</span>
           <span className={s.endedAt ? 'text-muted-foreground' : 'text-success'}>{s.endedAt ? (s.archived ? 'archived' : 'ended') : 'live'}</span>

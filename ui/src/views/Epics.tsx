@@ -6,6 +6,8 @@ import { BeadLink } from '../components/BeadLink.tsx';
 import { Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Card } from '../components/ui/card.tsx';
+import { Checkbox } from '../components/ui/checkbox.tsx';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx';
 import { notifyChanged, useOnChanged } from '../changes.ts';
 import { canSelectChild, selectionNumber, toggleSelection } from '../lib/queue.ts';
 import { stageLabel } from '../lib/format.ts';
@@ -20,7 +22,7 @@ import { usePoll } from '../usePoll.ts';
 
 const POLL_MS = 15_000;
 
-const qpick = 'inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground';
+const qpick = 'inline-flex items-center gap-1 font-mono text-xs text-muted-foreground';
 
 /** Progress segment colours, from the stock palette. */
 const SEG: Record<string, string> = {
@@ -145,12 +147,12 @@ export function EpicsView({ selected, onError }: { selected?: string; onError: (
           <Card className="min-w-0 gap-0 px-3.5 py-3">
             <div className="flex flex-wrap items-center gap-1">
               <span aria-hidden="true" className="inline-block size-2.5 rounded-full" style={{ background: epicColour(epic.id) }} />
-              <Pill variant="orange" className="font-mono">{epic.id}</Pill>
+              <Pill variant="secondary" className="font-mono">{epic.id}</Pill>
               <PriorityPill priority={epic.priority} />
             </div>
             <h3 className="mt-1.5 mb-0.5 text-base font-semibold">{epic.title}</h3>
             <Progress epic={whole.get(epic.id) ?? epic} />
-            <div className="mb-2.5 flex flex-wrap gap-3.5 text-[11.5px] text-muted-foreground">
+            <div className="mb-2.5 flex flex-wrap gap-3.5 text-xs text-muted-foreground">
               {LEGEND.map(([k, label]) => (
                 <span key={k} className="inline-flex items-center gap-1">
                   <i className={cn('inline-block size-2.5 rounded-sm', SEG[k])} />
@@ -185,45 +187,43 @@ export function EpicsView({ selected, onError }: { selected?: string; onError: (
                   {msg.text}
                 </p>
               )}
-              <table className="w-full border-collapse text-[12.5px] [&_td]:border-b [&_td]:px-1.5 [&_td]:py-1 [&_td]:text-left [&_td]:align-top [&_th]:border-b [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-left [&_th]:text-[11px] [&_th]:font-medium [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-muted-foreground">
-                <thead>
-                  <tr><th>Queue</th><th>Child</th><th>Prio</th><th>Title</th><th>Type</th><th>Status</th><th>Stage</th><th>Blocked by</th></tr>
-                </thead>
-                <tbody>
+              <Table className="text-xs [&_td]:align-top">
+                <TableHeader>
+                  <TableRow><TableHead>Queue</TableHead><TableHead>Child</TableHead><TableHead>Prio</TableHead><TableHead>Title</TableHead><TableHead>Type</TableHead><TableHead>Status</TableHead><TableHead>Stage</TableHead><TableHead>Blocked by</TableHead></TableRow>
+                </TableHeader>
+                <TableBody>
                   {epic.children.map((c) => (
-                    <tr key={c.id}>
-                      <td className="whitespace-nowrap">
+                    <TableRow key={c.id}>
+                      <TableCell className="whitespace-nowrap">
                         {pickable.has(c.id) ? (
                           <label className={qpick}>
-                            <input
-                              className="accent-primary"
-                              type="checkbox"
+                            <Checkbox
                               aria-label={`Queue ${c.id}`}
                               checked={sel.includes(c.id)}
                               disabled={busy}
-                              onChange={() => setPicked((p) => toggleSelection(p.filter((id) => pickable.has(id)), c.id))}
+                              onCheckedChange={() => setPicked((p) => toggleSelection(p.filter((id) => pickable.has(id)), c.id))}
                             />
                             {selectionNumber(sel, c.id) ?? ''}
                           </label>
                         ) : queued.has(c.id) && c.stage === 'backlog' ? (
                           <span className={qpick} title="Place in the queue">queued #{queue.indexOf(c.id) + 1}</span>
                         ) : null}
-                      </td>
-                      <td><BeadLink id={c.id} /></td>
-                      <td><PriorityPill priority={c.priority} /></td>
-                      <td>{c.title}</td>
-                      <td><Pill>{c.type}</Pill></td>
-                      <td><StatusPill card={c} /></td>
-                      <td className="whitespace-nowrap">{stageLabel(c.stage)}</td>
-                      <td>
+                      </TableCell>
+                      <TableCell><BeadLink id={c.id} /></TableCell>
+                      <TableCell><PriorityPill priority={c.priority} /></TableCell>
+                      <TableCell className="whitespace-normal">{c.title}</TableCell>
+                      <TableCell><Pill>{c.type}</Pill></TableCell>
+                      <TableCell><StatusPill card={c} /></TableCell>
+                      <TableCell className="whitespace-nowrap">{stageLabel(c.stage)}</TableCell>
+                      <TableCell>
                         <span className="inline-flex flex-wrap items-center gap-1">
                           {c.blockedBy.length ? c.blockedBy.map((x) => <BeadLink key={x} id={x} />) : <span className="text-xs text-muted-foreground">—</span>}
                         </span>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
               </>
             )}
           </Card>

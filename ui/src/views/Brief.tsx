@@ -16,11 +16,11 @@ const POLL_MS = 15_000;
 
 const loadBrief = () => Promise.all([getBrief(), getBoard()]).then(([brief, board]) => ({ brief, board }));
 
-const row = 'flex flex-wrap items-center gap-2 border-b py-1.5 text-[13px] text-inherit no-underline last:border-b-0';
-const idCol = 'min-w-[70px] font-mono text-[11.5px] text-muted-foreground';
+const row = 'flex flex-wrap items-center gap-2 border-b py-1.5 text-sm text-inherit no-underline last:border-b-0';
+const idCol = 'min-w-[70px] font-mono text-xs text-muted-foreground';
 const titleCol = 'min-w-[120px] flex-1 text-inherit no-underline hover:text-primary hover:underline';
 const none = 'text-xs text-muted-foreground';
-const foot = 'mt-1.5 text-[11.5px] text-muted-foreground';
+const foot = 'mt-1.5 text-xs text-muted-foreground';
 
 function Item({ item }: { item: WaitingItem }) {
   return (
@@ -35,7 +35,7 @@ function Item({ item }: { item: WaitingItem }) {
 function Group({ label, items }: { label: string; items: WaitingItem[] }) {
   return (
     <>
-      <div className="mt-2 mb-1 text-[11.5px] text-muted-foreground first:mt-0">{label}</div>
+      <div className="mt-2 mb-1 text-xs text-muted-foreground first:mt-0">{label}</div>
       {items.length ? items.map((i) => <Item key={i.id} item={i} />) : <div className={none}>None.</div>}
     </>
   );
@@ -46,7 +46,7 @@ function BriefCard({ title, count, children }: { title: string; count?: number; 
   return (
     <Card className="min-w-0 gap-2 py-3">
       <CardHeader className="px-3.5">
-        <CardTitle className="flex justify-between text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">
+        <CardTitle className="flex justify-between text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           <span>{title}</span>
           {count !== undefined && <span>{count}</span>}
         </CardTitle>
@@ -121,7 +121,7 @@ export function BriefView({ onError }: { onError: (e: unknown) => void }) {
         <BriefCard title="Work in progress">
           {wipBars(brief.wip).map((w) => (
             <div key={w.key}>
-              <div className="flex justify-between text-[12.5px]">
+              <div className="flex justify-between text-xs">
                 <span>{w.label}</span>
                 <span className={cn('font-mono', w.full && 'text-warning')}>{w.count}/{w.limit}</span>
               </div>

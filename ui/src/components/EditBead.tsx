@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { cn } from 'cn';
+import { ChevronRightIcon } from 'lucide-react';
 import type { BeadDetail, Epic } from '../../../src/cockpit/model.ts';
 import { ApiError, StaleBeadError, approveSpec, editBead, getBead, getEpics } from '../api.ts';
 import {
@@ -29,6 +30,7 @@ import { FieldError, FieldLabel, fieldGap } from './form.tsx';
 import { MilestonePicker } from './MilestonePicker.tsx';
 import { RepoPicker } from './NewBead.tsx';
 import { Button } from './ui/button.tsx';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible.tsx';
 import { Input } from './ui/input.tsx';
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from './ui/native-select.tsx';
 import { Sheet, SheetContent, SheetTitle } from './ui/sheet.tsx';
@@ -355,10 +357,17 @@ export function EditBead({ d, onClose, onDirty }: P) {
             return (
               <div key={c.field} className="mt-1.5 border-t pt-1.5">
                 <p className="mb-1">{conflictSentence(c.field)}</p>
-                <details open>
-                  <summary className="cursor-pointer">Newer {label}</summary>
-                  <pre className={preBox}>{shown(c.theirs, c.field)}</pre>
-                </details>
+                <Collapsible defaultOpen>
+                  <CollapsibleTrigger asChild>
+                    <Button type="button" variant="ghost" size="xs" className="group/newer -ml-2">
+                      <ChevronRightIcon aria-hidden="true" className="transition-transform group-data-[state=open]/newer:rotate-90" />
+                      Newer {label}
+                    </Button>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <pre className={preBox}>{shown(c.theirs, c.field)}</pre>
+                  </CollapsibleContent>
+                </Collapsible>
                 <div className={actions}>
                   <Button type="button" onClick={() => useTheirs(c)}>Use the newer {label}</Button>
                   <Button type="button" variant="outline" onClick={() => keepMine(c)}>Keep mine</Button>
@@ -400,7 +409,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
       </FieldLabel>
       <Textarea
         id="eb-acceptance"
-        className={cn(area, 'font-mono text-[12.5px] md:text-[12.5px]')}
+        className={cn(area, 'font-mono text-xs md:text-xs')}
         value={draft.acceptance}
         onChange={(e) => set('acceptance', e.target.value)}
         rows={5}
@@ -416,7 +425,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
       {prose && <p className={cn('text-xs text-warning', fieldGap)}>Lines that are not criteria will be removed when you save.</p>}
 
       <FieldLabel htmlFor="eb-design">Spec body <span className="normal-case">({base.specFormat})</span></FieldLabel>
-      <Textarea id="eb-design" className={cn(area, 'font-mono text-[12.5px] md:text-[12.5px]', fieldGap)} value={draft.design} onChange={(e) => set('design', e.target.value)} rows={8} />
+      <Textarea id="eb-design" className={cn(area, 'font-mono text-xs md:text-xs', fieldGap)} value={draft.design} onChange={(e) => set('design', e.target.value)} rows={8} />
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <div className={fieldGap}>

@@ -247,7 +247,7 @@ test('terminalTheme comes from the terminal tokens, not the page theme', () => {
 });
 
 test('AT-7 the terminal has its own readable colours in each theme, and terminalTheme takes them', () => {
-  const css = readFileSync(new URL('../ui/src/layout.css', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../ui/src/index.css', import.meta.url), 'utf8');
   const blocks = { light: tokenBlock(css, '.termhost'), dark: tokenBlock(css, '.dark .termhost'), contrast: tokenBlock(css, '.contrast .termhost') };
   const seen = new Set<string>();
   for (const [theme, t] of Object.entries(blocks)) {

@@ -40,7 +40,7 @@ function Item({ view, label, current, counts }: P & { view: SidebarView; label: 
         <>
           <SidebarMenuBadge title={count.title}>{count.n}</SidebarMenuBadge>
           {/* Collapsed to icons the badge is hidden; a dot on the icon says there is something waiting. */}
-          <span className="navdot" aria-hidden />
+          <span className="navdot rounded-full bg-primary" aria-hidden />
         </>
       )}
     </SidebarMenuItem>

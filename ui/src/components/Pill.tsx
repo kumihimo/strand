@@ -5,7 +5,7 @@ import { Badge } from './ui/badge.tsx';
 
 type Variant = NonNullable<ComponentProps<typeof Badge>['variant']>;
 
-/** A small label. The default is a muted outline; `variant` picks a palette colour. */
+/** A small label. The default is a muted outline; `variant` picks a theme colour. */
 export function Pill({ variant = 'muted', className, title, children }: { variant?: Variant; className?: string; title?: string; children: ReactNode }) {
   return (
     <Badge variant={variant} className={className} title={title}>
@@ -14,7 +14,7 @@ export function Pill({ variant = 'muted', className, title, children }: { varian
   );
 }
 
-const PRIORITY: Record<number, Variant> = { 0: 'red-solid', 1: 'red', 2: 'amber' };
+const PRIORITY: Record<number, Variant> = { 0: 'destructive-solid', 1: 'destructive', 2: 'warning' };
 
 export function PriorityPill({ priority }: { priority: number }) {
   return <Pill variant={PRIORITY[priority] ?? 'muted'}>P{priority}</Pill>;
@@ -22,11 +22,11 @@ export function PriorityPill({ priority }: { priority: number }) {
 
 const STATUS: Record<StatusPillText, Variant> = {
   closed: 'muted',
-  'on hold': 'amber',
-  blocked: 'red',
-  'awaiting approval': 'amber',
-  ready: 'green',
-  'in progress': 'blue',
+  'on hold': 'warning',
+  blocked: 'destructive',
+  'awaiting approval': 'warning',
+  ready: 'success',
+  'in progress': 'info',
 };
 
 export function StatusPill({ card }: { card: BeadCard }) {
@@ -35,7 +35,7 @@ export function StatusPill({ card }: { card: BeadCard }) {
 }
 
 /** Extra pills name their colour by the old class; this maps it to a Badge variant. */
-const EXTRA: Record<string, Variant> = { 'st-ci-unknown': 'amber' };
+const EXTRA: Record<string, Variant> = { 'st-ci-unknown': 'warning' };
 
 /** Pills beyond the status one, such as "CI unknown". */
 export function ExtraPills({ card }: { card: BeadCard }) {

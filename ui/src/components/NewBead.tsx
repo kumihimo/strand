@@ -28,6 +28,7 @@ import { FieldError, FieldLabel, fieldGap } from './form.tsx';
 import { MilestonePicker } from './MilestonePicker.tsx';
 import { Pill } from './Pill.tsx';
 import { Button } from './ui/button.tsx';
+import { Checkbox } from './ui/checkbox.tsx';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog.tsx';
 import { Input } from './ui/input.tsx';
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from './ui/native-select.tsx';
@@ -97,9 +98,9 @@ export function RepoPicker({ id, value, onChange, error }: { id: string; value: 
           const on = ticked.includes(r);
           const primary = value[0] === r;
           return (
-            <li key={r} className="flex items-center gap-1.5 py-px text-[12.5px]">
+            <li key={r} className="flex items-center gap-1.5 py-px text-xs">
               <label className="flex min-w-0 flex-1 items-center gap-1.5 font-mono [overflow-wrap:anywhere]">
-                <input type="checkbox" className="accent-primary" checked={on} onChange={() => onChange(toggleRepo(value, r))} />
+                <Checkbox checked={on} onCheckedChange={() => onChange(toggleRepo(value, r))} />
                 {r}
               </label>
               {primary && <Pill>primary</Pill>}
@@ -230,7 +231,7 @@ export function NewBead({ onClose, onCreated }: P) {
           <FieldLabel htmlFor="nb-accept">Acceptance criteria <span className="normal-case">(optional, free text for now)</span></FieldLabel>
           <Textarea
             id="nb-accept"
-            className="field-sizing-fixed resize-y font-mono text-[12.5px] md:text-[12.5px]"
+            className="field-sizing-fixed resize-y font-mono text-xs md:text-xs"
             value={form.acceptance}
             onChange={(e) => set('acceptance', e.target.value)}
             rows={4}

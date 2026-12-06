@@ -225,7 +225,7 @@ export function TerminalPane({ terminalId, label, focus, onEnded, onLeave }: P) 
 
   return (
     <div className="mt-1 mb-2.5">
-      <div ref={host} className="termhost" role="group" aria-label={label} />
+      <div ref={host} className="termhost rounded-lg border bg-(--term-bg) focus-within:border-ring" role="group" aria-label={label} />
       <div className="mt-1 flex min-h-[22px] items-center gap-2 text-xs" role="status">
         {status.kind === 'connecting' && <span className="text-muted-foreground">Connecting… keys you type now are held and sent when it connects.</span>}
         {status.kind === 'ended' && <span className="text-muted-foreground">{status.code === undefined ? 'Session ended' : `Session ended (code ${status.code})`}</span>}

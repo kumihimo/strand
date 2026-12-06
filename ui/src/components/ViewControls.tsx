@@ -18,6 +18,7 @@ import {
 import { stageLabel } from '../lib/format.ts';
 import { epicColour } from '../lib/lanes.ts';
 import { Button } from './ui/button.tsx';
+import { Checkbox } from './ui/checkbox.tsx';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger } from './ui/dropdown-menu.tsx';
 import { Input } from './ui/input.tsx';
 import { NativeSelect, NativeSelectOption } from './ui/native-select.tsx';
@@ -51,7 +52,7 @@ const SORT_LABELS: Record<SortKey, string> = {
 
 type ListKey = 'status' | 'stage' | 'type' | 'repo' | 'label';
 
-const fieldLabel = 'text-[11px] uppercase tracking-wide text-muted-foreground';
+const fieldLabel = 'text-xs uppercase tracking-wide text-muted-foreground';
 const checkLabel = 'inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground';
 
 type GroupProps = {
@@ -101,7 +102,7 @@ export function ViewControls({ view, options, onChange, onClear, showEpic, showM
   const plain = (xs: string[]) => xs.map((t) => ({ value: t, text: t }));
   const check = (on: boolean, label: string, onToggle: (v: boolean) => void, active = false) => (
     <label className={cn(checkLabel, active && on && 'font-semibold text-foreground')}>
-      <input type="checkbox" className="accent-primary" checked={on} onChange={(e) => onToggle(e.target.checked)} /> {label}
+      <Checkbox checked={on} onCheckedChange={(v) => onToggle(v === true)} /> {label}
     </label>
   );
 
@@ -154,7 +155,7 @@ export function ViewControls({ view, options, onChange, onClear, showEpic, showM
   );
 
   return (
-    <div className={cn('vtools text-xs', compact && 'compact')} role="group" aria-label="Sort and filter">
+    <div className={cn('vtools border-b bg-card text-xs [main>section>&]:rounded-lg [main>section>&]:border', compact && 'compact')} role="group" aria-label="Sort and filter">
       <div className="vrow">
         <label className={fieldLabel} htmlFor={`${id}-sort`}>
           Sort

@@ -19,7 +19,7 @@ export function Card({ card, selected, terminal = false, drag, dragging = false 
   const stripe = epicColour(card.parent);
   return (
     <a
-      className={cn('mb-2 block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring', dragging && 'dragging')}
+      className={cn('mb-2 block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring', drag && 'cursor-grab', dragging && 'opacity-50')}
       href={`#/board/${encodeURIComponent(card.id)}`}
       data-bead-id={card.id}
       aria-current={selected ? 'true' : undefined}
@@ -36,18 +36,18 @@ export function Card({ card, selected, terminal = false, drag, dragging = false 
         )}
       >
         {stripe && <span aria-hidden="true" data-epic-stripe={card.parent} className="absolute inset-y-0 left-0 w-1" style={{ background: stripe }} />}
-        <div className="flex items-center gap-1.5 font-mono text-[10.5px] text-muted-foreground">
+        <div className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
           {card.id}
           {light && <SessionLight state={light.state} label={light.label} />}
           <span className="spacer" />
           <PriorityPill priority={card.priority} />
         </div>
-        <div className="text-[13px] font-medium leading-snug">{card.title}</div>
+        <div className="text-sm font-medium leading-snug">{card.title}</div>
         <div className="flex flex-wrap items-center gap-1">
           <Pill>{card.type}</Pill>
           <StatusPill card={card} />
           <ExtraPills card={card} />
-          {card.parent && <Pill variant="orange">⤴ {card.parent}</Pill>}
+          {card.parent && <Pill variant="secondary">⤴ {card.parent}</Pill>}
         </div>
       </UiCard>
     </a>
