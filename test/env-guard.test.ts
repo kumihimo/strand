@@ -47,16 +47,20 @@ test('every spawn or spawnSync of bd or of the strand CLI in a test passes an en
   assert.deepEqual(offenders, [], 'pass env: { ...baseEnv(), ... } (and BEADS_DIR for bd)');
 });
 
-test('baseEnv drops STRAND_CONFIG_DIR and every SDLC_* in any case and keeps the rest', () => {
-  const keys = ['STRAND_CONFIG_DIR', 'SDLC_CONFIG_DIR', 'sdlc_workspace', 'STRAND_GUARD_PROBE'];
+/** What a dev desktop app gives a session it starts: a test run in that session must not inherit them. */
+const SESSION = ['STRAND_DEV', 'STRAND_HOST_PIPE', 'STRAND_HOST_ID', 'STRAND_SESSION_TOKEN', 'STRAND_BEAD_ID', 'STRAND_SPEC_FORMAT'];
+
+test('baseEnv drops STRAND_CONFIG_DIR, the session variables and every SDLC_* in any case and keeps the rest', () => {
+  const keys = ['STRAND_CONFIG_DIR', 'SDLC_CONFIG_DIR', 'sdlc_workspace', 'STRAND_GUARD_PROBE', ...SESSION];
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   try {
     process.env.STRAND_CONFIG_DIR = 'C:/demo/.config';
     process.env.SDLC_CONFIG_DIR = 'C:/demo/.config';
     process.env.sdlc_workspace = 'C:/real';
     process.env.STRAND_GUARD_PROBE = 'kept';
+    for (const k of SESSION) process.env[k] = '1';
     const env = baseEnv();
-    assert.equal(Object.keys(env).some((k) => ['STRAND_CONFIG_DIR', 'BEADS_DIR', 'BEADS_ACTOR'].includes(k.toUpperCase())), false);
+    assert.equal(Object.keys(env).some((k) => ['STRAND_CONFIG_DIR', 'BEADS_DIR', 'BEADS_ACTOR', ...SESSION].includes(k.toUpperCase())), false);
     assert.equal(Object.keys(env).some((k) => k.toUpperCase().startsWith('SDLC_')), false);
     assert.equal(env.STRAND_GUARD_PROBE, 'kept');
   } finally {

@@ -7,9 +7,21 @@ import spawn from 'cross-spawn';
  * and the cockpit key file into the demo folder. `BEADS_DIR` and `BEADS_ACTOR` would point bd at the real
  * tracker. Every pre-rename `SDLC_*` variable goes too: the CLI and hooks read it as its `STRAND_*` twin
  * (ADR 0021), so `SDLC_CONFIG_DIR` or `SDLC_WORKSPACE` from the shell would steer a test, and a session's
- * `SDLC_BEAD_ID` would add a deprecation line to a child's stderr.
+ * `SDLC_BEAD_ID` would add a deprecation line to a child's stderr. A session the dev desktop app starts carries
+ * `STRAND_DEV`, which moves the host's files into the config's `dev` folder, and the host pipe, id and token of
+ * the real session host, with the session's bead.
  */
-const LEAKS = ['STRAND_CONFIG_DIR', 'BEADS_DIR', 'BEADS_ACTOR'];
+const LEAKS = [
+  'STRAND_CONFIG_DIR',
+  'BEADS_DIR',
+  'BEADS_ACTOR',
+  'STRAND_DEV',
+  'STRAND_HOST_PIPE',
+  'STRAND_HOST_ID',
+  'STRAND_SESSION_TOKEN',
+  'STRAND_BEAD_ID',
+  'STRAND_SPEC_FORMAT',
+];
 const LEAK_PREFIX = 'SDLC_';
 
 /** A copy of `process.env` without the variables in LEAKS or with LEAK_PREFIX. Tests spread this, never `process.env` itself. */
