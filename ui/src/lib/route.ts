@@ -22,9 +22,22 @@ export function parseRoute(hash: string): Route {
 /** What is asked before an edit form with unsaved changes is unmounted. */
 export const LEAVE_DRAFT = 'Leave the edit form? Your unsaved changes will be lost.';
 
-/** Switching the bead detail from tab `from` to `to` would unmount the edit form (it lives on Spec) with unsaved changes. */
+/** The bead detail's tabs, in order. */
+export const DETAIL_TABS = [
+  ['story', 'Story'],
+  ['criteria', 'Criteria'],
+  ['spec', 'Spec'],
+  ['activity', 'Activity'],
+  ['artefacts', 'Artefacts'],
+] as const;
+export type DetailTab = (typeof DETAIL_TABS)[number][0];
+
+/** The tabs that show the bead's text, where Edit sits and the edit form stays open. */
+export const EDIT_TABS: ReadonlySet<string> = new Set<DetailTab>(['story', 'criteria', 'spec']);
+
+/** Switching the bead detail from tab `from` to `to` would unmount the edit form (it lives on the EDIT_TABS) with unsaved changes. */
 export function tabLeavesDraft(dirty: boolean, from: string, to: string): boolean {
-  return dirty && from === 'spec' && to !== 'spec';
+  return dirty && EDIT_TABS.has(from) && !EDIT_TABS.has(to);
 }
 
 /** Moving from `from` to `to` would unmount an edit form that holds unsaved changes. */

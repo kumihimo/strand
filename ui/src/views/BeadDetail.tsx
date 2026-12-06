@@ -17,6 +17,7 @@ import { RelationChips } from '../components/RelationChips.tsx';
 import { RelationsDialog } from '../components/RelationsDialog.tsx';
 import { SessionLight } from '../components/SessionLight.tsx';
 import { FieldError, FieldLabel } from '../components/form.tsx';
+import { Markdown } from '../components/Markdown.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx';
 import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx';
@@ -38,7 +39,7 @@ import { stageLabel } from '../lib/format.ts';
 import type { Drawer, Drawers } from '../lib/drawer.ts';
 import { firstEnabled, liveBeadIds, liveElsewhere, sessionButtons, terminalsOf } from '../lib/terminal.ts';
 import { dropVerdict } from '../lib/views.ts';
-import { LEAVE_DRAFT, milestoneHref, tabLeavesDraft } from '../lib/route.ts';
+import { DETAIL_TABS, EDIT_TABS, LEAVE_DRAFT, milestoneHref, tabLeavesDraft, type DetailTab } from '../lib/route.ts';
 import { FlagIcon } from 'lucide-react';
 import { messageOf } from '../lib/errors.ts';
 import { useApi } from '../useApi.ts';
@@ -49,13 +50,6 @@ const TerminalPane = lazy(() => import('../components/TerminalPane.tsx').then((m
 
 /** Same 15 s visible-only poll as the board (the server cache TTL). */
 const POLL_MS = 15_000;
-
-type TabKey = 'spec' | 'activity' | 'artefacts';
-const TABS = [
-  ['spec', 'Spec'],
-  ['activity', 'Activity'],
-  ['artefacts', 'Artefacts'],
-] as const;
 
 type P = {
   id: string;
@@ -117,9 +111,9 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
     },
   );
   usePoll(reload, POLL_MS);
-  const [tab, setTab] = useState<TabKey>('spec');
-  // Leaving Spec unmounts the edit form: an unsaved draft asks first, as a route change does.
-  const switchTab = (next: TabKey) => {
+  const [tab, setTab] = useState<DetailTab>('story');
+  // Leaving Story, Criteria and Spec unmounts the edit form: an unsaved draft asks first, as a route change does.
+  const switchTab = (next: DetailTab) => {
     if (tabLeavesDraft(dirty, tab, next) && !confirm(LEAVE_DRAFT)) return;
     setTab(next);
   };
@@ -207,10 +201,10 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
           </div>
         </div>
         <RelationChips relations={data.relations} cards={cards} />
-        <Tabs value={tab} onValueChange={(v) => switchTab(v as TabKey)} className="min-h-0 flex-1 gap-0">
+        <Tabs value={tab} onValueChange={(v) => switchTab(v as DetailTab)} className="min-h-0 flex-1 gap-0">
           <div className="tabbar border-b">
             <TabsList variant="line" aria-label="Bead">
-              {TABS.map(([k, label]) => (
+              {DETAIL_TABS.map(([k, label]) => (
                 <TabsTrigger key={k} value={k} className="h-8 px-2 text-xs">{label}</TabsTrigger>
               ))}
             </TabsList>
@@ -227,13 +221,12 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
                   onChanged();
                 }}
               />
-              {/* The Spec tab puts its Edit button here (a portal), at the right end of the tab row. */}
+              {/* Story, Criteria and Spec put their Edit button here (a portal), at the right end of the tab row. */}
               <span ref={setSlot} className="flex-none" />
             </span>
           </div>
-          <TabsContent value="spec" className="dbody">
-            <SpecTab key={data.id} d={data} slot={slot} onApproved={refresh} onError={onError} onDirty={setDirty} />
-          </TabsContent>
+          {/* One BeadText for the three tabs, so the edit form and the save messages stay while moving among them. */}
+          {EDIT_TABS.has(tab) && <BeadText key={data.id} d={data} tab={tab} slot={slot} onApproved={refresh} onError={onError} onDirty={setDirty} />}
           <TabsContent value="activity" className="dbody">
             <ActivityTab d={data} onCommented={refresh} />
           </TabsContent>
@@ -271,9 +264,12 @@ function Hint({ text, side, children }: { text: string; side?: 'top' | 'right' |
 const preBox = 'm-0 whitespace-pre-wrap rounded-lg border bg-muted px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]';
 const sectionHead = 'mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
 const actions = 'flex flex-wrap items-center gap-2 py-2';
+const none = 'text-xs text-muted-foreground';
 
-
-/** Text cut to a few lines, with a Show more / Show less button. Collapsed, only the cut text is in the DOM. */
+/**
+ * Text cut to a few lines, with a Show more / Show less button. Collapsed, only the cut text is in the DOM.
+ * `pre` shows it as typed; otherwise it is rendered as Markdown.
+ */
 function Clamped({ text, lines, pre }: { text: string; lines: number; pre?: boolean }) {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -281,7 +277,7 @@ function Clamped({ text, lines, pre }: { text: string; lines: number; pre?: bool
   const shown = open || !c.cut ? text : c.text + '…';
   return (
     <>
-      {pre ? <pre className={preBox} id={id}>{shown}</pre> : <p className="mb-1 whitespace-pre-wrap [overflow-wrap:anywhere]" id={id}>{shown}</p>}
+      {pre ? <pre className={preBox} id={id}>{shown}</pre> : <Markdown text={shown} id={id} className="mb-1" />}
       {c.cut && (
         <Button type="button" variant="outline" size="xs" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
           {open ? 'Show less' : 'Show more'}
@@ -294,7 +290,11 @@ function Clamped({ text, lines, pre }: { text: string; lines: number; pre?: bool
 const CRIT_MARK = { verified: '✓', unverified: '!', open: '○' } as const;
 const CRIT_LABEL = { verified: 'verified', unverified: 'ticked, no evidence', open: 'open' } as const;
 
-function SpecTab({ d, slot, onApproved, onError, onDirty }: { d: Detail; slot: HTMLElement | null; onApproved: () => void; onError: (e: unknown) => void; onDirty: (dirty: boolean) => void }) {
+/**
+ * The Story, Criteria and Spec tabs: the bead's text, Edit (in the tab row) and, on Criteria, Approve spec and Request
+ * changes. One component for the three, so the edit form (a sheet) and the messages after a save stay across them.
+ */
+function BeadText({ d, tab, slot, onApproved, onError, onDirty }: { d: Detail; tab: DetailTab; slot: HTMLElement | null; onApproved: () => void; onError: (e: unknown) => void; onDirty: (dirty: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [warn, setWarn] = useState<string>();
   const [approveError, setApproveError] = useState<string>();
@@ -321,7 +321,6 @@ function SpecTab({ d, slot, onApproved, onError, onDirty }: { d: Detail; slot: H
   const rows = criteriaRows(d.criteria);
   // Before approval the criteria may be free text: show it as typed.
   const prose = !d.planApprovedAt && hasProseLines(d.acceptance);
-  if (editing) return <EditBead d={d} onClose={closeEditing} onDirty={onDirty} />;
   const doApprove = () => {
     setBusy(true);
     setWarn(undefined);
@@ -346,6 +345,7 @@ function SpecTab({ d, slot, onApproved, onError, onDirty }: { d: Detail; slot: H
   return (
     <>
       {d.editable &&
+        !editing &&
         slot &&
         createPortal(
           <Button
@@ -359,94 +359,98 @@ function SpecTab({ d, slot, onApproved, onError, onDirty }: { d: Detail; slot: H
           </Button>,
           slot,
         )}
-      {saved && <p className="text-success" role="status">{saved}</p>}
-      {d.description?.trim() && (
-        <div className="mb-2">
-          <h4 className={sectionHead}>Description</h4>
-          <Clamped text={d.description} lines={DESCRIPTION_LINES} />
-        </div>
-      )}
-      <div className="mb-2">
-        <h4 className={sectionHead}>
-          Criteria
-          {d.planApprovedAt && <span className="normal-case"> · plan approved {d.planApprovedAt.replace('T', ' ').slice(0, 16)}</span>}
-        </h4>
-        {d.criteriaChanged && (
-          <p className="text-warning" role="status">
-            The criteria no longer match the approved baseline. Claude should show you the change and ask before going on.
-          </p>
-        )}
-        {rows.length === 0 && !prose && <p className="text-xs text-muted-foreground">No acceptance criteria written yet.</p>}
-        {prose && <Clamped text={d.acceptance ?? ''} lines={DESIGN_LINES} pre />}
-        {rows.length > 0 && !prose && (
-          <ul>
-            {rows.map((r, i) => (
-              <li key={i} className="flex flex-wrap items-baseline gap-x-2 border-b py-0.5 text-xs">
-                <span className={cn('w-[1.2em] flex-none text-center', r.state === 'verified' ? 'text-success' : r.state === 'unverified' ? 'text-warning' : 'text-muted-foreground')} role="img" aria-label={CRIT_LABEL[r.state]} title={CRIT_LABEL[r.state]}>
-                  {CRIT_MARK[r.state]}
-                </span>
-                <span className="min-w-0 flex-[1_1_14em] whitespace-pre-wrap [overflow-wrap:anywhere]">{r.text}</span>
-                {/* The title is for the mouse only: the hidden word names the note for a screen reader. */}
-                {r.check !== undefined && (
-                  <span className="min-w-0 font-mono text-xs text-muted-foreground" title="Check">
-                    <span className="sr-only">Check: </span>
-                    {r.check}
-                  </span>
-                )}
-                {r.evidence !== undefined && (
-                  <span className="min-w-0 whitespace-pre-wrap text-xs text-muted-foreground [overflow-wrap:anywhere]" title="Evidence">
-                    <span className="sr-only">Evidence: </span>
-                    {r.evidence}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {approval.show && (
-          <div className={actions}>
-            <Button
-              type="button"
-              
-              disabled={busy || approval.disabled}
-              aria-describedby={approval.reasons.length ? 'approve-why' : undefined}
-              onClick={doApprove}
-            >
-              Approve spec
-            </Button>
-            <Button ref={askBtn} type="button" variant="outline" disabled={busy || asking} onClick={() => (setAsking(true), setSent(false))}>
-              Request changes
-            </Button>
-            {d.wipWarning && <span className="text-warning" role="status">{d.wipWarning}</span>}
+      <TabsContent value={tab} className="dbody">
+        {/* The edit form is a sheet over the page; the tab stays as it is behind it. */}
+        {editing && <EditBead d={d} onClose={closeEditing} onDirty={onDirty} />}
+        {saved && <p className="text-success" role="status">{saved}</p>}
+        {tab === 'story' &&
+          (d.description?.trim() ? <Clamped text={d.description} lines={DESCRIPTION_LINES} /> : <p className={none}>No description written yet.</p>)}
+        {tab === 'criteria' && (
+          <div className="mb-2">
+            <h4 className={sectionHead}>
+              Criteria
+              {d.planApprovedAt && <span className="normal-case"> · plan approved {d.planApprovedAt.replace('T', ' ').slice(0, 16)}</span>}
+            </h4>
+            {d.criteriaChanged && (
+              <p className="text-warning" role="status">
+                The criteria no longer match the approved baseline. Claude should show you the change and ask before going on.
+              </p>
+            )}
+            {rows.length === 0 && !prose && <p className={none}>No acceptance criteria written yet.</p>}
+            {prose && <Clamped text={d.acceptance ?? ''} lines={DESIGN_LINES} pre />}
+            {rows.length > 0 && !prose && (
+              <ul>
+                {rows.map((r, i) => (
+                  <li key={i} className="flex flex-wrap items-baseline gap-x-2 border-b py-0.5 text-xs">
+                    <span className={cn('w-[1.2em] flex-none text-center', r.state === 'verified' ? 'text-success' : r.state === 'unverified' ? 'text-warning' : 'text-muted-foreground')} role="img" aria-label={CRIT_LABEL[r.state]} title={CRIT_LABEL[r.state]}>
+                      {CRIT_MARK[r.state]}
+                    </span>
+                    <span className="min-w-0 flex-[1_1_14em] whitespace-pre-wrap [overflow-wrap:anywhere]">{r.text}</span>
+                    {/* The title is for the mouse only: the hidden word names the note for a screen reader. */}
+                    {r.check !== undefined && (
+                      <span className="min-w-0 font-mono text-xs text-muted-foreground" title="Check">
+                        <span className="sr-only">Check: </span>
+                        {r.check}
+                      </span>
+                    )}
+                    {r.evidence !== undefined && (
+                      <span className="min-w-0 whitespace-pre-wrap text-xs text-muted-foreground [overflow-wrap:anywhere]" title="Evidence">
+                        <span className="sr-only">Evidence: </span>
+                        {r.evidence}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {approval.show && (
+              <div className={actions}>
+                <Button
+                  type="button"
+            
+                  disabled={busy || approval.disabled}
+                  aria-describedby={approval.reasons.length ? 'approve-why' : undefined}
+                  onClick={doApprove}
+                >
+                  Approve spec
+                </Button>
+                <Button ref={askBtn} type="button" variant="outline" disabled={busy || asking} onClick={() => (setAsking(true), setSent(false))}>
+                  Request changes
+                </Button>
+                {d.wipWarning && <span className="text-warning" role="status">{d.wipWarning}</span>}
+              </div>
+            )}
+            {approval.show && approval.reasons.length > 0 && (
+              <div id="approve-why" className="mt-1 text-xs text-muted-foreground">
+                Approval needs:
+                <ul className="mt-0.5 list-disc pl-[18px]">
+                  {approval.reasons.map((r) => <li key={r}>{r}</li>)}
+                </ul>
+              </div>
+            )}
+            {warn && <p className="text-warning" role="status">{warn}</p>}
+            {approveError && <p className="text-destructive" role="alert">{approveError}</p>}
+            {sent && <p className="text-success" role="status">Change request sent</p>}
+            {asking && (
+              <RequestChanges
+                id={d.id}
+                onDone={() => {
+                  closeAsking();
+                  setSent(true);
+                  onApproved();
+                }}
+                onCancel={closeAsking}
+              />
+            )}
           </div>
         )}
-        {approval.show && approval.reasons.length > 0 && (
-          <div id="approve-why" className="mt-1 text-xs text-muted-foreground">
-            Approval needs:
-            <ul className="mt-0.5 list-disc pl-[18px]">
-              {approval.reasons.map((r) => <li key={r}>{r}</li>)}
-            </ul>
+        {tab === 'spec' && (
+          <div className="mb-2">
+            <h4 className={sectionHead}>Spec · {d.specFormat}</h4>
+            {d.design?.trim() ? <Clamped text={d.design} lines={DESIGN_LINES} /> : <p className={none}>No spec written yet.</p>}
           </div>
         )}
-        {warn && <p className="text-warning" role="status">{warn}</p>}
-        {approveError && <p className="text-destructive" role="alert">{approveError}</p>}
-        {sent && <p className="text-success" role="status">Change request sent</p>}
-        {asking && (
-          <RequestChanges
-            id={d.id}
-            onDone={() => {
-              closeAsking();
-              setSent(true);
-              onApproved();
-            }}
-            onCancel={closeAsking}
-          />
-        )}
-      </div>
-      <div className="mb-2">
-        <h4 className={sectionHead}>Spec · {d.specFormat}</h4>
-        {d.design?.trim() ? <Clamped text={d.design} lines={DESIGN_LINES} pre /> : <p className="text-xs text-muted-foreground">No spec written yet.</p>}
-      </div>
+      </TabsContent>
     </>
   );
 }
@@ -493,9 +497,36 @@ function ActivityTab({ d, onCommented }: { d: Detail; onCommented: () => void })
   const comments = newestFirst(d.comments);
   return (
     <>
-      <AddComment key={d.id} id={d.id} onAdded={onCommented} />
-      {comments.length === 0 ? <p className="text-xs text-muted-foreground">No comments yet.</p> : <CommentTable comments={comments} />}
+      <section className="mb-3" aria-label="Sessions">
+        <h4 className={sectionHead}>Sessions</h4>
+        {d.sessions.length === 0 ? <p className={none}>No sessions recorded.</p> : <SessionTable sessions={d.sessions} />}
+      </section>
+      <section aria-label="Comments">
+        <h4 className={sectionHead}>Comments</h4>
+        <AddComment key={d.id} id={d.id} onAdded={onCommented} />
+        {comments.length === 0 ? <p className={none}>No comments yet.</p> : <CommentTable comments={comments} />}
+      </section>
     </>
+  );
+}
+
+/** The Claude Code sessions recorded for the bead. */
+function SessionTable({ sessions }: { sessions: Detail['sessions'] }) {
+  return (
+    <Table className="text-xs">
+      <TableHeader>
+        <TableRow><TableHead>Session</TableHead><TableHead>Started</TableHead><TableHead>State</TableHead></TableRow>
+      </TableHeader>
+      <TableBody>
+        {sessions.map((s) => (
+          <TableRow key={s.sessionId}>
+            <TableCell className="max-w-0 w-full truncate font-mono">{s.sessionId}</TableCell>
+            <TableCell className="text-muted-foreground">{s.startedAt.replace('T', ' ').slice(0, 16)}</TableCell>
+            <TableCell className={s.endedAt ? 'text-muted-foreground' : 'text-success'}>{s.endedAt ? (s.archived ? 'archived' : 'ended') : 'live'}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
@@ -750,19 +781,10 @@ function SessionPane({
               </Suspense>
             </TerminalBoundary>
           ) : (
-            <p className="text-xs text-muted-foreground">No terminal open for this bead.</p>
+            <p className={none}>No terminal open for this bead.</p>
           )}
         </>
       )}
-      <h4 className={cn(sectionHead, "mt-3.5")}>Sessions</h4>
-      {d.sessions.length === 0 && <p className="text-xs text-muted-foreground">No sessions recorded.</p>}
-      {d.sessions.map((s) => (
-        <div key={s.sessionId} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-b py-1.5 text-xs">
-          <span className="truncate font-mono">{s.sessionId}</span>
-          <span className="text-muted-foreground">{s.startedAt.replace('T', ' ').slice(0, 16)}</span>
-          <span className={s.endedAt ? 'text-muted-foreground' : 'text-success'}>{s.endedAt ? (s.archived ? 'archived' : 'ended') : 'live'}</span>
-        </div>
-      ))}
     </aside>
   );
 }

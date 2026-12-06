@@ -48,6 +48,12 @@ If `BEADS_DIR` is set in your environment, run `env -u BEADS_DIR -u BEADS_ACTOR 
 
 Write the failing test first, see it fail, then implement.
 
+```sh
+npm run test:browser # build the UI, then scripts/e2e/detail.ts: the bead detail in the desktop app (Linux)
+```
+
+`scripts/e2e/detail.ts` launches the app from this checkout through Playwright in a sandbox (`scripts/e2e/sandbox.ts`: its own home, strand config, Electron profile, seeded demo workspace and a stand-in `claude`), at 1280x800. It checks the bead detail's scroll bars, tabs, Markdown and relation chips. It needs a display, `bd` and `git`. Set `STRAND_E2E_SHOTS` to a folder to keep its screenshots. `npm test` stays browser-free.
+
 ## Package the app
 
 ```sh
