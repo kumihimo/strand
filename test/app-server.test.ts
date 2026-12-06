@@ -1,0 +1,231 @@
+// The cockpit server as the desktop app runs it: in Electron's main process (RFC 0005 section 5, ADR 0036).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { request } from 'node:http';
+import { connect } from 'node:net';
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import WebSocket from 'ws';
+import { baseEnv } from './fixtures/env.ts';
+import { tmpDir } from './fixtures/tmp.ts';
+import { buildCtx } from '../src/cli/ctx.ts';
+import { main as cockpitMain } from '../src/cli/commands/cockpit.ts';
+import { newToken } from '../src/cockpit/auth.ts';
+import { appServerPort, startAppServer } from '../src/cockpit/app-server.ts';
+import { REPO_ROOT } from '../src/cockpit/server.ts';
+
+function sandboxEnv(): NodeJS.ProcessEnv {
+  const ws = tmpDir('strand-app-');
+  mkdirSync(join(ws, 'tracker', '.beads'), { recursive: true });
+  const cfg = join(ws, 'config');
+  const env: NodeJS.ProcessEnv = { ...baseEnv(), STRAND_WORKSPACE: ws, XDG_CONFIG_HOME: cfg, APPDATA: cfg, HOME: cfg, USERPROFILE: cfg, XDG_RUNTIME_DIR: join(ws, 'run') };
+  delete env.STRAND_GITEA_URL;
+  delete env.STRAND_GITEA_TOKEN;
+  delete env.STRAND_ARTEFACTS_VCS;
+  delete env.CLAUDE_CONFIG_DIR;
+  delete env.STRAND_COCKPIT_DRY_OPEN;
+  return env;
+}
+
+/** A server started the way electron/main.ts starts it: a fresh key, port 0, the app's own ctx. */
+async function startAsMain(env = sandboxEnv()) {
+  const key = newToken();
+  const ctx = buildCtx(env, { out: () => {}, err: () => {} });
+  const server = await startAppServer({ ctx, token: key, port: 0 });
+  return { ...server, key, ctx };
+}
+
+type Reply = { status: number; headers: Record<string, string | string[] | undefined>; body: string };
+
+/** node:http, since fetch() refuses to set Host. */
+function get(port: number, path: string, headers: Record<string, string>, method = 'GET', body?: string): Promise<Reply> {
+  return new Promise((done, fail) => {
+    const req = request({ host: '127.0.0.1', port, path, method, headers, agent: false }, (res) => {
+      let text = '';
+      res.on('data', (c) => (text += c));
+      res.on('end', () => done({ status: res.statusCode ?? 0, headers: res.headers, body: text }));
+    });
+    req.on('error', fail);
+    req.end(body);
+  });
+}
+
+function portRefused(port: number): Promise<boolean> {
+  return new Promise((done) => {
+    const s = connect({ host: '127.0.0.1', port });
+    s.once('connect', () => {
+      s.destroy();
+      done(false);
+    });
+    s.once('error', (e: NodeJS.ErrnoException) => done(e.code === 'ECONNREFUSED'));
+  });
+}
+
+test('AT-1 the app server runs in this process on 127.0.0.1, on any free port', async () => {
+  const s = await startAsMain();
+  try {
+    assert.ok(s.port > 0);
+    const ping = await get(s.port, '/api/ping', { cookie: `strand_key=${s.key}` });
+    assert.equal(ping.status, 200);
+    // The process that answers is the one that started it: no cockpit child.
+    assert.equal(JSON.parse(ping.body).pid, process.pid);
+  } finally {
+    await s.close();
+  }
+});
+
+test('AT-1 appServerPort: STRAND_COCKPIT_PORT when set, else 0; a bad value is refused', () => {
+  assert.equal(appServerPort({}), 0);
+  assert.equal(appServerPort({ STRAND_COCKPIT_PORT: '4790' }), 4790);
+  assert.equal(appServerPort({ STRAND_COCKPIT_PORT: '0' }), 0);
+  for (const bad of ['', 'x', '-1', '65536', '1.5', ' 80']) assert.throws(() => appServerPort({ STRAND_COCKPIT_PORT: bad }), /STRAND_COCKPIT_PORT/, bad);
+});
+
+test('AT-1 main starts the server itself and spawns no cockpit child; strand cockpit has no --ipc', async () => {
+  const src = readFileSync(join(REPO_ROOT, 'electron', 'main.ts'), 'utf8');
+  assert.match(src, /import \{[^}]*\bstartAppServer\b[^}]*\} from '\.\.\/src\/cockpit\/app-server\.ts'/);
+  assert.doesNotMatch(src, /node:child_process/);
+  assert.doesNotMatch(src, /--ipc|serverCommand|parseReady/);
+  const ctx = buildCtx(sandboxEnv(), { out: () => {}, err: () => {} });
+  await assert.rejects(cockpitMain(['--ipc'], ctx), /Unknown option '--ipc'/);
+});
+
+test('AT-2 after close nothing listens on the port', async () => {
+  const s = await startAsMain();
+  assert.equal(await portRefused(s.port), false);
+  await s.close();
+  assert.equal(await portRefused(s.port), true);
+});
+
+test('AT-2 close also frees the port with a WebSocket still open', async () => {
+  const s = await startAsMain();
+  const origin = `http://127.0.0.1:${s.port}`;
+  const sock = new WebSocket(`ws://127.0.0.1:${s.port}/api/terminals/none/io`, { headers: { cookie: `strand_key=${s.key}`, origin } });
+  await new Promise((r) => {
+    sock.once('close', r);
+    sock.once('error', r);
+    sock.once('open', r);
+  });
+  await s.close();
+  assert.equal(await portRefused(s.port), true);
+});
+
+test('AT-3 rule 6 against the server main starts: Host, Origin, key, framing', async () => {
+  const s = await startAsMain();
+  const p = s.port;
+  const key = { cookie: `strand_key=${s.key}` };
+  try {
+    // The key cookie: nothing without it, page or API.
+    assert.equal((await get(p, '/api/health', {})).status, 401);
+    assert.equal((await get(p, '/', {})).status, 401);
+    assert.equal((await get(p, '/api/health', { cookie: `strand_key=${'0'.repeat(64)}` })).status, 401);
+    assert.equal((await get(p, '/api/health', key)).status, 200);
+    // Host allow-list, fail closed.
+    assert.equal((await get(p, '/api/health', { ...key, host: `localhost:${p}` })).status, 200);
+    for (const host of ['evil.example', `127.0.0.1:${p + 1}`, `0.0.0.0:${p}`]) {
+      const r = await get(p, '/api/health', { ...key, host });
+      assert.equal(r.status, 403, host);
+      assert.deepEqual(JSON.parse(r.body), { error: 'forbidden host' });
+    }
+    // Origin.
+    assert.equal((await get(p, '/api/health', { ...key, origin: `http://127.0.0.1:${p}` })).status, 200);
+    for (const origin of ['http://127.0.0.1:1', 'null', `https://127.0.0.1:${p}`]) {
+      const r = await get(p, '/api/health', { ...key, origin });
+      assert.equal(r.status, 403, origin);
+      assert.deepEqual(JSON.parse(r.body), { error: 'forbidden origin' });
+    }
+    // Anti-framing on pages, API replies and refusals.
+    for (const [path, h] of [['/', key], ['/api/health', key], ['/api/health', {}]] as const) {
+      assert.equal((await get(p, path, h)).headers['x-frame-options'], 'DENY', path);
+    }
+    assert.match(String((await get(p, '/', key)).headers['content-security-policy']), /frame-ancestors 'none'/);
+  } finally {
+    await s.close();
+  }
+});
+
+test('AT-3 rule 6 against the server main starts: WebSocket Origin and key', async () => {
+  const s = await startAsMain();
+  const p = s.port;
+  const status = (headers: Record<string, string>) =>
+    new Promise<number>((done) => {
+      const sock = new WebSocket(`ws://127.0.0.1:${p}/api/terminals/t1/io`, { headers });
+      sock.once('unexpected-response', (_req, res) => {
+        done(res.statusCode ?? 0);
+        sock.terminate();
+      });
+      sock.once('open', () => {
+        done(101);
+        sock.close();
+      });
+      sock.once('error', () => {});
+    });
+  try {
+    const cookie = `strand_key=${s.key}`;
+    assert.equal(await status({ cookie }), 403, 'no Origin');
+    assert.equal(await status({ cookie, origin: 'http://evil.example' }), 403, 'foreign Origin');
+    assert.equal(await status({ origin: `http://127.0.0.1:${p}` }), 401, 'no key');
+  } finally {
+    await s.close();
+  }
+});
+
+test('AT-3 rule 6 against the server main starts: the open allowlist and CSP sandbox on artefacts', async () => {
+  const env = sandboxEnv();
+  const art = join(env.STRAND_WORKSPACE!, 'tracker', 'artefacts', 't-1');
+  mkdirSync(art, { recursive: true });
+  writeFileSync(join(art, 'mockup.html'), '<script>alert(1)</script>');
+  writeFileSync(join(art, 'pic.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const s = await startAsMain(env);
+  const p = s.port;
+  const h = { cookie: `strand_key=${s.key}`, 'content-type': 'application/json', origin: `http://127.0.0.1:${p}` };
+  try {
+    for (const rel of ['mockup.html', 'pic.svg']) {
+      const r = await get(p, `/api/beads/t-1/artefact?rel=${rel}`, h);
+      assert.equal(r.status, 200, rel);
+      assert.match(String(r.headers['content-security-policy']), /^sandbox; /, rel);
+    }
+    assert.equal((await get(p, '/api/beads/t-1/artefact?rel=..%2F..%2Fx', h)).status, 400);
+    for (const body of [{ url: 'file:///etc/passwd' }, { url: 'javascript:alert(1)' }, { path: '../../x', beadId: 't-1' }]) {
+      assert.equal((await get(p, '/api/open', h, 'POST', JSON.stringify(body))).status, 400, JSON.stringify(body));
+    }
+  } finally {
+    await s.close();
+  }
+});
+
+/** Relative and package import specifiers of a source file: static, dynamic and require. */
+function importsOf(src: string): string[] {
+  const out: string[] = [];
+  for (const m of src.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)['"]([^'"]+)['"]/gm)) out.push(m[1]);
+  return out;
+}
+
+/** Every repo file reached from `entries` through relative imports, with its specifiers. */
+function closure(entries: string[]): Map<string, string[]> {
+  const seen = new Map<string, string[]>();
+  const queue = [...entries];
+  while (queue.length) {
+    const file = queue.pop()!;
+    if (seen.has(file)) continue;
+    const specs = importsOf(readFileSync(file, 'utf8'));
+    seen.set(file, specs);
+    for (const s of specs) if (s.startsWith('.')) queue.push(resolve(dirname(file), s));
+  }
+  return seen;
+}
+
+const sourcesIn = (dir: string) =>
+  readdirSync(dir)
+    .map((f) => join(dir, f))
+    .filter((f) => statSync(f).isFile() && /\.(ts|cjs)$/.test(f));
+
+test('AT-4 nothing under electron/ or src/cockpit/ imports node-pty, directly or through another module', () => {
+  const entries = [...sourcesIn(join(REPO_ROOT, 'electron')), ...sourcesIn(join(REPO_ROOT, 'src', 'cockpit'))];
+  assert.ok(entries.some((f) => f.endsWith(join('electron', 'main.ts'))));
+  const graph = closure(entries);
+  const offenders = [...graph].filter(([, specs]) => specs.includes('node-pty')).map(([f]) => f);
+  assert.deepEqual(offenders, []);
+  // The scan does see node-pty where it belongs: the host's terminals.
+  assert.ok(importsOf(readFileSync(join(REPO_ROOT, 'src', 'host', 'terminals.ts'), 'utf8')).includes('node-pty'));
+});

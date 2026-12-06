@@ -4,35 +4,13 @@ import { externalUrl } from '../src/core/links.ts';
 import type { Theme, ThemeChoice } from '../src/core/theme.ts';
 
 /**
- * The pure half of the Electron shell (ADR 0022): what the main process accepts from the server child, the
- * cookie it sets, and the window's navigation, permission and quit rules. No `electron` import, so the tests
- * run it under plain Node.
+ * The pure half of the Electron shell (ADR 0022, ADR 0036): the cookie main sets for the server it runs, the
+ * environment and profile folder it runs with, and the window's navigation and permission rules. No `electron`
+ * import, so the tests run it under plain Node.
  */
-
-/** What the server child sends once over IPC: it started a server (and stays), or found one (and exits). */
-export type Ready = { kind: 'started' | 'attached'; port: number; key: string };
-
-/** How long main waits for the child's ready message before it shows the error page. */
-export const READY_TIMEOUT_MS = 30_000;
-/** How long an owned server gets to stop after `stop` before main kills it. */
-export const STOP_GRACE_MS = 5000;
-
-/** The one message main sends: stop the server (as on SIGTERM). */
-export const STOP_MESSAGE = { kind: 'stop' } as const;
 
 const KEY = /^[0-9a-f]{64}$/;
 const validPort = (p: unknown): p is number => Number.isInteger(p) && (p as number) >= 1 && (p as number) <= 65535;
-
-/** The ready message, or undefined for anything but exactly `{kind, port, key}`. Reject, never repair. */
-export function parseReady(m: unknown): Ready | undefined {
-  if (m === null || typeof m !== 'object' || Array.isArray(m)) return undefined;
-  const keys = Object.keys(m).sort();
-  if (keys.join(',') !== 'key,kind,port') return undefined;
-  const { kind, port, key } = m as Record<string, unknown>;
-  if (kind !== 'started' && kind !== 'attached') return undefined;
-  if (!validPort(port) || typeof key !== 'string' || !KEY.test(key)) return undefined;
-  return { kind, port, key };
-}
 
 export function cockpitOrigin(port: number): string {
   if (!validPort(port)) throw new Error('cockpitOrigin: invalid port');
@@ -42,8 +20,7 @@ export function cockpitOrigin(port: number): string {
 export type CookieDetails = { url: string; name: string; value: string; httpOnly: true; sameSite: 'strict'; secure: false };
 
 /**
- * The session cookie the server's `?key=` bootstrap would set, set by main instead, so the key is never in a
- * URL. No `expirationDate`: a session cookie, and the partition is in memory, so it is never on disk.
+ * The session cookie main sets before the window loads the page, so the key is never in a URL. No `expirationDate`: a session cookie, and the partition is in memory, so it is never on disk.
  */
 export function cookieDetails(port: number, key: string): CookieDetails {
   if (!KEY.test(key)) throw new Error('cookieDetails: invalid key');
@@ -75,32 +52,9 @@ export function permissionAllowed(permission: string): boolean {
 }
 
 /**
- * The server child: the strand CLI in `--ipc` mode, under `STRAND_NODE`, else in a packaged app the Node it
- * carries (`vendor/node`, ADR 0031), else `node` from PATH. No key, ever.
- */
-export function serverCommand(
-  appRoot: string,
-  env: NodeJS.ProcessEnv,
-  o: { packaged?: boolean; platform?: NodeJS.Platform } = {},
-): { cmd: string; args: string[] } {
-  const bundled = path.join(appRoot, 'vendor', 'node', (o.platform ?? process.platform) === 'win32' ? 'node.exe' : 'node');
-  return { cmd: env.STRAND_NODE || (o.packaged ? bundled : 'node'), args: [path.join(appRoot, 'src', 'cli', 'strand.ts'), 'cockpit', '--ipc'] };
-}
-
-/** The error page's reason when the server's Node did not start: the bundled one is missing, or PATH has none. */
-export function nodeStartError(cmd: string, code: string | undefined, bundled = false, message = ''): string {
-  if (code === 'ENOENT') {
-    return bundled
-      ? `Strand could not find the Node it carries at ${cmd}. Reinstall Strand, or set STRAND_NODE to a Node 24.`
-      : 'Strand needs Node 24 on PATH. Install Node 24, or set STRAND_NODE to its path.';
-  }
-  return `Strand could not start Node (${cmd}): ${message}`;
-}
-
-/**
- * The child's env: Electron's own, minus the `ELECTRON_*` variables that would change how Node runs. An unpacked build
- * sets `STRAND_DEV=1`, so its cockpit keeps its own state (`stateDir`); a packaged build drops it, even when started
- * from a dev cockpit's terminal.
+ * The server's env, and the session host's: Electron's own, minus the `ELECTRON_*` variables that would change how
+ * the host's Node runs. An unpacked build sets `STRAND_DEV=1`, so its cockpit keeps its own state (`stateDir`); a
+ * packaged build drops it, even when started from a dev cockpit's terminal.
  */
 export function serverEnv(env: NodeJS.ProcessEnv, o: { packaged: boolean }): NodeJS.ProcessEnv {
   const out = Object.fromEntries(Object.entries(env).filter(([k]) => !k.toUpperCase().startsWith('ELECTRON_') && k !== 'STRAND_DEV'));
@@ -108,11 +62,17 @@ export function serverEnv(env: NodeJS.ProcessEnv, o: { packaged: boolean }): Nod
 }
 
 /**
- * Electron's profile folder. Its default would be `<appData>/strand`, the strand config folder itself (and on
- * Windows `Strand` is the same folder), so it gets a name of its own. An unpacked build has another, so its
- * single-instance lock does not meet the installed app's and both can run.
+ * Electron's profile folder, which also scopes the single-instance lock. `STRAND_ELECTRON_PROFILE` wins when set
+ * (a demo app beside the real one), and must be an absolute path. Otherwise: Electron's default would be
+ * `<appData>/strand`, the strand config folder itself (and on Windows `Strand` is the same folder), so it gets a name
+ * of its own. An unpacked build has another, so its lock does not meet the installed app's and both can run.
  */
-export function userDataDir(appData: string, o: { packaged: boolean }): string {
+export function userDataDir(appData: string, o: { packaged: boolean; env?: NodeJS.ProcessEnv }): string {
+  const profile = o.env?.STRAND_ELECTRON_PROFILE;
+  if (profile !== undefined) {
+    if (!path.isAbsolute(profile)) throw new Error(`STRAND_ELECTRON_PROFILE must be an absolute path, not ${JSON.stringify(profile)}`);
+    return profile;
+  }
   const p = /^[A-Za-z]:\\/.test(appData) ? path.win32 : path.posix;
   return p.join(appData, o.packaged ? 'strand-desktop' : 'strand-desktop-dev');
 }
@@ -136,41 +96,15 @@ export function nativeThemeSource(c: ThemeChoice): 'system' | 'light' | 'dark' {
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** The page shown when the server child fails: what went wrong, what to do, and its last stderr lines. */
-export function errorPage(reason: string, stderr: readonly string[]): string {
-  const log = stderr.length ? `<p>The server's last lines:</p><pre>${stderr.map(escapeHtml).join('\n')}</pre>` : '';
+/** The page shown when the cockpit server cannot start: what went wrong and what to do. */
+export function errorPage(reason: string): string {
   return [
     '<!doctype html><html><head><meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`,
     '<title>Strand</title>',
     '<style>body{font:15px system-ui,sans-serif;margin:2rem;max-width:48rem;color:#222;background:#fff}',
-    'pre{background:#f4f4f4;padding:1rem;overflow:auto;white-space:pre-wrap}',
-    '@media (prefers-color-scheme: dark){body{color:#ddd;background:#1b1b1b}pre{background:#2a2a2a}}</style>',
-    `</head><body><h1>Strand could not start the cockpit</h1><p>${escapeHtml(reason)}</p>${log}`,
+    '@media (prefers-color-scheme: dark){body{color:#ddd;background:#1b1b1b}}</style>',
+    `</head><body><h1>Strand could not start the cockpit</h1><p>${escapeHtml(reason)}</p>`,
     '<p>Fix it and start Strand again.</p></body></html>',
   ].join('');
-}
-
-/** The last `max` lines of a stream, with any 64-hex run (a key) redacted before it is kept. */
-export class StderrTail {
-  #max: number;
-  #lines: string[] = [];
-  #partial = '';
-  constructor(max: number) {
-    this.#max = max;
-  }
-  push(chunk: string): void {
-    const parts = (this.#partial + chunk).split(/\r?\n/);
-    this.#partial = parts.pop() ?? '';
-    for (const l of parts) this.#keep(l);
-  }
-  #keep(line: string): void {
-    this.#lines.push(line.replace(/[0-9a-fA-F]{64,}/g, '<redacted>'));
-    if (this.#lines.length > this.#max) this.#lines.shift();
-  }
-  lines(): string[] {
-    const out = [...this.#lines];
-    if (this.#partial !== '') out.push(this.#partial.replace(/[0-9a-fA-F]{64,}/g, '<redacted>'));
-    return out.slice(-this.#max);
-  }
 }

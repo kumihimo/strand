@@ -1,21 +1,12 @@
 import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Ctx } from '../ctx.ts';
-import { appTrackerDir, COCKPIT_WINDOWS, configPath, homeDir, type CockpitWindow } from '../../core/config.ts';
-import { sameFolder } from '../../core/folders.ts';
-import { initBeads, type BdRun } from '../../core/tracker.ts';
+import { COCKPIT_WINDOWS, homeDir, type CockpitWindow } from '../../core/config.ts';
+import type { BdRun } from '../../core/tracker.ts';
 import { newToken } from '../../cockpit/auth.ts';
+import { startAppServer } from '../../cockpit/app-server.ts';
 import { cockpitPort, instanceFile, probeInstance, readInstance, removeInstance, writeInstance } from '../../cockpit/instance.ts';
-import { Model } from '../../cockpit/model.ts';
-import { WorkQueue } from '../../cockpit/queue-runner.ts';
-import { queueFile } from '../../core/queue-store.ts';
-import { loadSnapshot } from '../../core/snapshot.ts';
-import { repoDirFor } from './work.ts';
-import { HostTerminals, type CockpitTerminals } from '../../host/client.ts';
-import { pruneOtherCopies, sweepIfDead } from '../../host/launch.ts';
-import { oneLine } from '../../host/terminals.ts';
-import { createServer, DEFAULT_UI_DIR, REPO_ROOT, uiNotBuiltHint } from '../../cockpit/server.ts';
+import { REPO_ROOT } from '../../cockpit/server.ts';
 import { assertCockpitUrl, findDesktopApp, launchDesktop, type DesktopApp, type SpawnDesktop } from '../../cockpit/desktop.ts';
 
 export type Opener = (url: string) => Promise<unknown> | unknown;
@@ -29,35 +20,6 @@ export type WindowDeps = {
   /** Starts the desktop app. */
   spawn?: SpawnDesktop;
 };
-
-/**
- * The IPC channel to the Strand desktop app that started this process (`--ipc`, ADR 0022). The key travels
- * only here: never on a command line, in a URL or on stdout.
- */
-export type IpcChannel = {
-  send: (m: unknown) => void;
-  onMessage: (fn: (m: unknown) => void) => void;
-  onDisconnect: (fn: () => void) => void;
-  /** Closes the channel, so a child with nothing else to do exits. */
-  close: () => void;
-};
-
-/** This process's IPC channel, when a parent started it with one. */
-function processIpc(): IpcChannel | undefined {
-  if (typeof process.send !== 'function') return undefined;
-  return {
-    send: (m) => void process.send?.(m),
-    onMessage: (fn) => void process.on('message', fn),
-    onDisconnect: (fn) => void process.on('disconnect', fn),
-    close: () => {
-      if (process.connected) process.disconnect?.();
-    },
-  };
-}
-
-/** Only `{kind: 'stop'}` from the app stops the server; anything else is ignored. */
-const isStop = (m: unknown) =>
-  m !== null && typeof m === 'object' && !Array.isArray(m) && Object.keys(m).length === 1 && (m as { kind?: unknown }).kind === 'stop';
 
 export type CockpitOptions = WindowDeps & {
   ctx: Ctx;
@@ -76,7 +38,7 @@ export type CockpitOptions = WindowDeps & {
 
 export type Started = { url: string; port: number; key: string; close: () => Promise<void> };
 
-const USAGE = 'usage: strand cockpit [--port <0-65535>] [--no-open] [--window app|tab|none] [--ipc]';
+const USAGE = 'usage: strand cockpit [--port <0-65535>] [--no-open] [--window app|tab|none]';
 
 const defaultOpener: Opener = async (url) => (await import('open')).default(url, { wait: false });
 
@@ -125,91 +87,17 @@ async function showCockpit(label: string, port: number, key: string, ctx: Ctx, m
 }
 
 /**
- * The work queue (ADR 0023): queued Backlog beads start in Specify terminals while fewer than `wip.build` beads
- * are in progress. It runs only while this server runs.
- */
-export function cockpitQueue(ctx: Ctx, terminals: CockpitTerminals, model: Pick<Model, 'invalidate'>): WorkQueue {
-  return new WorkQueue({
-    file: queueFile(ctx.env, process.platform, homeDir(ctx.env)),
-    limit: () => ctx.config.wip.build,
-    beads: async () => (await loadSnapshot(ctx.beads)).beads,
-    cwdFor: (b) => repoDirFor(ctx.config.workspaceRoot, b),
-    terminals,
-    comment: (id, text) => ctx.beads.comment(id, text),
-    onChange: () => model.invalidate(),
-    warn: ctx.err,
-  });
-}
-
-/**
- * A fresh install's tracker (the default beside the config, ADR 0031's bundled bd) is created when it has no
- * `.beads`. A tracker the engineer named is never created here: a missing one is reported, as setup does without
- * --init-tracker. A failure is reported and the server starts anyway.
- */
-async function ensureAppTracker(ctx: Ctx, bd: BdRun | undefined): Promise<void> {
-  const dir = ctx.config.trackerDir;
-  if (existsSync(join(dir, '.beads'))) return;
-  if (!sameFolder(dir, appTrackerDir(process.platform, ctx.env, homeDir(ctx.env)))) {
-    ctx.err(`strand: the tracker ${dir} has no .beads folder. Check trackerDir or workspaceRoot in Settings.`);
-    return;
-  }
-  try {
-    if (await initBeads(dir, { bd })) ctx.err(`strand: created a new tracker at ${dir}`);
-  } catch (e) {
-    ctx.err(`strand: could not create the tracker at ${dir}: ${e instanceof Error ? e.message : String(e)}`);
-  }
-}
-
-/**
- * Start the server on 127.0.0.1 and return the launch URL, its port and key, plus a close function. Terminals run in
- * the session host (RFC 0005), which outlives this server: `close` ends no session.
+ * Start the server on 127.0.0.1 (the app's server, {@link startAppServer}) and return the launch URL, its port and
+ * key, plus a close function. Terminals run in the session host, which outlives this server: `close` ends no session.
  */
 export async function startCockpit(o: CockpitOptions): Promise<Started> {
-  await ensureAppTracker(o.ctx, o.bd);
   const token = newToken();
-  const allowedHosts: string[] = [];
-  const env = o.ctx.env;
-  const configDir = dirname(configPath(process.platform, env, homeDir(env)));
-  // A host that died hard leaves sessions live in the index: settle them. Never fatal.
-  try {
-    await sweepIfDead(configDir, env);
-  } catch (e) {
-    o.ctx.err(`strand: could not settle a stopped session host: ${oneLine(e)}`);
-  }
-  const hostRoot = o.hostRoot ?? REPO_ROOT;
-  // After an update, the old version's host copy goes once no host runs from it (ADR 0037).
-  pruneOtherCopies({ configDir, root: hostRoot, env });
-  const terminals = new HostTerminals({ configDir, root: hostRoot, env });
-  const model = new Model(o.ctx);
-  const queue = cockpitQueue(o.ctx, terminals, model);
-  const close = async () => {
-    queue.stop();
-    // Only this server's connection to the host closes; the sessions keep running.
-    terminals.close();
-    return app.close();
-  };
+  let close: () => Promise<void> = async () => {};
   const onQuit = o.onQuit ?? (() => void close());
-  const app = await createServer({ ctx: o.ctx, token, uiDir: o.uiDir, allowedHosts, model, terminals, queue, onQuit });
-  try {
-    await app.listen({ host: '127.0.0.1', port: o.port });
-  } catch (e) {
-    terminals.close();
-    await app.close();
-    // Usually a running cockpit whose probe failed: never suggest a second server on another port.
-    if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') {
-      throw Object.assign(new Error(`port ${o.port} is in use; a cockpit may already be running`), { code: 'EADDRINUSE' });
-    }
-    throw e;
-  }
-  const addr = app.server.address();
-  const port = typeof addr === 'object' && addr ? addr.port : o.port;
-  allowedHosts.push(`127.0.0.1:${port}`, `localhost:${port}`);
-  // Only a listening server advances the queue: a second cockpit that failed to bind must not start beads.
-  queue.start();
-  const url = linkOf(port, token);
-  if (!existsSync(join(o.uiDir ?? DEFAULT_UI_DIR, 'index.html'))) o.ctx.err(uiNotBuiltHint());
-  if (o.open) await showCockpit('Cockpit', port, token, o.ctx, o.window ?? o.ctx.config.cockpit.window, o);
-  return { url, port, key: token, close };
+  const server = await startAppServer({ ctx: o.ctx, token, port: o.port, uiDir: o.uiDir, hostRoot: o.hostRoot, onQuit, bd: o.bd });
+  close = server.close;
+  if (o.open) await showCockpit('Cockpit', server.port, token, o.ctx, o.window ?? o.ctx.config.cockpit.window, o);
+  return { url: linkOf(server.port, token), port: server.port, key: token, close };
 }
 
 function bareLink(port: number): string {
@@ -224,8 +112,6 @@ export type MainOptions = WindowDeps & {
   signal?: AbortSignal;
   /** Starts the server; tests inject one to prove a second run starts nothing. */
   start?: (o: CockpitOptions) => Promise<Started>;
-  /** The channel for `--ipc`; defaults to this process's. `null` means none (tests). */
-  ipc?: IpcChannel | null;
 };
 
 /** Signals that stop the server cleanly. On Windows a closed console is SIGHUP and Ctrl+Break is SIGBREAK. */
@@ -234,17 +120,14 @@ const STOP_SIGNALS: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP', ...(proce
 export async function main(args: string[], ctx: Ctx, opts: MainOptions = {}): Promise<number> {
   const { values } = parseArgs({
     args,
-    options: { port: { type: 'string' }, 'no-open': { type: 'boolean' }, window: { type: 'string' }, ipc: { type: 'boolean' } },
+    options: { port: { type: 'string' }, 'no-open': { type: 'boolean' }, window: { type: 'string' } },
   });
   const portRaw = values.port ?? cockpitPort(ctx.env);
   const port = /^\d+$/.test(portRaw) ? Number(portRaw) : NaN;
   if (!(port >= 0 && port <= 65535)) throw new Error(USAGE);
   if (values.window !== undefined && !(COCKPIT_WINDOWS as readonly string[]).includes(values.window)) throw new Error(USAGE);
-  // Started by the desktop app: the key goes back over IPC, and the app is the window.
-  const ipc = values.ipc ? (opts.ipc === undefined ? processIpc() : opts.ipc ?? undefined) : undefined;
-  if (values.ipc && !ipc) throw new Error('strand cockpit: --ipc needs an IPC channel (the Strand desktop app starts it so)');
   const mode: CockpitWindow =
-    ipc || values['no-open'] || ctx.env.STRAND_COCKPIT_NO_OPEN === '1'
+    values['no-open'] || ctx.env.STRAND_COCKPIT_NO_OPEN === '1'
       ? 'none'
       : ((values.window as CockpitWindow | undefined) ?? ctx.config.cockpit.window);
 
@@ -256,15 +139,6 @@ export async function main(args: string[], ctx: Ctx, opts: MainOptions = {}): Pr
   const attach = async (): Promise<boolean> => {
     const found = readInstance(file);
     if (!found || !(await probeInstance(found))) return false;
-    if (ipc) {
-      ctx.out(`Cockpit already running: ${bareLink(found.port)}`);
-      try {
-        ipc.send({ kind: 'attached', port: found.port, key: found.key });
-      } finally {
-        ipc.close();
-      }
-      return true;
-    }
     await showCockpit('Cockpit already running', found.port, found.key, ctx, mode, opts);
     return true;
   };
@@ -292,15 +166,7 @@ export async function main(args: string[], ctx: Ctx, opts: MainOptions = {}): Pr
   try {
     // A stale or forged file is simply overwritten.
     writeInstance(file, { port: started.port, pid, key: started.key });
-    if (ipc) {
-      // Listen before telling the app, so a stop sent at once is not missed. A gone app stops the server.
-      ipc.onMessage((m) => isStop(m) && requestStop());
-      ipc.onDisconnect(requestStop);
-      ctx.out(`Cockpit: ${bareLink(started.port)}`);
-      ipc.send({ kind: 'started', port: started.port, key: started.key });
-    } else {
-      await showCockpit('Cockpit', started.port, started.key, ctx, mode, opts);
-    }
+    await showCockpit('Cockpit', started.port, started.key, ctx, mode, opts);
     await new Promise<void>((resolve) => {
       wake = resolve;
       if (stopping || signal?.aborted) return resolve();
@@ -310,7 +176,6 @@ export async function main(args: string[], ctx: Ctx, opts: MainOptions = {}): Pr
   } finally {
     for (const s of STOP_SIGNALS) process.off(s, requestStop);
     signal?.removeEventListener('abort', requestStop);
-    ipc?.close();
     removeFile();
     process.off('exit', removeFile);
     await started.close();

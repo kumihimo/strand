@@ -190,22 +190,10 @@ export function menuTemplate(o: { packaged: boolean; updateReady: boolean; theme
 export type UnloadPrompt = { message: string; detail: string; buttons: [string, string] };
 
 /**
- * The page asked before unloading (a live terminal or an unsaved edit). `closing`: the window is closing, not
- * reloading. A reload keeps the server and its sessions, so it always asks in its own words. A close asks only
- * when this app owns the server, since closing then quits it; undefined lets the unload go ahead.
+ * The page asked before unloading, which it does only for an unsaved edit (ADR 0036): sessions run in the session
+ * host and outlive the window and the app. `closing`: the window is closing (and the app quits), not reloading.
  */
-export function unloadPrompt(o: { closing: boolean; owned: boolean }): UnloadPrompt | undefined {
-  if (!o.closing) {
-    return {
-      message: 'Reload Strand?',
-      detail: 'Sessions keep running and reconnect after the reload. Unsaved edits are lost.',
-      buttons: ['Reload', 'Cancel'],
-    };
-  }
-  if (!o.owned) return undefined;
-  return {
-    message: 'A Claude Code session is still running.',
-    detail: 'Quitting Strand stops the cockpit server. The session keeps running in the session host; reopen it from its bead.',
-    buttons: ['Quit', 'Cancel'],
-  };
+export function unloadPrompt(o: { closing: boolean }): UnloadPrompt {
+  if (!o.closing) return { message: 'Reload Strand?', detail: 'Unsaved edits are lost.', buttons: ['Reload', 'Cancel'] };
+  return { message: 'Quit Strand?', detail: 'Unsaved edits are lost. Sessions keep running.', buttons: ['Quit', 'Cancel'] };
 }

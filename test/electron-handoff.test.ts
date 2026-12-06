@@ -4,48 +4,19 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { oklchToRgb, toHex, tokenBlock } from './fixtures/oklch.ts';
 import {
-  READY_TIMEOUT_MS,
   nativeThemeSource,
   titleBarOverlay,
-  STOP_GRACE_MS,
-  StderrTail,
   cockpitOrigin,
   cookieDetails,
   errorPage,
   navigationAllowed,
-  parseReady,
   permissionAllowed,
-  nodeStartError,
-  serverCommand,
   serverEnv,
   userDataDir,
   windowOpenDecision,
 } from '../electron/handoff.ts';
 
 const KEY = 'a'.repeat(64);
-
-test('AT-6 parseReady accepts exactly {kind, port, key} with a started or attached kind', () => {
-  assert.deepEqual(parseReady({ kind: 'started', port: 4747, key: KEY }), { kind: 'started', port: 4747, key: KEY });
-  assert.deepEqual(parseReady({ kind: 'attached', port: 1, key: KEY }), { kind: 'attached', port: 1, key: KEY });
-  assert.deepEqual(parseReady({ kind: 'started', port: 65535, key: KEY }), { kind: 'started', port: 65535, key: KEY });
-});
-
-test('AT-6 parseReady refuses anything else', () => {
-  const bad: unknown[] = [
-    undefined, null, 'started', 42, [], {},
-    { kind: 'stop', port: 4747, key: KEY },
-    { kind: 'started', port: 0, key: KEY },
-    { kind: 'started', port: 65536, key: KEY },
-    { kind: 'started', port: 47.5, key: KEY },
-    { kind: 'started', port: '4747', key: KEY },
-    { kind: 'started', port: 4747, key: 'A'.repeat(64) },
-    { kind: 'started', port: 4747, key: 'a'.repeat(63) },
-    { kind: 'started', port: 4747, key: `${KEY}\n` },
-    { kind: 'started', port: 4747 },
-    { kind: 'started', port: 4747, key: KEY, url: 'http://evil/' },
-  ];
-  for (const m of bad) assert.equal(parseReady(m), undefined, JSON.stringify(m));
-});
 
 test('the cookie is the server cookie, HttpOnly, SameSite=Strict, for the loopback origin, with no expiry', () => {
   const c = cookieDetails(4747, KEY);
@@ -104,39 +75,6 @@ test('AT-7 permissions are denied except clipboard write', () => {
   }
 });
 
-test('AT-9 the quit grace period and the ready timeout (the unload prompt is in electron-menu.test.ts)', () => {
-  assert.equal(STOP_GRACE_MS, 5000);
-  assert.ok(READY_TIMEOUT_MS >= 10_000);
-});
-
-test('serverCommand runs the CLI with --ipc and no key, under STRAND_NODE or node from PATH', () => {
-  const root = path.join(path.sep, 'opt', 'strand');
-  const cli = path.join(root, 'src', 'cli', 'strand.ts');
-  assert.deepEqual(serverCommand(root, {}), { cmd: 'node', args: [cli, 'cockpit', '--ipc'] });
-  assert.deepEqual(serverCommand(root, { STRAND_NODE: '/usr/local/bin/node24' }), { cmd: '/usr/local/bin/node24', args: [cli, 'cockpit', '--ipc'] });
-  assert.deepEqual(serverCommand(root, { STRAND_NODE: '' }), { cmd: 'node', args: [cli, 'cockpit', '--ipc'] });
-});
-
-test('AT-6 a packaged app runs its server under the Node it carries, unless STRAND_NODE says otherwise', () => {
-  const root = path.join(path.sep, 'opt', 'strand', 'resources', 'app');
-  const cli = path.join(root, 'src', 'cli', 'strand.ts');
-  assert.deepEqual(serverCommand(root, {}, { packaged: true, platform: 'linux' }), {
-    cmd: path.join(root, 'vendor', 'node', 'node'),
-    args: [cli, 'cockpit', '--ipc'],
-  });
-  assert.equal(serverCommand(root, {}, { packaged: true, platform: 'win32' }).cmd, path.join(root, 'vendor', 'node', 'node.exe'));
-  assert.equal(serverCommand(root, { STRAND_NODE: '/n' }, { packaged: true, platform: 'linux' }).cmd, '/n');
-  assert.equal(serverCommand(root, {}, { packaged: false, platform: 'linux' }).cmd, 'node', 'a checkout uses PATH');
-});
-
-test('nodeStartError says which Node could not start and what to do', () => {
-  assert.match(nodeStartError('node', 'ENOENT'), /Strand needs Node 24 on PATH\. Install Node 24, or set STRAND_NODE to its path\./);
-  const bundled = nodeStartError('/opt/strand/resources/app/vendor/node/node', 'ENOENT', true);
-  assert.match(bundled, /could not find the Node it carries at \/opt\/strand\/resources\/app\/vendor\/node\/node/);
-  assert.match(bundled, /Reinstall Strand, or set STRAND_NODE/);
-  assert.match(nodeStartError('/n', 'EACCES', false, 'permission denied'), /Strand could not start Node \(\/n\): permission denied/);
-});
-
 test('serverEnv drops what would make Node behave as Electron or carry Electron flags, and keeps the rest', () => {
   const env = serverEnv({ PATH: '/bin', STRAND_CONFIG_DIR: '/c', ELECTRON_RUN_AS_NODE: '1', ELECTRON_NO_ATTACH_CONSOLE: '1', electron_enable_logging: '1' }, { packaged: true });
   assert.deepEqual(env, { PATH: '/bin', STRAND_CONFIG_DIR: '/c' });
@@ -166,31 +104,21 @@ test('an unpacked build has a profile of its own, so it runs beside the installe
   assert.equal(userDataDir('C:\\Users\\u\\AppData\\Roaming', { packaged: false }), 'C:\\Users\\u\\AppData\\Roaming\\strand-desktop-dev');
 });
 
-test('the error page escapes the reason and the stderr lines', () => {
-  const html = errorPage('Strand needs Node 24 on PATH <b>', ['line <script>alert(1)</script>', 'two & three']);
-  assert.match(html, /Strand needs Node 24 on PATH &lt;b&gt;/);
-  assert.match(html, /line &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-  assert.match(html, /two &amp; three/);
+test('AT-6 STRAND_ELECTRON_PROFILE sets the profile folder, so a demo app has its own single-instance lock', () => {
+  const demo = path.resolve('demo', 'profile');
+  for (const packaged of [true, false]) assert.equal(userDataDir('/home/u/.config', { packaged, env: { STRAND_ELECTRON_PROFILE: demo } }), demo);
+  assert.equal(userDataDir('/home/u/.config', { packaged: true, env: {} }), '/home/u/.config/strand-desktop');
+  for (const bad of ['', 'relative/profile', './p']) {
+    assert.throws(() => userDataDir('/home/u/.config', { packaged: true, env: { STRAND_ELECTRON_PROFILE: bad } }), /STRAND_ELECTRON_PROFILE must be an absolute path/, bad);
+  }
+});
+
+test('the error page escapes the reason', () => {
+  const html = errorPage('port 4747 is in use <script>alert(1)</script> & more');
+  assert.match(html, /port 4747 is in use &lt;script&gt;alert\(1\)&lt;\/script&gt; &amp; more/);
   assert.doesNotMatch(html, /<script>/);
   assert.match(html, /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">/);
 });
-
-test('StderrTail keeps the last lines only, across chunk boundaries', () => {
-  const t = new StderrTail(3);
-  t.push('a\nb');
-  t.push('c\nd\ne\n');
-  assert.deepEqual(t.lines(), ['bc', 'd', 'e']);
-  const u = new StderrTail(2);
-  u.push('only partial');
-  assert.deepEqual(u.lines(), ['only partial']);
-});
-
-test('StderrTail never keeps a 64-hex run, so a key printed by mistake never reaches the error page', () => {
-  const t = new StderrTail(5);
-  t.push(`Cockpit: http://127.0.0.1:1/?key=${KEY}\n`);
-  assert.deepEqual(t.lines(), ['Cockpit: http://127.0.0.1:1/?key=<redacted>']);
-});
-
 test('AT-8 the title-bar overlay takes the header colours (--card and --foreground) of each theme', () => {
   const css = readFileSync(new URL('../ui/src/index.css', import.meta.url), 'utf8');
   const light = tokenBlock(css, ':root');
