@@ -10,30 +10,14 @@
  * copy, not the AppImage mount. Needs a display (the app opens its window), bd on PATH, and git.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir, userInfo } from 'node:os';
+import { existsSync, readFileSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { connectHost } from '../../src/host/client.ts';
 import { readHostFile } from '../../src/host/hostfile.ts';
 import { hostFile, pipePath } from '../../src/host/paths.ts';
-
-const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const VERSION = (JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string }).version;
-
-function fail(msg: string): never {
-  throw new Error(msg);
-}
-
-async function until<T>(what: string, ms: number, probe: () => T | undefined | Promise<T | undefined>): Promise<T> {
-  const end = Date.now() + ms;
-  for (;;) {
-    const v = await probe();
-    if (v !== undefined) return v;
-    if (Date.now() > end) fail(`timed out after ${ms} ms waiting for ${what}`);
-    await new Promise((r) => setTimeout(r, 250));
-  }
-}
+import WebSocket from 'ws';
+import { ROOT, VERSION, fail, sandbox, seedBuildBead, until } from './sandbox.ts';
 
 const alive = (pid: number): boolean => {
   try {
@@ -59,15 +43,40 @@ function pidsUnder(dir: string): number[] {
   return out;
 }
 
-function run(cmd: string, args: string[], env: NodeJS.ProcessEnv, cwd = ROOT): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const c = spawn(cmd, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    c.stdout.on('data', (d) => (out += d));
-    c.stderr.on('data', (d) => (out += d));
-    c.on('error', reject);
-    c.on('exit', (code) => (code === 0 ? resolve(out) : reject(new Error(`${cmd} ${args.join(' ')} exited ${code}:\n${out}`))));
-  });
+/** One page of the app over the DevTools protocol: just enough to call the cockpit API from inside it. */
+class CdpPage {
+  #ws: WebSocket;
+  #next = 1;
+  #waiting = new Map<number, (m: { result?: { result?: { value?: unknown }; exceptionDetails?: unknown } }) => void>();
+  private constructor(ws: WebSocket) {
+    this.#ws = ws;
+    ws.on('message', (d) => {
+      const m = JSON.parse(String(d)) as { id?: number; result?: { result?: { value?: unknown }; exceptionDetails?: unknown } };
+      if (m.id !== undefined) this.#waiting.get(m.id)?.(m);
+    });
+  }
+  static open(url: string): Promise<CdpPage> {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(url);
+      ws.once('open', () => resolve(new CdpPage(ws)));
+      ws.once('error', reject);
+    });
+  }
+  async api(apiPath: string, init: { method?: string; body?: unknown } = {}): Promise<{ status: number; text: string }> {
+    const call = JSON.stringify({ apiPath, method: init.method ?? 'GET', body: init.body === undefined ? undefined : JSON.stringify(init.body) });
+    const expression = `(async ({ apiPath, method, body }) => { const r = await fetch(apiPath, { method, headers: body ? { 'content-type': 'application/json' } : {}, body }); return { status: r.status, text: await r.text() }; })(${call})`;
+    const id = this.#next++;
+    const reply = await new Promise<{ result?: { result?: { value?: unknown }; exceptionDetails?: unknown } }>((resolve) => {
+      this.#waiting.set(id, resolve);
+      this.#ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
+    });
+    this.#waiting.delete(id);
+    if (reply.result?.exceptionDetails) fail(`the page could not call ${apiPath}: ${JSON.stringify(reply.result.exceptionDetails)}`);
+    return reply.result?.result?.value as { status: number; text: string };
+  }
+  close(): void {
+    this.#ws.close();
+  }
 }
 
 async function main(): Promise<void> {
@@ -75,67 +84,56 @@ async function main(): Promise<void> {
   const appImage = path.resolve(process.argv[2] ?? path.join(ROOT, 'release', `Strand-${VERSION}.AppImage`));
   if (!existsSync(appImage)) fail(`no AppImage at ${appImage}: run npm run build:ui && npm run dist:linux`);
 
-  const box = mkdtempSync(path.join(tmpdir(), 'strand-e2e-'));
-  const home = path.join(box, 'home');
-  const ws = path.join(box, 'ws');
-  const configDir = path.join(ws, '.config');
-  const marker = path.join(box, 'claude.txt');
-  const fakeClaude = path.join(box, 'claude');
-  for (const d of [home, path.join(home, '.config'), path.join(home, '.local', 'share'), path.join(home, '.cache')]) mkdirSync(d, { recursive: true });
-  // The cockpit asks for the version first; only a session records itself.
-  writeFileSync(
-    fakeClaude,
-    `#!/bin/sh\nif [ "$1" = --version ]; then echo '2.0.0 (Claude Code)'; exit 0; fi\n{ echo "$$"; pwd; printf '%s\\n' "$@"; } > '${marker}'\nexec sleep 3600\n`,
-  );
-  chmodSync(fakeClaude, 0o755);
-
-  const base = { ...process.env };
-  for (const k of Object.keys(base)) if (k.startsWith('BEADS_') || k.startsWith('STRAND_') || k.startsWith('ELECTRON_') || k.startsWith('CLAUDE')) delete base[k];
-  const env: NodeJS.ProcessEnv = {
-    ...base,
-    HOME: home,
-    XDG_CONFIG_HOME: path.join(home, '.config'),
-    XDG_DATA_HOME: path.join(home, '.local', 'share'),
-    XDG_CACHE_HOME: path.join(home, '.cache'),
-    E2E_TEST_APP_DATA_DIR: path.join(box, 'gitbutler'),
-    GIT_AUTHOR_NAME: 'Strand E2E',
-    GIT_AUTHOR_EMAIL: 'e2e@strand.invalid',
-    GIT_COMMITTER_NAME: 'Strand E2E',
-    GIT_COMMITTER_EMAIL: 'e2e@strand.invalid',
-    BD_NON_INTERACTIVE: '1',
-    STRAND_WORKSPACE: ws,
-    STRAND_CONFIG_DIR: configDir,
-    STRAND_CLAUDE_PATH: fakeClaude,
-    STRAND_COCKPIT_PORT: '0',
-    STRAND_NO_UPDATE: '1',
-  };
-
+  const s = sandbox();
+  const { box, home, configDir, marker, env } = s;
   let app: ChildProcess | undefined;
+  let page: CdpPage | undefined;
   let hostPid: number | undefined;
   let ok = false;
   try {
-    const seeded = await run(process.execPath, [path.join(ROOT, 'scripts', 'seed-demo.ts'), ws], env);
-    const bead = /\bbuild=(\S+)/.exec(seeded)?.[1] ?? fail(`no build bead in the seed output:\n${seeded}`);
-    console.log(`seeded ${ws}; session bead ${bead}`);
+    const bead = await seedBuildBead(s);
+    console.log(`seeded ${s.ws}; session bead ${bead}`);
 
-    app = spawn(appImage, [], { env, stdio: 'ignore', detached: true });
-    const instance = await until('the cockpit instance file', 60_000, () => {
+    // The AppImage starts on its own, as from a launcher: a Playwright launch would keep its mount alive. The check
+    // attaches to the window over the DevTools protocol (the port file is in the sandbox's profile folder) and calls
+    // the API from it, since the app keeps its key in memory.
+    app = spawn(appImage, ['--remote-debugging-port=0'], { env, stdio: 'ignore', detached: true });
+    const cdpPort = await until('the DevTools port file', 60_000, () => {
       try {
-        return JSON.parse(readFileSync(path.join(configDir, 'cockpit.json'), 'utf8')) as { port: number; key: string; pid: number };
+        return readFileSync(path.join(s.profile, 'DevToolsActivePort'), 'utf8').split('\n')[0] || undefined;
       } catch {
         return undefined;
       }
     });
-    const url = `http://127.0.0.1:${instance.port}`;
-    const headers = { cookie: `strand_key=${instance.key}`, 'content-type': 'application/json', origin: url };
-    const mount = path.dirname(exeOf(instance.pid).replace(/\/resources\/.*$/, '/x'));
-    console.log(`app up: cockpit on ${url}, AppImage mounted at ${mount}`);
+    const target = await until('the cockpit window', 60_000, async () => {
+      const list = (await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[];
+      return list.find((t) => t.type === 'page' && /^http:\/\/127\.0\.0\.1:\d+\//.test(t.url));
+    });
+    page = await CdpPage.open(target.webSocketDebuggerUrl);
+    const p = page;
+    await until('the cockpit API', 30_000, async () => ((await p.api('/api/health')).status === 200 ? true : undefined));
+    const origin = new URL(target.url).origin;
+    const mainPid = await until('the Electron main process', 10_000, () =>
+      readdirSync('/proc')
+        .filter((e) => /^\d+$/.test(e))
+        .map(Number)
+        .find((p) => {
+          try {
+            const cmd = readFileSync(`/proc/${p}/cmdline`, 'utf8');
+            return exeOf(p).startsWith('/tmp/.mount_') && cmd.includes('--remote-debugging-port=0') && !cmd.includes('--type=');
+          } catch {
+            return false;
+          }
+        }),
+    );
+    const mount = path.dirname(exeOf(mainPid));
+    console.log(`app up: cockpit on ${origin}, AppImage mounted at ${mount}`);
 
     const res = await until('a session start the cockpit accepts', 30_000, async () => {
-      const r = await fetch(`${url}/api/beads/${bead}/session`, { method: 'POST', headers, body: JSON.stringify({ mode: 'work' }) });
-      if (r.status === 201) return (await r.json()) as { terminal: { id: string } };
+      const r = await p.api(`/api/beads/${bead}/session`, { method: 'POST', body: { mode: 'work' } });
+      if (r.status === 201) return JSON.parse(r.text) as { terminal: { id: string } };
       if (r.status === 503) return undefined; // the board may still be loading
-      fail(`session start answered ${r.status}: ${await r.text()}`);
+      fail(`session start answered ${r.status}: ${r.text}`);
     });
     const [claudePid, claudeCwd, ...claudeArgs] = await until('the stand-in claude', 30_000, () => {
       const t = existsSync(marker) ? readFileSync(marker, 'utf8').trim().split('\n') : [];
@@ -155,10 +153,11 @@ async function main(): Promise<void> {
     if (!claudeArgs.includes('--plugin-dir') || !pluginDir?.startsWith(copy)) fail(`claude's --plugin-dir is ${pluginDir}, not the copy ${copy}`);
 
     // Quit the app as the OS would, then wait for the AppImage to exit and its mount to go.
-    const main = pidsUnder(mount).find((p) => !readFileSync(`/proc/${p}/cmdline`, 'utf8').includes('--type=') && exeOf(p).endsWith('/strand'));
-    if (!main) fail('no Electron main process found under the mount');
-    process.kill(main, 'SIGTERM');
-    await until('the AppImage to exit', 30_000, () => (app!.exitCode !== null || app!.signalCode !== null || !alive(app!.pid!) ? true : undefined));
+    page.close();
+    page = undefined;
+    const runtime = app;
+    process.kill(mainPid, 'SIGTERM');
+    await until('the AppImage to exit', 30_000, () => (runtime.exitCode !== null || runtime.signalCode !== null || !alive(runtime.pid!) ? true : undefined));
     await until('the AppImage mount to go', 15_000, () => (readFileSync('/proc/mounts', 'utf8').includes(` ${mount} `) ? undefined : true));
     const left = pidsUnder(mount);
     if (left.length) fail(`processes still run from the mount: ${left.join(', ')}`);
@@ -180,6 +179,7 @@ async function main(): Promise<void> {
     }
     ok = true;
   } finally {
+    page?.close();
     if (app?.pid && alive(app.pid)) process.kill(-app.pid, 'SIGKILL');
     if (hostPid && alive(hostPid)) process.kill(hostPid, 'SIGTERM');
     for (const p of pidsUnder(box)) process.kill(p, 'SIGKILL');
