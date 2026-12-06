@@ -4,11 +4,13 @@ The cockpit is the Strand desktop app's window: a local web UI over the same dat
 
 ## Running it
 
-Start the desktop app. From a source checkout you can also run `strand cockpit` (or `npm run cockpit`; build the UI first with `npm run build:ui`):
+Start the desktop app. It runs the cockpit server itself, on a free port on 127.0.0.1. Quitting the app stops the server and frees its port; your sessions keep running in the session host. Start the app again while it runs and it brings its window to the front instead of starting a second one.
 
-- It prints `Cockpit: http://127.0.0.1:<port>/` and opens the desktop app, which finds the server and gets its key itself. Without the app it prints a link with the key, `http://127.0.0.1:<port>/?key=...`, and opens it in a normal browser tab.
+From a source checkout you can also run `strand cockpit` (or `npm run cockpit`; build the UI first with `npm run build:ui`):
+
+- It prints `Cockpit: http://127.0.0.1:<port>/` and opens the desktop app, which starts a server of its own. Without the app it prints a link with the key, `http://127.0.0.1:<port>/?key=...`, and opens it in a normal browser tab.
 - The console keeps running, because it is the server. Ctrl+C there stops it. On Linux and macOS your terminals keep running in the session host, a detached process, and can be resumed or reopened from the bead.
-- Start the cockpit or the app again and it brings the running window to the front (`Cockpit already running: <link>`) instead of starting a second server. Quitting an app that started its own server stops that server. An app opened on a server started from a console leaves it running.
+- Run `strand cockpit` again and it opens the running console server (`Cockpit already running: <link>`) instead of starting a second one.
 
 Options: `--port <n>` (default 4747), `--window app|tab|none` for this run, `--no-open` to print the link only. See [configuration](configuration.md) for the matching settings.
 

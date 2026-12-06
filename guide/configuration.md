@@ -46,10 +46,11 @@ An old `cockpit.browserPath` is ignored.
 
 | Variable | Effect |
 | --- | --- |
-| `STRAND_COCKPIT_PORT` | the cockpit's port (default 4747, or 4748 with `STRAND_DEV=1`) |
+| `STRAND_COCKPIT_PORT` | the cockpit's port: for the desktop app a fixed port instead of a free one; for `strand cockpit` its default (4747, or 4748 with `STRAND_DEV=1`) |
+| `STRAND_ELECTRON_PROFILE` | an absolute folder for the desktop app's profile, in place of its default; an app with its own profile runs beside the usual one |
 | `STRAND_DEV=1` | set by the desktop app run from a checkout: its cockpit keeps its instance file, work queue and session host in `dev/` under the strand config folder, so it runs beside an installed Strand |
 | `STRAND_NO_UPDATE=1` | turns off the update check ([updates](updates.md)) |
-| `STRAND_NODE` | the Node the desktop app runs its server with, instead of the one it carries |
+| `STRAND_NODE` | the Node the session host runs with, instead of the one the app carries (from a checkout: instead of `node` on `PATH`) |
 | `STRAND_NO_SHELL_ENV` | on Linux and macOS, stops the app reading `PATH` from your login shell |
 | `STRAND_PLUGIN_DIR` | an absolute folder holding the plugin, loaded with `--plugin-dir` in place of the one beside the CLI (the checkout, or the app's own); used by the [demo](demo.md) |
 | `STRAND_DRY_RUN_CLAUDE=1` | `strand work` prints the Claude command instead of running it |

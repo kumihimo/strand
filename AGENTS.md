@@ -34,14 +34,17 @@ src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tool
 src/cli/         strand CLI: strand.ts dispatches to commands/<name>.ts -> main(args, ctx)
 src/hooks/       Claude Code hooks: one entry file per event; parse.ts (shell parser), gate.ts (PreToolUse),
                  track.ts (PostToolUse), prompt.ts, session.ts, stop.ts, common.ts, runtime.ts (runHook)
-src/host/        the session host (RFC 0005): terminals + ring (node-pty sessions and their output ring), paths (pipe and file names), hostfile + atomic
+src/host/        the session host (RFC 0005): terminals + ring (node-pty sessions and their output ring), terminal-api (what clients
+                 share with it, without node-pty), paths (pipe and file names), hostfile + atomic
                  (host.json, user-only atomic writes), protocol + server + client (framing, handshake, the pipe server and the client), launch
                  (start lock, spawn, find or start the host), copy (the packaged host's per-version copy, ADR 0037), journal (sessions it runs,
                  sweep of a dead host's), records (session index ends), log, main + run (the detached process)
-src/cockpit/     Fastify server, auth, routes, actions (open), read model; terminal-routes.ts (session routes, WebSocket), instance.ts (key file, probe),
+src/cockpit/     Fastify server, auth, routes, actions (open), read model; app-server.ts (the server as the app runs it: tracker,
+                 host client, work queue, listen and close); terminal-routes.ts (session routes, WebSocket), instance.ts (key file, probe),
                  desktop.ts (launches the desktop app)
-electron/        the desktop app's main process: main.ts (starts strand cockpit --ipc, sets the cookie, the
-                 window, the menu) + handoff.ts (pure, unit-tested: IPC message, cookie, navigation, quit rules)
+electron/        the desktop app's main process: main.ts (runs the cockpit server in-process via
+                 src/cockpit/app-server.ts, sets the cookie, the window, the menu) + handoff.ts (pure, unit-tested:
+                 cookie, env, profile folder, navigation rules)
                  + menu.ts (pure, unit-tested: the macOS menu, command lists, unload prompts) + preload.cjs
                  (fixed-name bridge both ways, ADR 0030) + icon.png + licences.ts (pure, unit-tested: Help >
                  Licences page and its navigation rules, ADR 0031)
