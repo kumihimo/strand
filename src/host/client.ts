@@ -1,7 +1,7 @@
 import { createConnection, type Socket } from 'node:net';
 import { ensureHost, findHost } from './launch.ts';
 import { clientHandshake, encodeJson, FROZEN_OPS, PROTOCOL, validRole, type Frame, type FrameSource } from './protocol.ts';
-import { TerminalBusyError, TerminalLimitError, oneLine, type TerminalInfo, type TerminalMode } from './terminals.ts';
+import { TerminalBusyError, TerminalLimitError, oneLine, type TerminalInfo, type TerminalMode } from './terminal-api.ts';
 
 /** How long a control request waits for its response by default. */
 export const REQUEST_TIMEOUT_MS = 10_000;
@@ -246,12 +246,14 @@ export class HostTerminals implements CockpitTerminals {
     configDir: string;
     root: string;
     env: NodeJS.ProcessEnv;
+    /** The Node that runs the host; defaults as `ensureHost` does. */
+    node?: string;
     ensure?: (onPreparing: (preparing: boolean) => void) => Promise<HostClient>;
     find?: () => Promise<HostClient | undefined>;
     /** How long `start` waits for a stopping host to go (default 10 s). */
     goneWaitMs?: number;
   }) {
-    this.#ensure = o.ensure ?? ((onPreparing) => ensureHost({ configDir: o.configDir, root: o.root, env: o.env, onPreparing }));
+    this.#ensure = o.ensure ?? ((onPreparing) => ensureHost({ configDir: o.configDir, root: o.root, env: o.env, node: o.node, onPreparing }));
     this.#find = o.find ?? (() => findHost(o.configDir, o.env));
     this.#goneWaitMs = o.goneWaitMs ?? 10_000;
   }

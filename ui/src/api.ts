@@ -5,7 +5,7 @@ import type { OfferedTool } from '../../src/core/offered.ts';
 import type { LinkKind } from '../../src/core/bead-rules.ts';
 import { ApiError, errorFromResponse } from './lib/errors.ts';
 import type { Brief } from '../../src/cli/commands/brief.ts';
-import type { TerminalInfo } from '../../src/host/terminals.ts';
+import type { TerminalInfo } from '../../src/host/terminal-api.ts';
 import { socketUrl } from './lib/terminal.ts';
 
 export { ApiError };
