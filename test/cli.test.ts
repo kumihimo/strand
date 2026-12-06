@@ -11,6 +11,7 @@ import { readBinding } from '../src/core/binding.ts';
 import { buildCtx } from '../src/cli/ctx.ts';
 import { recordEnd, recordStart } from '../src/core/sessions.ts';
 import { runCli } from '../src/cli/strand.ts';
+import { bundledSessionPath } from '../src/core/vendor.ts';
 import { main as pr } from '../src/cli/commands/pr.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 import { randomUUID } from 'node:crypto';
@@ -180,7 +181,8 @@ test('work on a valid bead claims it, records the session and prints the claude 
   const data = JSON.parse(j.out);
   assert.equal(data.cwd, repoDir);
   assert.equal(data.command, 'claude');
-  assert.deepEqual(data.env, { STRAND_BEAD_ID: b.id, STRAND_SPEC_FORMAT: 'ears' });
+  // A checkout that has run `npm run package` has the bundled Node and bd in vendor/, and the session gets them on PATH.
+  assert.deepEqual(data.env, { STRAND_BEAD_ID: b.id, STRAND_SPEC_FORMAT: 'ears', ...bundledSessionPath(env) });
 });
 
 test('work --specify starts with the first prompt, not in plan mode, and --resume of an unknown session is refused', { skip }, async () => {
