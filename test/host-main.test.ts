@@ -526,6 +526,26 @@ test('End host asks each session to stop, records each end, answers {ended, kill
   assert.match(log, /ended 2 session\(s\), killed 0/);
 });
 
+/**
+ * Ask the host to end. When the request fails (the connection closed before the answer), the failure carries how
+ * the host exited and its log, which says why it stopped.
+ */
+async function endOrExplain(sb: Sandbox, h: Host, c: HostClient) {
+  try {
+    return await c.request('end', {}, 10_000);
+  } catch (e) {
+    const done = await within(h.done, 5000);
+    let log = '';
+    try {
+      log = readFileSync(logFile(sb.configDir), 'utf8');
+    } catch {
+      // No log: the host never started one.
+    }
+    const exit = done ? `exited ${done.code}, stderr: ${done.stderr || '(none)'}` : 'still running';
+    throw new Error(`end failed: ${(e as Error).message}; the host ${exit}; its log:\n${log}`, { cause: e });
+  }
+}
+
 for (const [layers, what] of [[0, 'at its prompt'], [2, 'in a running turn with a dialog open']] as const) test(`End host on Windows presses Ctrl+C until a session ${what} quits by itself within the grace, and kills none`, { skip: posix }, async (t) => {
   const sb = sandbox(t, { quitLayers: layers });
   const h = startHost(sb, 60_000, MAIN, ['--grace-ms', '5000', '--end-limit-ms', '8000']);
@@ -537,7 +557,7 @@ for (const [layers, what] of [[0, 'at its prompt'], [2, 'in a running turn with 
     recordStart(sb.trackerDir, { sessionId: s.sessionId, beadId, host: info.id });
     ids.push(s.sessionId);
   }
-  const r = await c.request('end', {}, 10_000);
+  const r = await endOrExplain(sb, h, c);
   assert.deepEqual([r.ok, r.ended, r.killed], [true, 2, 0], JSON.stringify(r));
   for (const id of ids) assert.ok(existsSync(join(sb.cwd, `quit-${id}`)), `session ${id} was killed before it could clean up`);
   const done = await within(h.done, 5000);
