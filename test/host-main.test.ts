@@ -514,7 +514,7 @@ test('End host asks each session to stop, records each end, answers {ended, kill
     await outputUntil(t, c, s.terminalId, /READY/);
     recordStart(sb.trackerDir, { sessionId: s.sessionId, beadId, host: info.id });
   }
-  const r = await c.request('end', {}, 10_000);
+  const r = await endOrExplain(sb, h, c);
   assert.deepEqual([r.ok, r.ended, r.killed], [true, 2, 0], JSON.stringify(r));
   const done = await within(h.done, 5000);
   assert.ok(done, 'the host did not exit');
