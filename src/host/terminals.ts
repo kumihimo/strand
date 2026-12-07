@@ -41,12 +41,12 @@ const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
 
 /**
- * On Windows, node-pty 1.1.0 frees the conout worker thread and the pseudoconsole only inside
+ * On Windows, node-pty 1.2.0-beta.19 (as 1.1.0 before it) frees the conout worker thread and the pseudoconsole only inside
  * `kill()`. A child that exits on its own would keep the event loop alive and leave one conhost
  * behind. Calling `kill()` after the exit is wrong: it forks a helper against a dead pid and later
  * calls `process.kill` on a pid Windows may have reused. So we do the same two release steps here.
  *
- * These are private fields of node-pty 1.1.0 (`_agent._conoutSocketWorker`, `_agent._ptyNative`,
+ * These are private fields of node-pty 1.2.0-beta.19 (`_agent._conoutSocketWorker`, `_agent._ptyNative`,
  * `_agent._pty`, `_agent._useConptyDll`), used because the package has no public dispose on Windows.
  * This is safe only because the version is pinned exactly. Re-check on any version change.
  * If a field is missing, do nothing rather than throw.
