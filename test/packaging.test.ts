@@ -120,3 +120,19 @@ test('R4 the installer runs the redistributable quietly only when vcruntime140.d
   assert.ok(exec > check, 'runs inside the check');
   assert.doesNotMatch(code, /\b(Abort|Quit|SetErrorLevel)\b/, 'a failed or declined run leaves the Strand install going');
 });
+
+// The hicolor icon theme lists these sizes and nothing above 512. An icon installed under any other
+// size folder (the 1024x1024 one electron-builder makes from a single PNG) is never found by the desktop.
+const HICOLOR_SIZES = [16, 24, 32, 48, 64, 128, 256, 512];
+
+test('Linux packages the icon at the sizes the hicolor theme lists', () => {
+  const dir = join(root, build.linux.icon);
+  assert.ok(statSync(dir).isDirectory(), 'linux.icon is a folder of sized PNGs');
+  const names = readdirSync(dir).sort();
+  assert.deepEqual(names, HICOLOR_SIZES.map((s) => `${s}x${s}.png`).sort());
+  for (const size of HICOLOR_SIZES) {
+    const png = readFileSync(join(dir, `${size}x${size}.png`));
+    assert.equal(png.toString('latin1', 1, 4), 'PNG');
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [size, size], `${size}x${size}.png is that size`);
+  }
+});

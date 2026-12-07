@@ -142,6 +142,7 @@
         }
       ],
       "executableName": "strand",
+      "icon": "electron/icons",
       "category": "Development",
       "maintainer": "The Strand Authors <authors@strand.invalid>"
     },
