@@ -151,6 +151,30 @@ test('env extras are merged over the child env; setMaxSessions applies from the 
   assert.deepEqual(t.liveSessions().map((s) => [s.beadId, s.pid]), [['b-1', 1234], ['b-2', 1234]]);
 });
 
+// On Windows, node-pty starts the process a moment after spawn returns, so the pid is 0 until then.
+test('a pty whose pid is known only later: liveSessions has it once known, and onPidKnown is called once, not after the exit', () => {
+  let known = 0;
+  const ptys: (FakePty & { pidCbs: ((pid: number) => void)[] })[] = [];
+  const spawn: SpawnPty = () => {
+    const p = Object.assign(new FakePty(), { pidCbs: [] as ((pid: number) => void)[], onPid(cb: (pid: number) => void) { this.pidCbs.push(cb); } });
+    p.pid = 0;
+    ptys.push(p);
+    return p;
+  };
+  const t = new Terminals({ spawn, nodePath: 'NODE', cliPath: 'CLI', maxSessions: 4, env: {}, onPidKnown: () => known++ });
+  t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
+  t.start({ beadId: 'b-2', cwd: DIR, mode: 'work' });
+  assert.deepEqual(t.liveSessions().map((s) => s.pid), [0, 0]);
+  assert.equal(known, 0);
+  ptys[0]!.pid = 4321;
+  for (const cb of ptys[0]!.pidCbs) cb(4321);
+  assert.deepEqual(t.liveSessions().map((s) => s.pid), [4321, 0]);
+  assert.equal(known, 1);
+  ptys[1]!.exit(0);
+  for (const cb of ptys[1]!.pidCbs) cb(99);
+  assert.equal(known, 1);
+});
+
 test('setMaxSessions refuses a value that is not a positive whole number and keeps the last', () => {
   const { t } = setup({ maxSessions: 1 });
   for (const n of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '2' as unknown as number]) {
