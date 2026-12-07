@@ -33,15 +33,17 @@ src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tool
                  tracker (initBeads: bd init and custom types, shared by setup and cockpit start)
 src/cli/         strand CLI: strand.ts dispatches to commands/<name>.ts -> main(args, ctx)
 src/hooks/       Claude Code hooks: one entry file per event; parse.ts (shell parser), gate.ts (PreToolUse),
-                 track.ts (PostToolUse), prompt.ts, session.ts, stop.ts, common.ts, runtime.ts (runHook)
+                 track.ts (PostToolUse), prompt.ts, session.ts, stop.ts, common.ts, runtime.ts (runHook),
+                 messages.ts (messages from other sessions for UserPromptSubmit and Stop)
 src/host/        the session host (RFC 0005): terminals + ring (node-pty sessions and their output ring), terminal-api (what clients
                  share with it, without node-pty), paths (pipe and file names), hostfile + atomic
                  (host.json, user-only atomic writes), protocol + server + client (framing, handshake, the pipe server and the client), launch
-                 (start lock, spawn, find or start the host), copy (the packaged host's per-version copy, ADR 0037), journal (sessions it runs,
-                 sweep of a dead host's), records (session index ends), log, main + run (the detached process)
+                 (start lock, spawn, find or start the host), copy (the packaged host's per-version copy, ADR 0037), kill (a process and its tree, for End host and a hung host), fds (closing what it inherits from the app), journal (sessions it runs,
+                 sweep of a dead host's), records (session index ends), log, main + run (the detached process),
+                 messages (the message router between sessions, never imports terminals), session-client (one
+                 session-role request, for the bridge and hooks), mcp-bridge (the stdio MCP server strand-messages, ADR 0038)
 src/cockpit/     Fastify server, auth, routes, actions (open), read model; app-server.ts (the server as the app runs it: tracker,
-                 host client, work queue, listen and close); terminal-routes.ts (session routes, WebSocket), instance.ts (key file, probe),
-                 desktop.ts (launches the desktop app)
+                 host client, work queue, listen and close); terminal-routes.ts (session routes, WebSocket)
 electron/        the desktop app's main process: main.ts (runs the cockpit server in-process via
                  src/cockpit/app-server.ts, sets the cookie, the window, the menu) + handoff.ts (pure, unit-tested:
                  cookie, env, profile folder, navigation rules)
@@ -54,7 +56,7 @@ ui/src/          React app: views/, components/ (AppMenubar, AppSidebar, Termina
                  useUnloadGuard, api.ts
 commands/, skills/strand-work/, hooks/hooks.json, .claude-plugin/   the Claude Code plugin
 installer/       setup.ts (+ install.ps1 / install.sh wrappers)
-scripts/seed-demo.ts   demo workspace for trying the cockpit
+scripts/seed-demo.ts   demo workspace for trying the cockpit; scripts/demo.ts (npm run app:demo) seeds it into .demo/ and opens the app
 scripts/fetch-vendor.ts, after-pack.ts, hooks-rewrite.ts   bundled tools: fetch at packaging time, check them and
                  point the packaged hooks.json at the bundled Node (electron-builder afterPack)
 vendor/          manifest.json (in git: version, URL and SHA256 of Node, bd and git per platform); the fetched
@@ -66,7 +68,7 @@ guide/           the public user guide (in git): getting started, installation, 
 README.md, CONTRIBUTING.md   the product page; build from source, tests, packaging and the release steps
 ```
 
-CLI commands (`node src/cli/strand.ts help`): `new`, `work` (`--specify`, `--resume <session-id>`, `--session-id <session-id>`), `approve`, `criteria accept`, `pr`, `none`, `audit`, `migrate`, `migrate-prefix` (`<old> <new> [--apply]`), `keep`, `brief`, `archive`, `cockpit` (`--port`, `--no-open`, `--window app|tab|none`).
+CLI commands (`node src/cli/strand.ts help`): `new`, `work` (`--specify`, `--resume <session-id>`, `--session-id <session-id>`), `approve`, `criteria accept`, `pr`, `none`, `audit`, `migrate`, `migrate-prefix` (`<old> <new> [--apply]`), `keep`, `brief`, `archive`. The cockpit runs only inside the desktop app ([ADR 0036](docs/adr/0036-cockpit-server-in-electron-main.md)).
 
 ## Commands
 
@@ -76,15 +78,17 @@ npm test            # node --test --import ./test/setup.ts "test/**/*.test.ts"; 
 npm run typecheck   # tsc --noEmit
 npm run test:browser  # build the UI, then scripts/e2e/detail.ts: the bead detail in the desktop app (Linux, needs a display)
 npm run build:ui    # ui -> dist/ui
-npm run cockpit     # node src/cli/strand.ts cockpit
-npm run dev:ui      # Vite dev server; proxies /api to a running cockpit (STRAND_COCKPIT_URL to override)
 npm run app         # the desktop app from this checkout (electron .)
+npm run app:demo    # the desktop app from this checkout on a fresh demo in .demo/ (its own config, tracker, host, profile)
+npm run dev:ui      # Vite on 127.0.0.1:5173; proxies /api and the WebSocket to the app's server at STRAND_COCKPIT_PORT
+                    # (start the app with the same STRAND_COCKPIT_PORT and STRAND_UI_DEV_URL=http://127.0.0.1:5173)
+npm run test:dev-ui # scripts/e2e/dev-ui.ts: dev:ui against the app on the demo workspace (needs a display)
 npm run package     # build the UI, fetch the pinned tools into vendor/, then the unpacked desktop app in release/
 node scripts/fetch-vendor.ts [linux-x64|win-x64]   # only the tools; a SHA256 mismatch stops it
 claude plugin validate .
 ```
 
-Try everything against throwaway data: `node scripts/seed-demo.ts <dir>`, then run the start command it prints (it sets `STRAND_WORKSPACE`, `STRAND_CONFIG_DIR` for the strand config folder, and `STRAND_COCKPIT_DRY_OPEN=1`; it leaves `APPDATA` and `XDG_CONFIG_HOME` alone, since cockpit terminals inherit them). **Never run `npm run setup` on a development machine**, except the one-off cutover of the machine the engineer chose to self-host on (RFC 0004 project 1). The engineer starts it. It writes the real strand config, creates the tracker and removes any user-scope strand plugin registration. **Never run `strand migrate --apply`** except as the engineer's cutover step.
+Try everything against throwaway data: `npm run app:demo` (scripts/demo.ts: it resets `.demo/` in the checkout, with its own config, tracker, session host and Electron profile, asks before ending a running demo host's sessions, and starts the app with `STRAND_NO_UPDATE=1`), or `node scripts/seed-demo.ts <dir>`, then run the start command it prints (it starts the desktop app from this checkout with `STRAND_WORKSPACE`, `STRAND_CONFIG_DIR` for the strand config folder, `STRAND_PLUGIN_DIR` and `STRAND_ELECTRON_PROFILE` for an Electron profile of its own; it leaves `APPDATA` and `XDG_CONFIG_HOME` alone, since cockpit terminals inherit them). **Never run `npm run setup` on a development machine**, except the one-off cutover of the machine the engineer chose to self-host on (RFC 0004 project 1). The engineer starts it. It writes the real strand config, creates the tracker and removes any user-scope strand plugin registration. **Never run `strand migrate --apply`** except as the engineer's cutover step.
 
 On a PC where `BEADS_DIR` is set globally, run tests as `env -u BEADS_DIR -u BEADS_ACTOR npm test`, so nothing can reach the real database.
 
@@ -95,7 +99,7 @@ On a PC where `BEADS_DIR` is set globally, run tests as `env -u BEADS_DIR -u BEA
 3. **TDD.** Write the failing test, see it fail, implement, see it pass.
 4. **The cockpit stores nothing but the work queue** ([ADR 0005](docs/adr/0005-stateless-cockpit.md), [ADR 0023](docs/adr/0023-cockpit-keeps-a-work-queue.md): `queue.json` beside the config). Every other view derives from Beads, git, the session index, the artefacts folder and Gitea. Writes go through the same core functions the CLI uses (`approveSpec`, `requestChanges`, `createBead`, ...); never duplicate a rule between CLI, hooks and cockpit.
 5. **Performance rule for Beads:** never call `bd show` per bead in a loop (~80 ms per call). Use one `bd list --all --limit 0 --json` and derive in memory (`src/core/snapshot.ts`). There are no gate calls.
-6. **Security model is load-bearing** (cockpit): localhost only, per-launch key cookie, fail-closed Host/Origin allow-list, anti-framing headers, open-in-default-app via an allowlist only, served HTML/SVG with `CSP: sandbox`, the key file user-only ([ADR 0016](docs/adr/0016-single-instance-key-file.md)). Don't weaken any of it without an ADR.
+6. **Security model is load-bearing** (cockpit): localhost only, per-launch key cookie, fail-closed Host/Origin allow-list, anti-framing headers, open-in-default-app via an allowlist only, served HTML/SVG with `CSP: sandbox`, the key kept in the app's memory and never in a file, command line or URL ([ADR 0036](docs/adr/0036-cockpit-server-in-electron-main.md)). Don't weaken any of it without an ADR.
 7. **Hooks deny only by a rule in RFC 0003** ([ADR 0014](docs/adr/0014-hooks-enforce-and-fail-open.md)). On an error or a timeout a hook allows the action, writes to stderr and exits 0 (`runHook`). Hooks never call the forge. SessionEnd does no network or git work (1.5 s budget).
 8. **The terminal endpoint runs only `strand work`** ([ADR 0017](docs/adr/0017-terminals-run-only-sdlc-work.md)): a validated bead id, mode and session id, in the bead's `repo:` folder. A new session's id is made by the server, never taken from a request. Never let anything else from a request reach a command line.
 

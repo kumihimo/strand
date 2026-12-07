@@ -11,10 +11,13 @@ function log(event: string, e: unknown): void {
   process.stderr.write(`strand hook ${event}: needs-you mark: ${e instanceof Error ? e.message : String(e)}\n`);
 }
 
-/** The session waits for the engineer. A session with no index entry (no bead) is left alone. */
-export function markWaiting(where: Where, sessionId: unknown, event: string): void {
+/**
+ * The session waits for the engineer: in a dialog when `dialog` is true, else at its prompt. A session with no
+ * index entry (no bead) is left alone.
+ */
+export function markWaiting(where: Where, sessionId: unknown, event: string, dialog = false): void {
   try {
-    if (typeof sessionId === 'string' && sessionId) markNeedsYou(where.trackerDir, sessionId);
+    if (typeof sessionId === 'string' && sessionId) markNeedsYou(where.trackerDir, sessionId, new Date(), dialog);
   } catch (e) {
     log(event, e);
   }
@@ -48,8 +51,11 @@ const NOT_WAITING = new Set([
   'plugin_notification',
 ]);
 
-/** Notification: Claude Code asks for permission, shows a dialog, or has been idle waiting for input. */
+/**
+ * Notification: Claude Code asks for permission, shows a dialog, or has been idle waiting for input. Every type but
+ * idle_prompt is a dialog, a type this file does not know too: typing nothing costs less than answering a dialog.
+ */
 export async function onNotification(input: NotificationInput, where: Where): Promise<void> {
   if (typeof input?.notification_type === 'string' && NOT_WAITING.has(input.notification_type)) return;
-  markWaiting(where, input?.session_id, 'Notification');
+  markWaiting(where, input?.session_id, 'Notification', input?.notification_type !== 'idle_prompt');
 }

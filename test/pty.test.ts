@@ -109,8 +109,9 @@ test('the child environment drops CLAUDECODE and CLAUDE_CODE_ENTRYPOINT only, in
     maxSessions: 4,
     env: { PATH: 'p', CLAUDECODE: '1', claude_code_entrypoint: 'cli', CLAUDE_CONFIG_DIR: 'C:/cfg', CLAUDE_CODE_SSE_PORT: '9', STRAND_WORKSPACE: 'C:/w' },
   });
-  t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
-  assert.deepEqual(calls[0]!.opts.env, { PATH: 'p', CLAUDE_CONFIG_DIR: 'C:/cfg', CLAUDE_CODE_SSE_PORT: '9', STRAND_WORKSPACE: 'C:/w' });
+  const { sessionId } = t.start({ beadId: 'b-1', cwd: DIR, mode: 'work' });
+  // STRAND_SESSION_ID is added: the session's hooks and message bridge name it to the host.
+  assert.deepEqual(calls[0]!.opts.env, { PATH: 'p', CLAUDE_CONFIG_DIR: 'C:/cfg', CLAUDE_CODE_SSE_PORT: '9', STRAND_WORKSPACE: 'C:/w', STRAND_SESSION_ID: sessionId });
 });
 
 test('start returns info and list/get/liveFor find it', () => {

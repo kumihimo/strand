@@ -59,7 +59,7 @@ class TestTerminals extends Terminals {
 }
 
 /** A real host server on a temp socket (a pipe on Windows) over the real Terminals and a fake spawn. */
-async function setup(t: TestContext, o: { maxSessions?: number; logThrowsOn?: RegExp; onEnd?: () => void; protocol?: number; version?: string } = {}) {
+async function setup(t: TestContext, o: { maxSessions?: number; logThrowsOn?: RegExp; onEnd?: () => void; end?: () => Promise<{ ended: number; killed: number }>; onEndAnswered?: () => void; protocol?: number; version?: string } = {}) {
   const started: Started[] = [];
   const logs: string[] = [];
   let changed = 0;
@@ -85,7 +85,9 @@ async function setup(t: TestContext, o: { maxSessions?: number; logThrowsOn?: Re
       if (o.logThrowsOn?.test(l)) throw new Error('log failed');
     },
     onSessionsChanged: () => changed++,
-    onEnd: o.onEnd,
+    // A test's onEnd counts the calls; the host's own would end the sessions.
+    onEnd: o.end ?? (o.onEnd && (async () => (o.onEnd!(), { ended: 0, killed: 0 }))),
+    onEndAnswered: o.onEndAnswered,
     protocol: o.protocol,
     version: o.version,
   });
@@ -446,13 +448,25 @@ test('a client with the wrong key is refused at the handshake', async (t) => {
   assert.equal((await c.request('ping')).ok, true);
 });
 
-test('end answers, then asks the host to stop', async (t) => {
-  let ended = 0;
-  const h = await setup(t, { onEnd: () => ended++ });
+test('end refuses starts at once, answers the counts once the sessions are ended, then asks the host to stop', async (t) => {
+  let ends = 0;
+  let answered = 0;
+  let finish!: (r: { ended: number; killed: number }) => void;
+  // The host's own end takes a while: it is held here until the start below is refused.
+  const held = new Promise<{ ended: number; killed: number }>((r) => (finish = r));
+  const h = await setup(t, { end: () => (ends++, held), onEndAnswered: () => answered++ });
   const c = await h.connect();
-  const r = await c.request('end');
-  assert.equal(r.ok, true);
-  await until(() => ended === 1);
+  const ending = c.request('end', {}, 5000);
+  await until(() => ends === 1);
+  const start = await c.request('start', { beadId: 'b-1', mode: 'work', cwd: h.cwd });
+  assert.equal(start.code, 'stopping', JSON.stringify(start));
+  assert.equal(h.started.length, 0);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(answered, 0, 'the host stopped before the end was answered');
+  finish({ ended: 2, killed: 1 });
+  const r = await ending;
+  assert.deepEqual([r.ok, r.ended, r.killed], [true, 2, 1]);
+  await until(() => answered === 1);
   assert.equal((await c.request('end', { extra: 1 })).code, 'invalid');
 });
 
@@ -465,7 +479,7 @@ test('a control client of another protocol may only list and end', async (t) => 
     const l = await c.request('list');
     assert.equal(l.ok, true);
     assert.deepEqual(l.terminals, []);
-    for (const op of ['ping', 'start', 'stop', 'typeLine', 'write', 'resize']) {
+    for (const op of ['ping', 'start', 'stop', 'typeLine', 'write', 'resize', 'watch']) {
       const r = await c.request(op);
       assert.equal(r.ok, false, op);
       assert.equal(r.code, 'invalid', op);
@@ -504,6 +518,85 @@ test('a newer app lists an older host\'s sessions read-only and offers End host'
 
   assert.equal(await ht.endHost(), true);
   await until(() => ended === 1);
+});
+
+test('a control client that watches is told when a session ends; one that does not is sent nothing', async (t) => {
+  const h = await setup(t);
+  const watcher = await h.connect();
+  const events: unknown[] = [];
+  assert.equal((await watcher.watch!((e) => events.push(e))).ok, true);
+  // A client that never watches, read frame by frame, as an older cockpit reads it.
+  const raw = createConnection(h.pipe);
+  t.after(() => raw.destroy());
+  await new Promise<void>((resolve, reject) => raw.once('connect', resolve).once('error', reject));
+  const { frames } = await clientHandshake(raw, { key: KEY, role: 'control' });
+  const got: unknown[] = [];
+  frames.listen((f) => got.push(f.type === 0 ? f.json : f.data));
+
+  const r = await watcher.request('start', { beadId: 'b-1', mode: 'work', cwd: h.cwd });
+  const id = (r.terminal as { id: string }).id;
+  h.started[0]!.pty.exit(3);
+  await until(() => events.length === 1);
+  assert.deepEqual(events, [{ t: 'ended', terminalId: id }]);
+  assert.equal(watcher.closed, false);
+  raw.write(encodeJson({ id: 1, op: 'ping' }));
+  await until(() => got.length > 0);
+  assert.deepEqual(got, [{ id: 1, ok: true, pong: true, hostId: HOST_ID }], 'only the answer to its own request');
+});
+
+test('a watch with extra fields is refused, and so is one from a session', async (t) => {
+  const h = await setup(t);
+  const c = await h.connect();
+  assert.equal((await c.request('watch', { extra: 1 })).code, 'invalid');
+  const r = await c.request('start', { beadId: 'b-1', mode: 'work', cwd: h.cwd });
+  const env = h.started[0]!.env;
+  const s = await connectHost(h.pipe, { token: env.STRAND_SESSION_TOKEN!, session: r.sessionId as string }, 'session');
+  t.after(() => s.close());
+  const w = await s.request('watch');
+  assert.equal(w.ok, false);
+  assert.match(w.error!, /not allowed for a session/);
+});
+
+test('HostTerminals wakes its listeners within 1 s of a session ending, also after the host restarts', async (t) => {
+  const first = await setup(t);
+  let pipe = first.pipe;
+  const connect = () => connectHost(pipe, { key: KEY }, 'control');
+  const ht = new HostTerminals({ configDir: '', root: '', env: {}, ensure: connect, find: connect });
+  t.after(() => ht.close());
+  let woken = 0;
+  ht.onSessionEnded(() => woken++);
+  await ht.start({ beadId: 'b-1', cwd: first.cwd, mode: 'work' });
+  first.started[0]!.pty.exit(0);
+  await until(() => woken === 1, 1000);
+
+  // The host stops: its sessions are gone with it, so the lost connection wakes too.
+  await first.host.close();
+  await until(() => woken === 2, 1000);
+
+  // A new host: the connection made again watches again.
+  const second = await setup(t);
+  pipe = second.pipe;
+  await ht.list();
+  const other = await second.connect();
+  await other.request('start', { beadId: 'b-2', mode: 'work', cwd: second.cwd });
+  second.started[0]!.pty.exit(0);
+  await until(() => woken === 3, 1000);
+
+  // Closing on purpose is not a session ending.
+  ht.close();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(woken, 3);
+});
+
+test('HostTerminals does not watch a host of another protocol', async (t) => {
+  const h = await setup(t, { protocol: 0, version: '0.9.0' });
+  const connect = () => connectHost(h.pipe, { key: KEY }, 'control');
+  const ht = new HostTerminals({ configDir: '', root: '', env: {}, ensure: connect, find: connect });
+  t.after(() => ht.close());
+  ht.onSessionEnded(() => {});
+  await ht.list();
+  await until(() => h.logs.some((l) => /refused/.test(l)), 200).catch(() => {});
+  assert.deepEqual(h.logs.filter((l) => /refused/.test(l)), [], 'no watch was sent to be refused');
 });
 
 test('HostTerminals.host says whether a host runs and whether it is this version', async (t) => {

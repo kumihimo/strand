@@ -1,8 +1,8 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { rmSync, existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { recordStart, recordEnd, recordResume, endTerminalSession, beadForSession, pendingArchives, liveSessions, writeEntry, sessionsFor, markNeedsYou, clearNeedsYou } from '../src/core/sessions.ts';
+import { recordStart, recordEnd, recordResume, endTerminalSession, beadForSession, pendingArchives, liveSessions, writeEntry, sessionsFor, markNeedsYou, clearNeedsYou, dialogOpen } from '../src/core/sessions.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
 let dir = '';
@@ -132,6 +132,28 @@ test('markNeedsYou sets the time on a live entry and keeps an earlier one', () =
   recordStart(dir, { sessionId: 's2', beadId: 'bd-2' });
   markNeedsYou(dir, 's2');
   assert.match(sessionsFor(dir, 'bd-2')[0]?.needsYou ?? '', /^\d{4}-\d\d-\d\dT/);
+});
+
+test('a dialog mark is set with needsYou, dropped by a plain wait, and cleared, ended or resumed away', () => {
+  recordStart(dir, { sessionId: 's1', beadId: 'bd-1' });
+  recordStart(dir, { sessionId: 's2', beadId: 'bd-2' });
+  assert.equal(dialogOpen(dir, 'bd-1'), false);
+  assert.equal(markNeedsYou(dir, 's1', new Date('2026-11-25T10:00:00.000Z'), true), true);
+  assert.equal(dialogOpen(dir, 'bd-1'), true);
+  assert.equal(dialogOpen(dir, 'bd-2'), false, 'only the bead of the session');
+  assert.equal(markNeedsYou(dir, 's1', new Date('2026-11-25T11:00:00.000Z'), true), false, 'nothing changed');
+  // The turn ended (Stop): the session waits at its prompt, with no dialog, since the first time.
+  assert.equal(markNeedsYou(dir, 's1', new Date('2026-11-25T12:00:00.000Z')), true);
+  assert.equal(dialogOpen(dir, 'bd-1'), false);
+  assert.equal(sessionsFor(dir, 'bd-1')[0]?.needsYou, '2026-11-25T10:00:00.000Z');
+  markNeedsYou(dir, 's1', new Date(), true);
+  assert.equal(clearNeedsYou(dir, 's1'), true);
+  assert.equal(dialogOpen(dir, 'bd-1'), false);
+  markNeedsYou(dir, 's1', new Date(), true);
+  recordEnd(dir, { sessionId: 's1' });
+  assert.equal(sessionsFor(dir, 'bd-1')[0]?.dialog, undefined, 'an ended session shows no dialog');
+  recordResume(dir, 's1');
+  assert.equal(dialogOpen(dir, 'bd-1'), false);
 });
 
 test('markNeedsYou does nothing with no entry or an ended one', () => {
@@ -278,4 +300,17 @@ test('recordResume sets the host of the host that runs the session now, and drop
   assert.equal(recordResume(dir, 's1', HOST)?.host, HOST);
   assert.equal(recordResume(dir, 's1')?.host, undefined, 'a resume outside a host is not run by the old host');
   assert.equal(sessionsFor(dir, 'bd-1')[0]!.host, undefined);
+});
+
+test('writeEntry replaces an entry whole through a temp file, so a failed write leaves the old one', () => {
+  recordStart(dir, { sessionId: 's1', beadId: 'bd-1' });
+  const before = entryText('s1');
+  // A folder where the temp file goes: the write fails before the entry is touched.
+  const tmp = join(dir, '.strand', 'sessions', `s1.json.${process.pid}.tmp`);
+  mkdirSync(tmp);
+  assert.throws(() => markNeedsYou(dir, 's1'));
+  assert.equal(entryText('s1'), before);
+  rmSync(tmp, { recursive: true });
+  assert.equal(markNeedsYou(dir, 's1'), true);
+  assert.deepEqual(readdirSync(join(dir, '.strand', 'sessions')), ['s1.json'], 'no temp file is left');
 });

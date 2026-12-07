@@ -80,7 +80,7 @@ test('strand new without a parent or with a long title names the problem', async
 
 test('strand help lists each command once', async () => {
   const help = (await cli(['help'])).out;
-  for (const name of ['new', 'work', 'approve', 'criteria', 'pr', 'none', 'audit', 'keep', 'brief', 'archive', 'cockpit', 'migrate']) {
+  for (const name of ['new', 'work', 'approve', 'criteria', 'pr', 'none', 'audit', 'keep', 'brief', 'archive', 'migrate']) {
     const lines = help.split('\n').filter((l) => new RegExp(`^  ${name}( |$)`).test(l));
     assert.equal(lines.length, 1, name);
   }

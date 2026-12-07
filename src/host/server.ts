@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type Server, type Socket } from 'node:net';
 import { validCols, validRows } from '../core/naming.ts';
-import { encodeBinary, encodeJson, FROZEN_OPS, MAX_FRAME, PROTOCOL, serverHandshake, type Frame, type FrameSource } from './protocol.ts';
+import { MessageRefusal, MessageRouter } from './messages.ts';
+import { encodeBinary, encodeJson, FROZEN_OPS, MAX_FRAME, PROTOCOL, serverHandshake, type Frame, type FrameSource, type HostEvent } from './protocol.ts';
 import {
   MAX_INPUT_BYTES,
   TerminalBusyError,
@@ -38,8 +39,13 @@ export type HostServerOptions = {
   onSessionsChanged?: () => void;
   /** The host's version, sent in its handshake. */
   version?: string;
-  /** Called once `end` has been answered: the host stops. Without it `end` is refused. */
-  onEnd?: () => void;
+  /**
+   * End host: called for each `end`, after starts are refused; its counts are the answer. Without it `end` is
+   * refused.
+   */
+  onEnd?: () => Promise<{ ended: number; killed: number }>;
+  /** Called once an answer to `end` is written, or could not be: the host stops. */
+  onEndAnswered?: () => void;
   /** The protocol this host speaks (default PROTOCOL); a test seam for version skew. */
   protocol?: number;
 };
@@ -68,6 +74,10 @@ class Refusal extends Error {
 
 const str = (v: unknown): v is string => typeof v === 'string';
 
+const CONTROL_OPS: readonly string[] = ['ping', 'list', 'end', 'start', 'stop', 'typeLine', 'write', 'resize', 'watch'];
+/** The message ops, for the `session` role only (RFC 0005 section 8). */
+const SESSION_OPS: readonly string[] = ['list_sessions', 'send_message', 'read_inbox'];
+
 /** Refuse unless `o` has every key of `required` and no key outside `required` and `optional`. */
 function shape(o: Record<string, unknown>, required: string[], optional: string[] = []): void {
   for (const k of Object.keys(o)) if (!required.includes(k) && !optional.includes(k)) throw new Refusal('invalid', 'unknown field');
@@ -80,8 +90,10 @@ function need(ok: boolean, what: string): void {
 
 /**
  * The session host's server. Every connection starts with the handshake of RFC 0005 section 3.
- * Role `control` answers requests by id (a control client of another protocol only `list` and `end`); role
- * `session` may only `list`; role `stream:<terminal id>`
+ * Role `control` answers requests by id (a control client of another protocol only `list` and `end`), and after
+ * `watch` also sends an `ended` event each time a session exits; role
+ * `session` may only `list` and use the message ops (`list_sessions`, `send_message`, `read_inbox`, RFC 0005
+ * section 8), always as the session its token names; role `stream:<terminal id>`
  * carries one terminal's output and input. Values reaching `Terminals.start` are checked there
  * (bead id, mode, session id, folder); this checks the request's shape.
  */
@@ -92,7 +104,23 @@ export function createHostServer(o: HostServerOptions): HostServer {
   const tokens = new Map<string, { token: string; terminalId: string }>();
   /** Open stream connections per terminal id. An entry goes when its count reaches 0. */
   const viewers = new Map<string, number>();
+  /** Control connections that asked, with `watch`, to be told when a session ends. */
+  const watchers = new Set<Socket>();
+  /** Messages between sessions. It never sees `terminals`, so no message can reach a pty. */
+  const messages = new MessageRouter();
   let refusing = false;
+
+  /** Tell each watcher. A frame that cannot be written closes only that connection. */
+  const tell = (event: HostEvent) => {
+    for (const s of watchers) {
+      try {
+        if (!s.destroyed) s.write(encodeJson(event));
+      } catch (e) {
+        log(`closed a watcher: ${oneLine(e)}`);
+        s.destroy();
+      }
+    }
+  };
 
   const changed = () => {
     try {
@@ -109,10 +137,13 @@ export function createHostServer(o: HostServerOptions): HostServer {
 
   function start(r: Req): Res {
     if (refusing) throw new Refusal('stopping', 'the session host is stopping');
-    shape(r, ['id', 'op', 'beadId', 'mode', 'cwd'], ['sessionId', 'cols', 'rows']);
+    shape(r, ['id', 'op', 'beadId', 'mode', 'cwd'], ['sessionId', 'cols', 'rows', 'title']);
     need(str(r.beadId), 'bead id');
     need(str(r.mode), 'mode');
     need(str(r.cwd), 'folder');
+    // The bead's title, from the cockpit's snapshot: the host shows it beside the bead id on the session's messages
+    // and never asks bd for it.
+    if (r.title !== undefined) need(str(r.title), 'title');
     if (r.sessionId !== undefined) {
       need(str(r.sessionId), 'session id');
       if (r.mode !== 'resume') throw new Refusal('invalid', 'session id is only for resume');
@@ -144,26 +175,40 @@ export function createHostServer(o: HostServerOptions): HostServer {
       () => {},
       (code) => {
         exited = true;
-        if (tokens.get(sessionId)?.terminalId === terminal.id) tokens.delete(sessionId);
+        if (tokens.get(sessionId)?.terminalId === terminal.id) {
+          tokens.delete(sessionId);
+          messages.remove(sessionId);
+        }
         try {
           log(`terminal ${terminal.id} exited with code ${code}`);
         } catch {
           // The log is best effort.
         }
         changed();
+        tell({ t: 'ended', terminalId: terminal.id });
       },
     );
-    if (!exited) tokens.set(sessionId, { token, terminalId: terminal.id });
+    if (!exited) {
+      tokens.set(sessionId, { token, terminalId: terminal.id });
+      messages.add(sessionId, terminal.beadId, r.title);
+    }
     log(`started terminal ${terminal.id} for ${terminal.beadId} (${terminal.mode})`);
     changed();
     return { terminal, sessionId };
   }
 
-  function control(r: Req): Res {
+  function control(r: Req, socket: Socket): Res | Promise<Res> {
     switch (r.op) {
       case 'ping':
         shape(r, ['id', 'op']);
         return { pong: true, hostId: o.hostId };
+      case 'watch':
+        shape(r, ['id', 'op']);
+        if (!watchers.has(socket)) {
+          watchers.add(socket);
+          socket.once('close', () => watchers.delete(socket));
+        }
+        return {};
       case 'list':
         shape(r, ['id', 'op']);
         return { terminals: terminals.list() };
@@ -171,10 +216,9 @@ export function createHostServer(o: HostServerOptions): HostServer {
         shape(r, ['id', 'op']);
         const onEnd = o.onEnd;
         if (!onEnd) throw new Refusal('invalid', 'this host cannot be ended');
-        log('ending the host on request');
-        // Answer first: the stop closes this connection.
-        setImmediate(onEnd);
-        return {};
+        // No start from here on: the end must see every session there will be.
+        refusing = true;
+        return onEnd().then(({ ended, killed }) => ({ ended, killed }));
       }
       case 'start':
         return start(r);
@@ -212,27 +256,79 @@ export function createHostServer(o: HostServerOptions): HostServer {
     }
   }
 
+  /**
+   * A message op of the session `sessionId`, the one its token proved. The body names no sender: the router adds
+   * the sender's bead id and title from its own record.
+   */
+  function session(r: Req, sessionId: string): Res {
+    switch (r.op) {
+      case 'list':
+        shape(r, ['id', 'op']);
+        return { terminals: terminals.list() };
+      case 'list_sessions':
+        shape(r, ['id', 'op']);
+        return { sessions: messages.peers(sessionId) };
+      case 'send_message':
+        shape(r, ['id', 'op', 'to', 'text']);
+        need(str(r.to), 'bead id');
+        need(str(r.text), 'text');
+        messages.send(sessionId, r.to as string, r.text as string);
+        return { queued: true };
+      case 'read_inbox':
+        shape(r, ['id', 'op']);
+        return { messages: messages.take(sessionId) };
+      default:
+        throw new Refusal('invalid', CONTROL_OPS.includes(r.op) ? 'not allowed for a session' : 'unknown op');
+    }
+  }
+
   /** Answer one request. A refusal is logged by op and reason only: never text, data or a token. */
-  function answer(r: Req, role: string, skewed: boolean): Res {
-    const known = ['ping', 'list', 'end', 'start', 'stop', 'typeLine', 'write', 'resize'].includes(r.op);
+  function answer(r: Req, role: string, skewed: boolean, socket: Socket, sessionId?: string): Res | Promise<Res> {
+    const known = CONTROL_OPS.includes(r.op) || SESSION_OPS.includes(r.op);
     const op = known ? r.op : 'request';
-    try {
-      if (role === 'session' && r.op !== 'list') throw new Refusal('invalid', known ? 'not allowed for a session' : 'unknown op');
-      if (skewed && !FROZEN_OPS.includes(r.op)) throw new Refusal('invalid', 'not allowed for a client of another protocol');
-      return { id: r.id, ok: true, ...control(r) };
-    } catch (e) {
+    const refused = (e: unknown): Res => {
       let code: HostErrorCode | undefined;
-      if (e instanceof Refusal) code = e.code;
+      if (e instanceof Refusal || e instanceof MessageRefusal) code = e.code;
       else if (e instanceof TerminalInputError) code = 'invalid';
       else if (e instanceof TerminalBusyError) code = 'busy';
       else if (e instanceof TerminalLimitError) code = 'limit';
       const reason = oneLine(e);
       log(`refused ${op}: ${reason}`);
       return code ? { id: r.id, ok: false, error: reason, code } : { id: r.id, ok: false, error: reason };
+    };
+    try {
+      if (role === 'session') return { id: r.id, ok: true, ...session(r, sessionId!) };
+      if (skewed && !FROZEN_OPS.includes(r.op)) throw new Refusal('invalid', 'not allowed for a client of another protocol');
+      if (SESSION_OPS.includes(r.op)) throw new Refusal('invalid', 'only for a session');
+      const res = control(r, socket);
+      if (res instanceof Promise) return res.then((v) => ({ id: r.id, ok: true, ...v }), refused);
+      return { id: r.id, ok: true, ...res };
+    } catch (e) {
+      return refused(e);
     }
   }
 
-  function serveControl(socket: Socket, frames: FrameSource, role: string, skewed: boolean): void {
+  /** Write the answer to `end`, then tell the host it may stop; also when the connection has gone. */
+  function answerEnd(socket: Socket, res: Res): void {
+    let told = false;
+    const tell = () => {
+      if (told) return;
+      told = true;
+      try {
+        o.onEndAnswered?.();
+      } catch (e) {
+        log(`stopping after end failed: ${oneLine(e)}`);
+      }
+    };
+    if (socket.destroyed) return tell();
+    try {
+      socket.write(encodeJson(res), () => tell());
+    } catch {
+      tell();
+    }
+  }
+
+  function serveControl(socket: Socket, frames: FrameSource, role: string, skewed: boolean, sessionId?: string): void {
     frames.onError = () => socket.destroy();
     frames.listen((f: Frame) => {
       // A throw here would end the host. Close this connection instead.
@@ -242,7 +338,18 @@ export function createHostServer(o: HostServerOptions): HostServer {
         if (j === null || typeof j !== 'object' || Array.isArray(j)) throw new Error('a request must be a JSON object');
         const r = j as Record<string, unknown>;
         if (!Number.isSafeInteger(r.id) || (r.id as number) < 1 || !str(r.op)) throw new Error('a request needs an id and an op');
-        socket.write(encodeJson(answer(r as Req, role, skewed)));
+        const res = answer(r as Req, role, skewed, socket, sessionId);
+        if (!(res instanceof Promise)) return void socket.write(encodeJson(res));
+        // Only `end` answers later.
+        void res.then((v) => {
+          if (r.op === 'end' && v.ok === true) return answerEnd(socket, v);
+          try {
+            if (!socket.destroyed) socket.write(encodeJson(v));
+          } catch (e) {
+            log(`closed a ${role} connection: ${oneLine(e)}`);
+            socket.destroy();
+          }
+        });
       } catch (e) {
         log(`closed a ${role} connection: ${oneLine(e)}`);
         socket.destroy();
@@ -341,7 +448,7 @@ export function createHostServer(o: HostServerOptions): HostServer {
       log(`handshake refused: ${oneLine(e)}`);
       return;
     }
-    if (hs.role === 'control' || hs.role === 'session') serveControl(socket, hs.frames, hs.role, hs.protocol !== (o.protocol ?? PROTOCOL));
+    if (hs.role === 'control' || hs.role === 'session') serveControl(socket, hs.frames, hs.role, hs.protocol !== (o.protocol ?? PROTOCOL), hs.sessionId);
     else serveStream(socket, hs.frames, hs.role.slice('stream:'.length));
   }
 

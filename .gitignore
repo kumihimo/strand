@@ -13,3 +13,6 @@ docs/
 # The tools the packaged app carries: fetched by scripts/fetch-vendor.ts; only the pins are in git.
 /vendor/*
 !/vendor/manifest.json
+
+# The demo workspace of npm run app:demo (scripts/demo.ts).
+/.demo/

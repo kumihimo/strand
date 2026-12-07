@@ -11,13 +11,21 @@ git clone https://github.com/kumihimo/strand.git
 cd strand
 npm install
 npm run build:ui     # the cockpit UI, into dist/ui
-npm run app          # the desktop app from this checkout
-npm run cockpit      # or the cockpit server alone
+npm run app          # the desktop app from this checkout; it runs the cockpit server
 ```
 
-Server and CLI code is TypeScript that Node runs directly, so there is no build step except the UI. `npm run dev:ui` starts the Vite dev server, which proxies `/api` to a running cockpit.
+Server and CLI code is TypeScript that Node runs directly, so there is no build step except the UI.
 
-`npm run app` runs beside an installed Strand. An unpacked build uses its own Electron profile (`strand-desktop-dev`) and starts its cockpit with `STRAND_DEV=1`. That cockpit keeps its instance file, work queue and session host in `dev/` under the strand config folder, and listens on port 4748. It reads the same `config.json` and tracker, so it shows your real beads. Sessions you start there run in the dev host, apart from the installed app's (`stateDir` in `src/core/config.ts`, `hostDir` in `src/host/paths.ts`).
+To work on the UI with hot reload, run Vite and the app side by side, with one port for the app's server:
+
+```sh
+STRAND_COCKPIT_PORT=4790 npm run dev:ui                                               # Vite on 127.0.0.1:5173
+STRAND_COCKPIT_PORT=4790 STRAND_UI_DEV_URL=http://127.0.0.1:5173 npm run app
+```
+
+The app loads the page from Vite and sets the key cookie on Vite's origin. Vite proxies `/api` and the terminal WebSocket to the app's server and rewrites `Host` and `Origin` to the server's, so the server's checks do not change. A packaged app ignores `STRAND_UI_DEV_URL`. `npm run test:dev-ui` checks this end to end against the demo workspace.
+
+`npm run app` runs beside an installed Strand. An unpacked build uses its own Electron profile (`strand-desktop-dev`) and starts its cockpit with `STRAND_DEV=1`. That cockpit keeps its work queue and session host in `dev/` under the strand config folder. It reads the same `config.json` and tracker, so it shows your real beads. Sessions you start there run in the dev host, apart from the installed app's (`stateDir` in `src/core/config.ts`, `hostDir` in `src/host/paths.ts`).
 
 On Ubuntu with `kernel.apparmor_restrict_unprivileged_userns=1` (Ubuntu's default), the checkout's Electron needs an AppArmor profile, or Chromium refuses to start. Save this as `/etc/apparmor.d/strand-dev`, with the path to your checkout:
 
@@ -33,7 +41,7 @@ profile "strand-dev" "/path/to/strand/node_modules/electron/dist/electron" flags
 
 Then load it with `sudo apparmor_parser -r /etc/apparmor.d/strand-dev`. It survives `npm install`. Setting `chrome-sandbox` to root and mode 4755 also works, but `npm install` resets it.
 
-To try changes against throwaway data, use the [demo workspace](guide/demo.md).
+To try changes against throwaway data, run `npm run app:demo`: the app from this checkout on a fresh [demo workspace](guide/demo.md) in `.demo/`, beside any installed Strand.
 
 To set up the full workflow on your machine from this checkout (config and tracker), run the installer: `installer/install.sh` or `installer\install.ps1`. See [getting started](guide/getting-started.md#3-set-up-the-workflow).
 

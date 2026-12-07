@@ -18,15 +18,15 @@ import type { WorkQueue } from './queue-runner.ts';
 import { MAX_INPUT_BYTES } from '../host/terminal-api.ts';
 import type { CockpitTerminals } from '../host/client.ts';
 import type { TargetOpener } from './open.ts';
-import { COOKIE_NAME, HEADER_NAME, readCookie, sessionCookie, tokenMatches } from './auth.ts';
+import { COOKIE_NAME, HEADER_NAME, readCookie, tokenMatches } from './auth.ts';
 
-const UNAUTHORIZED_PAGE = 'Open the cockpit using the link printed by strand cockpit';
+const UNAUTHORIZED_PAGE = 'Open the cockpit from the Strand app';
 /** The strand checkout, without a trailing separator. */
 export const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url)).replace(/[\\/]+$/, '');
 /** Where `npm run build:ui` writes the UI. */
 export const DEFAULT_UI_DIR = join(REPO_ROOT, 'dist', 'ui');
 
-/** One line for both the not-built page and `strand cockpit`'s stderr (works in PowerShell too). */
+/** One line for both the not-built page and the app's stderr (works in PowerShell too). */
 export function uiNotBuiltHint(): string {
   return `UI not built yet — run: cd "${REPO_ROOT}" && npm run build:ui`;
 }
@@ -59,8 +59,6 @@ export type ServerOptions = {
   queue?: WorkQueue;
   /** The workspace repo list; defaults to one read from the config's workspace root. */
   repos?: RepoCache;
-  /** Stops the cockpit. Registers POST /api/quit, which calls it once its answer is sent. */
-  onQuit?: () => void;
   /** How first-run setup probes and installs; defaults to the real tools (ADR 0029). */
   setup?: SetupDeps;
 };
@@ -129,19 +127,13 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
         return reply.code(403).send({ error: 'forbidden origin' });
       }
     }
-    const [path, query = ''] = req.url.split('?');
+    // The key comes only as the cookie the app sets, or the header: never in a URL (ADR 0036).
     const cookie = readCookie(req.headers.cookie, COOKIE_NAME);
     const header = req.headers[HEADER_NAME];
     const authed = tokenMatches(cookie, o.token) || tokenMatches(typeof header === 'string' ? header : undefined, o.token);
-    if (path === '/api' || path.startsWith('/api/')) {
+    if (isApi) {
       if (!authed) return reply.code(401).send({ error: 'unauthorized' });
       return;
-    }
-    // Bootstrap: a valid ?key= sets the cookie and redirects so the key leaves the address bar.
-    const key = new URLSearchParams(query).get('key');
-    if (path === '/' && key !== null) {
-      if (!tokenMatches(key, o.token)) return reply.code(401).type('text/plain').send(UNAUTHORIZED_PAGE);
-      return reply.header('set-cookie', sessionCookie(o.token)).redirect('/', 302);
     }
     if (!authed) return reply.code(401).type('text/plain').send(UNAUTHORIZED_PAGE);
   });
@@ -160,34 +152,6 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
   registerSetupRoutes(app, o.ctx, o.setup);
   await o.routes?.(app);
   app.get('/api/health', async () => ({ ok: true, version: strandVersion() }));
-  // A second `strand cockpit` checks that the port in the key file is this process.
-  app.get('/api/ping', async () => ({ pid: process.pid }));
-  const onQuit = o.onQuit;
-  if (onQuit) {
-    // Its own scope so the route takes no body: any body is drained unread instead of parsed or refused.
-    await app.register(async (scope) => {
-      scope.removeAllContentTypeParsers();
-      scope.addContentTypeParser('*', (_req, payload, done) => {
-        payload.resume();
-        payload.once('end', () => done(null, undefined));
-        payload.once('error', (e) => done(e, undefined));
-      });
-      scope.post('/api/quit', async (_req, reply) => {
-        // Sessions run in the session host and outlive the cockpit: a quit ends none.
-        const ending = 0;
-        // Stop only after the answer is on its way.
-        let fired = false;
-        const quit = () => {
-          if (fired) return;
-          fired = true;
-          setImmediate(onQuit);
-        };
-        reply.raw.once('finish', quit);
-        reply.raw.once('close', quit);
-        return { ending };
-      });
-    });
-  }
 
   if (built) {
     await app.register(fastifyStatic, { root: uiDir });

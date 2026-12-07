@@ -14,7 +14,8 @@ type RawPull = {
   state: 'open' | 'closed';
   merged: boolean;
   html_url: string;
-  head: { ref: string; sha: string };
+  /** `label` is the branch name. `ref` is too, until a merged PR's branch is deleted: then it is `refs/pull/<n>/head`. */
+  head: { ref: string; label?: string; sha: string };
 };
 
 type RawRun = {
@@ -51,13 +52,18 @@ export function combineRuns(runs: RawRun[]): CiState {
   return 'success';
 }
 
+/** The PR's branch name, also after Gitea deleted the branch and moved head.ref to the PR's own ref. */
+function branchOf(p: RawPull): string {
+  return /^refs\/pull\//.test(p.head.ref) && p.head.label ? p.head.label : p.head.ref;
+}
+
 function toPull(p: RawPull): PullInfo {
   return {
     number: p.number,
     state: p.state,
     merged: Boolean(p.merged),
     headSha: p.head.sha,
-    headRef: p.head.ref,
+    headRef: branchOf(p),
     url: p.html_url,
   };
 }
@@ -117,7 +123,7 @@ export function createGitea(o: { baseUrl: string; token: string; fetch?: typeof 
             'GET',
             `${repoPath(owner, repo)}/pulls?state=${state}&limit=${PAGE_SIZE}&page=${page}`,
           );
-          yield pulls.filter((p) => p.head.ref === branch);
+          yield pulls.filter((p) => branchOf(p) === branch);
           if (pulls.length < PAGE_SIZE) return;
         }
       };

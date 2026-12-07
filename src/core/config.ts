@@ -14,11 +14,11 @@ export const ARTEFACTS_VCS: readonly ArtefactsVcs[] = ['none', 'git', 'git-lfs']
 export type WipMode = 'warn' | 'refuse';
 export const WIP_MODES: readonly WipMode[] = ['warn', 'refuse'];
 
-/** How the cockpit opens its UI: the Strand desktop (Electron) window, a browser tab, or not at all (ADR 0022). */
-export type CockpitWindow = 'app' | 'tab' | 'none';
-export const COCKPIT_WINDOWS: readonly CockpitWindow[] = ['app', 'tab', 'none'];
-
-export type CockpitConfig = { window: CockpitWindow; maxSessions: number };
+/**
+ * The cockpit's settings. `cockpit.window` went with strand cockpit (ADR 0036) and `cockpit.browserPath` with the
+ * Chromium window (ADR 0022): a file that still has either loads, and they are ignored.
+ */
+export type CockpitConfig = { maxSessions: number };
 
 export type Config = {
   workspaceRoot: string;
@@ -49,12 +49,6 @@ export type Config = {
 export function parseClaudePermissionMode(v: unknown, where: string): string {
   if (isClaudePermissionMode(v)) return v;
   throw new Error(`${where}: claudePermissionMode must be one of ${CLAUDE_PERMISSION_MODES.join(', ')}, got ${String(v)}`);
-}
-
-/** Validate a cockpit.window value (from the config file or the env). */
-export function parseCockpitWindow(v: unknown, where: string): CockpitWindow {
-  if (typeof v === 'string' && (COCKPIT_WINDOWS as readonly string[]).includes(v)) return v as CockpitWindow;
-  throw new Error(`${where}: cockpit.window must be one of ${COCKPIT_WINDOWS.join(', ')}, got ${String(v)}`);
 }
 
 /** Validate a cockpit.maxSessions value: a positive whole number (a numeric string is accepted for the env). */
@@ -143,7 +137,7 @@ function userConfigFile(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home:
 
 /**
  * The Strand config file. `STRAND_CONFIG_DIR` (an absolute folder) wins: the file is `<dir>/config.json`, and the
- * cockpit key file sits beside it. It moves the config without faking `APPDATA` or `XDG_CONFIG_HOME`, which
+ * cockpit's state sits beside it. It moves the config without faking `APPDATA` or `XDG_CONFIG_HOME`, which
  * child processes (Claude Code in a cockpit terminal) would inherit. A relative value is ignored with one
  * warning line. Otherwise `strand/config.json` in the per-platform user config folder.
  */
@@ -161,9 +155,9 @@ export function configPath(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, ho
 }
 
 /**
- * The folder for one cockpit's own state: its instance file, work queue and session host. That is the folder of
+ * The folder for one cockpit's own state: its work queue and session host. That is the folder of
  * `config.json`, or its `dev` folder when `STRAND_DEV` is `1` (set by an unpacked desktop app), so a cockpit run from
- * a checkout never attaches to the installed one or shares its host. `config.json` and the tracker stay shared.
+ * a checkout never shares the installed one's queue or host. `config.json` and the tracker stay shared.
  */
 export function stateDirOf(configDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): string {
   return env.STRAND_DEV === '1' ? pathFor(platform).join(configDir, 'dev') : configDir;
@@ -291,9 +285,6 @@ export function loadConfig(opts: ConfigOptions = {}): Config {
     : parseClaudePermissionMode(permissionRaw, env.STRAND_CLAUDE_PERMISSION_MODE ? 'STRAND_CLAUDE_PERMISSION_MODE' : file);
 
   const cockpitRaw = (raw.cockpit && typeof raw.cockpit === 'object' ? raw.cockpit : {}) as Record<string, unknown>;
-  const windowRaw = env.STRAND_COCKPIT_WINDOW || cockpitRaw.window;
-  const cockpitWindow =
-    windowRaw === undefined ? 'app' : parseCockpitWindow(windowRaw, env.STRAND_COCKPIT_WINDOW ? 'STRAND_COCKPIT_WINDOW' : file);
   const sessionsRaw = env.STRAND_COCKPIT_MAX_SESSIONS || cockpitRaw.maxSessions;
   const maxSessions =
     sessionsRaw === undefined ? 4 : parseMaxSessions(sessionsRaw, env.STRAND_COCKPIT_MAX_SESSIONS ? 'STRAND_COCKPIT_MAX_SESSIONS' : file);
@@ -307,7 +298,7 @@ export function loadConfig(opts: ConfigOptions = {}): Config {
     claudeModel,
     claudeEffort,
     claudePermissionMode,
-    cockpit: { window: cockpitWindow, maxSessions },
+    cockpit: { maxSessions },
   };
   if (giteaUrl) cfg.giteaUrl = giteaUrl;
   if (branchPrefix) cfg.branchPrefix = branchPrefix;

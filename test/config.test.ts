@@ -5,7 +5,6 @@ import { join, posix, win32 as pathWin32 } from 'node:path';
 import { homedir } from 'node:os';
 import { addToolDirs, applyLegacyEnv, configPath, homeDir, legacyConfigPath, loadConfig, resetLegacyEnvWarning, saveConfig, toolsDir } from '../src/core/config.ts';
 import { getGiteaToken } from '../src/core/secrets.ts';
-import { instanceFile } from '../src/cockpit/instance.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
 test('homeDir follows the env: USERPROFILE then HOME on win32, HOME elsewhere, else the OS home', () => {
@@ -25,14 +24,12 @@ test('configPath per platform', () => {
   assert.equal(configPath('linux', {}, '/home/k'), '/home/k/.config/strand/config.json');
 });
 
-test('STRAND_CONFIG_DIR overrides the config folder on every platform, and the key file follows it', () => {
+test('STRAND_CONFIG_DIR overrides the config folder on every platform', () => {
   const win = { STRAND_CONFIG_DIR: 'D:\\demo\\.config', APPDATA: 'C:\\Users\\k\\AppData\\Roaming' };
   assert.equal(configPath('win32', win, 'C:\\Users\\k'), 'D:\\demo\\.config\\config.json');
-  assert.equal(instanceFile(win, 'win32', 'C:\\Users\\k'), 'D:\\demo\\.config\\cockpit.json');
   assert.equal(configPath('darwin', { STRAND_CONFIG_DIR: '/demo/cfg' }, '/Users/k'), '/demo/cfg/config.json');
   const linux = { STRAND_CONFIG_DIR: '/demo/cfg', XDG_CONFIG_HOME: '/x' };
   assert.equal(configPath('linux', linux, '/home/k'), '/demo/cfg/config.json');
-  assert.equal(instanceFile(linux, 'linux', '/home/k'), '/demo/cfg/cockpit.json');
 });
 
 test('a relative STRAND_CONFIG_DIR is ignored with one warning line', (t) => {
@@ -151,7 +148,7 @@ test('saveConfig round-trips via temp dir', () => {
   const home = tmpDir('strand-cfg-');
   try {
     const opts = { platform: 'linux' as const, env: { XDG_CONFIG_HOME: join(home, 'xdg') }, home };
-    const cfg = { workspaceRoot: '/w', trackerDir: '/w/t', docsRepo: '/w/d', giteaUrl: 'http://g', wip: { build: 5, review: 1, mode: 'refuse' as const }, artefactsVcs: 'git-lfs' as const, branchPrefix: 'ada', claudePath: '/c/claude', claudeModel: 'sonnet', claudeEffort: 'low', claudePermissionMode: 'bypassPermissions', cockpit: { window: 'tab' as const, maxSessions: 2 } };
+    const cfg = { workspaceRoot: '/w', trackerDir: '/w/t', docsRepo: '/w/d', giteaUrl: 'http://g', wip: { build: 5, review: 1, mode: 'refuse' as const }, artefactsVcs: 'git-lfs' as const, branchPrefix: 'ada', claudePath: '/c/claude', claudeModel: 'sonnet', claudeEffort: 'low', claudePermissionMode: 'bypassPermissions', cockpit: { maxSessions: 2 } };
     saveConfig(cfg, opts);
     assert.ok(readFileSync(configPath('linux', opts.env, home), 'utf8').includes('\n'));
     assert.deepEqual(loadConfig(opts), cfg);
@@ -222,24 +219,25 @@ test('cockpit settings default, come from the file, env overrides, bad values th
   const home = tmpDir('strand-cfg-');
   try {
     const env = { XDG_CONFIG_HOME: join(home, 'xdg') };
-    assert.deepEqual(loadConfig({ platform: 'linux', env, home }).cockpit, { window: 'app', maxSessions: 4 });
+    assert.deepEqual(loadConfig({ platform: 'linux', env, home }).cockpit, { maxSessions: 4 });
     mkdirSync(join(home, 'xdg', 'strand'), { recursive: true });
     const file = configPath('linux', env, home);
-    // browserPath went with the Chromium app window (ADR 0022): an old file that still has it loads, without it.
+    // browserPath went with the Chromium app window (ADR 0022) and window with strand cockpit (ADR 0036): an old file
+    // that still has them loads, without them.
     writeFileSync(file, JSON.stringify({ cockpit: { window: 'tab', browserPath: '/f/chrome', maxSessions: 2 } }));
-    assert.deepEqual(loadConfig({ platform: 'linux', env, home }).cockpit, { window: 'tab', maxSessions: 2 });
+    assert.deepEqual(loadConfig({ platform: 'linux', env, home }).cockpit, { maxSessions: 2 });
     const overridden = loadConfig({
       platform: 'linux',
-      env: { ...env, STRAND_COCKPIT_WINDOW: 'none', STRAND_COCKPIT_BROWSER: '/e/chrome', STRAND_COCKPIT_MAX_SESSIONS: '6' },
+      env: { ...env, STRAND_COCKPIT_WINDOW: 'popup', STRAND_COCKPIT_BROWSER: '/e/chrome', STRAND_COCKPIT_MAX_SESSIONS: '6' },
       home,
     });
-    assert.deepEqual(overridden.cockpit, { window: 'none', maxSessions: 6 });
-    assert.throws(() => loadConfig({ platform: 'linux', env: { ...env, STRAND_COCKPIT_WINDOW: 'popup' }, home }), /cockpit\.window.*app, tab, none/);
+    assert.deepEqual(overridden.cockpit, { maxSessions: 6 });
     for (const bad of ['0', '-1', '1.5', 'abc']) {
       assert.throws(() => loadConfig({ platform: 'linux', env: { ...env, STRAND_COCKPIT_MAX_SESSIONS: bad }, home }), /cockpit\.maxSessions/);
     }
+    // Any old value, even one that was never valid, is ignored.
     writeFileSync(file, JSON.stringify({ cockpit: { window: 'nope' } }));
-    assert.throws(() => loadConfig({ platform: 'linux', env, home }), /cockpit\.window.*app, tab, none/);
+    assert.deepEqual(loadConfig({ platform: 'linux', env, home }).cockpit, { maxSessions: 4 });
     writeFileSync(file, JSON.stringify({ cockpit: { maxSessions: 0 } }));
     assert.throws(() => loadConfig({ platform: 'linux', env, home }), /cockpit\.maxSessions/);
   } finally {

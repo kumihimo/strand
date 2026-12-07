@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { bundledSessionPath, resolveTool, vendorPlatform, type Vendored } from '../src/core/vendor.ts';
+import { BD_ENV, bundledSessionPath, resolveTool, toolEnv, vendorPlatform, type Vendored } from '../src/core/vendor.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
 function root(files: string[]): string {
@@ -114,6 +114,13 @@ test('bundledSessionPath on Windows keeps the PATH key in use and joins with ;',
   } finally {
     rmSync(r, { recursive: true, force: true });
   }
+});
+
+test('bd runs with its usage metrics off, and the other tools get nothing extra', () => {
+  assert.deepEqual(BD_ENV, { BD_DISABLE_METRICS: '1' });
+  assert.deepEqual(toolEnv('bd'), { BD_DISABLE_METRICS: '1' });
+  assert.deepEqual(toolEnv('git'), {});
+  assert.deepEqual(toolEnv('node'), {});
 });
 
 test('vendorPlatform names the manifest platform, and refuses one Strand does not bundle', () => {

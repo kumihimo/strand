@@ -1,6 +1,6 @@
 # CLI reference
 
-`strand` is installed on your `PATH` by the source installer (`npm link`). From a checkout without it, run `node src/cli/strand.ts <command>`. `strand help` prints the usage.
+`strand` is installed on your `PATH` by the source installer (`npm link`). From a checkout without it, run `node src/cli/strand.ts <command>`. `strand help` prints the usage. The cockpit has no command: it runs inside the desktop app ([the cockpit](cockpit.md#running-it)).
 
 | Command | What it does |
 | --- | --- |
@@ -14,7 +14,6 @@
 | `keep <bead-id> <scratch-file>` | Promotes a file from the bead's artefacts `scratch/` folder so it is kept. |
 | `brief [--json]` | Prints the daily brief: what is ready, what waits on you, what is blocked, WIP against the limits. |
 | `archive [--json]` | Archives every ended session transcript that is not archived yet into the tracker, per bead. |
-| `cockpit [--port n] [--no-open] [--window app\|tab\|none]` | Starts the cockpit server and opens the window. See [the cockpit](cockpit.md#running-it). |
 | `migrate [--apply] [--json]` | Moves an existing tracker onto the label workflow. Dry run unless `--apply`. See [migration](migration.md). |
 | `migrate-prefix <old> <new> [--apply] [--json]` | After `bd rename-prefix`: moves the artefacts folders and rewrites the sessions, bindings and handovers that still name an old id. Dry run unless `--apply`. |
 

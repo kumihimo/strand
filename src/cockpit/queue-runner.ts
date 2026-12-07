@@ -4,7 +4,7 @@ import { readQueue, writeQueue } from '../core/queue-store.ts';
 import { localStage } from '../core/snapshot.ts';
 import { isHeld } from '../core/stage.ts';
 import { HostUnavailableError } from '../host/client.ts';
-import { TerminalLimitError, oneLine, type TerminalInfo, type TerminalMode } from '../host/terminal-api.ts';
+import { TerminalBusyError, TerminalLimitError, oneLine, type TerminalInfo, type TerminalMode } from '../host/terminal-api.ts';
 
 /** How often the runner looks for room when nothing else wakes it. */
 export const TICK_MS = 15_000;
@@ -38,7 +38,7 @@ export type WorkQueueDeps = {
   /** The session host's terminals. Every call is awaited, so a test may pass plain functions. */
   terminals: {
     list: () => Promise<TerminalInfo[]> | TerminalInfo[];
-    start: (o: { beadId: string; cwd: string; mode: TerminalMode }) => Promise<TerminalInfo> | TerminalInfo;
+    start: (o: { beadId: string; cwd: string; mode: TerminalMode; title?: string }) => Promise<TerminalInfo> | TerminalInfo;
   };
   comment: (id: string, text: string) => Promise<void>;
   /** Called after the queue or the beads changed, so the read model drops its cache. */
@@ -58,6 +58,10 @@ export class WorkQueue {
   #timer?: NodeJS.Timeout;
   /** Set by stop(): a tick in flight starts nothing more (the cockpit is closing). */
   #stopped = false;
+  /** A start found the session host unavailable and that was warned; cleared when a start succeeds. */
+  #hostDown = false;
+  /** A wake's tick is queued and has not begun. */
+  #woken = false;
 
   constructor(deps: WorkQueueDeps) {
     this.deps = deps;
@@ -130,7 +134,26 @@ export class WorkQueue {
 
   /** One pass. Resolves to the ids started, in order. Never rejects: a Beads outage skips the pass. */
   tick(): Promise<string[]> {
-    return this.#serial(() => this.#tick()).catch((e: unknown) => {
+    return this.#settle(this.#serial(() => this.#tick()));
+  }
+
+  /**
+   * Tick soon, because a session ended and may have freed a slot. Only while the runner runs (after start(),
+   * before stop()). Wakes that come before that tick begins share it.
+   */
+  wake(): void {
+    if (this.#timer === undefined || this.#woken) return;
+    this.#woken = true;
+    void this.#settle(
+      this.#serial(() => {
+        this.#woken = false;
+        return this.#tick();
+      }),
+    );
+  }
+
+  #settle(p: Promise<string[]>): Promise<string[]> {
+    return p.catch((e: unknown) => {
       this.#warn(`strand: the work queue did not advance: ${oneLine(e)}`);
       return [];
     });
@@ -154,16 +177,28 @@ export class WorkQueue {
       const { id, rest } = dequeue(q);
       const b = beads.get(id!)!;
       try {
-        await this.deps.terminals.start({ beadId: b.id, cwd: this.deps.cwdFor(b), mode: 'specify' });
+        await this.deps.terminals.start({ beadId: b.id, cwd: this.deps.cwdFor(b), mode: 'specify', title: b.title });
       } catch (e) {
-        // The terminal cap, or a host that is stopping or out of reach, is passing: keep the bead at the front and try on a later tick.
-        if (e instanceof TerminalLimitError || e instanceof HostUnavailableError) break;
+        // The terminal cap is passing: keep the bead at the front and try on a later tick.
+        if (e instanceof TerminalLimitError) break;
+        // So is a host that is stopping, out of reach or cannot start, but say so once per outage, not every tick.
+        if (e instanceof HostUnavailableError) {
+          if (!this.#hostDown) this.#warn(`strand: the work queue could not start the session host; queued beads wait until it starts: ${oneLine(e)}`);
+          this.#hostDown = true;
+          break;
+        }
         q = rest;
+        // Busy: the bead already has a live terminal, as after a start that timed out but went through. It runs.
+        if (e instanceof TerminalBusyError) {
+          this.#hostDown = false;
+          continue;
+        }
         const reason = oneLine(e);
         this.#warn(`strand: queued bead ${b.id} did not start: ${reason}`);
         await this.deps.comment(b.id, `queue: could not start: ${reason}`).catch((c: unknown) => this.#warn(`strand: could not comment on ${b.id}: ${oneLine(c)}`));
         continue;
       }
+      this.#hostDown = false;
       q = rest;
       started.push(b.id);
       free--;

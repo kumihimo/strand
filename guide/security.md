@@ -5,8 +5,7 @@ The cockpit runs Claude Code sessions with your account, so it guards the way in
 ## The server
 
 - It listens on `127.0.0.1` only.
-- Every request needs the per-launch key: 32 random bytes, compared in constant time. The desktop app makes it, runs the server in its own process and sets the key as a cookie in memory: it is never written to a file, a command line or a URL. In a browser tab opened by `strand cockpit` it arrives in the link (`?key=...`). The cookie is `HttpOnly` and `SameSite=Strict`.
-- While a `strand cockpit` server runs, its key is also kept in a key file readable only by you, so a second `strand cockpit` can find the running server instead of starting another one. The desktop app writes no key file.
+- Every request needs the per-launch key: 32 random bytes, compared in constant time. The desktop app makes it, runs the server in its own process and sets the key as a cookie in memory: it is never written to a file, a command line or a URL. A key in a URL (`?key=...`) is not accepted. The cookie is `HttpOnly` and `SameSite=Strict`.
 - It checks the Host and Origin of every request, the terminal WebSocket included, against an allow-list, and refuses anything not on it.
 - It sends anti-framing headers, so another page cannot embed the cockpit.
 - Served HTML and SVG artefacts carry `Content-Security-Policy: sandbox`, so they cannot run script against the cockpit.
@@ -32,3 +31,7 @@ Only `http` and `https` links open, and only allow-listed artefact types open in
 ## The desktop app
 
 The window loads only the local cockpit's own origin. Navigation elsewhere and new windows are refused, and `http` and `https` links open in your default browser instead. Every browser permission is denied except writing to the clipboard, which the terminal's copy uses. Updates are checked against the release key built into the app before they install ([updates](updates.md)).
+
+## Usage metrics
+
+bd sends anonymous usage metrics by default. Strand turns them off for every bd it runs, its own calls and the bd a Claude session runs, by setting `BD_DISABLE_METRICS=1`. A bd you run yourself, outside a Strand session, follows your own bd config: `bd metrics` shows whether it sends them.

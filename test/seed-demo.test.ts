@@ -28,13 +28,17 @@ test('startCommands quotes paths for POSIX shells and PowerShell', () => {
   const c = startCommands(join('/w', "it's here"));
   const p = join('/w', "it's here");
   assert.ok(c.posix.startsWith(`STRAND_WORKSPACE='${p.replace(/'/g, "'\\''")}' `), c.posix);
-  assert.ok(c.posix.includes(" STRAND_COCKPIT_DRY_OPEN='1' node src/cli/strand.ts cockpit --port 0 --no-open"), c.posix);
+  // The demo is the desktop app from this checkout, with an Electron profile of its own (ADR 0036): its own
+  // single-instance lock, so it runs beside an installed Strand.
+  assert.ok(c.posix.endsWith(` STRAND_ELECTRON_PROFILE='${join(p, '.electron').replace(/'/g, "'\\''")}' npm run app`), c.posix);
+  assert.ok(c.powershell.includes(`$env:STRAND_ELECTRON_PROFILE='${join(p, '.electron').replace(/'/g, "''")}'`), c.powershell);
+  for (const s of [c.posix, c.powershell]) assert.ok(!/cockpit|DRY_OPEN|NO_OPEN/.test(s), s);
   assert.ok(c.powershell.startsWith(`$env:STRAND_WORKSPACE='${p.replace(/'/g, "''")}'; `), c.powershell);
   // The config folder moves through STRAND_CONFIG_DIR, so the terminals keep the real APPDATA and XDG_CONFIG_HOME.
   assert.ok(c.powershell.includes(`$env:STRAND_CONFIG_DIR='${join(p, '.config').replace(/'/g, "''")}'`), c.powershell);
   assert.ok(c.posix.includes(` STRAND_CONFIG_DIR='${join(p, '.config').replace(/'/g, "'\\''")}' `), c.posix);
   for (const s of [c.posix, c.powershell]) assert.ok(!/APPDATA|XDG_CONFIG_HOME/.test(s), s);
-  assert.ok(c.powershell.endsWith("; node src/cli/strand.ts cockpit --port 0 --no-open"), c.powershell);
+  assert.ok(c.powershell.endsWith('; npm run app'), c.powershell);
   // The demo's sessions load the plugin from this checkout, so its commands and hooks work without setup.
   const root = join(import.meta.dirname, '..');
   assert.ok(c.posix.includes(` STRAND_PLUGIN_DIR='${root.replace(/'/g, "'\\''")}' `), c.posix);

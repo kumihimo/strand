@@ -15,6 +15,13 @@ export const PROTOCOL = 1;
  */
 export const FROZEN_OPS: readonly string[] = ['list', 'end'];
 
+/**
+ * A frame the host sends on its own, with no request id, to a control client that asked for them with
+ * `watch`. A client that never watches is sent none, so an older client never sees one. `ended`: a session's
+ * process has exited.
+ */
+export type HostEvent = { t: 'ended'; terminalId: string };
+
 /** The largest frame body in bytes. A declared length over it closes the connection. */
 export const MAX_FRAME = 256 * 1024;
 
@@ -26,6 +33,13 @@ export type Frame = { type: 0; json: unknown } | { type: 1; data: Buffer };
 
 /** A protocol fault: bad framing, a bad handshake step or a failed proof. */
 export class ProtocolError extends Error {}
+
+/** No answer within the handshake limit: the other side took the connection and said nothing (a hung host). */
+export class HandshakeTimeoutError extends ProtocolError {
+  constructor() {
+    super('handshake timed out');
+  }
+}
 
 /** Frame a JSON value: 4-byte big-endian body length, type byte 0, the UTF-8 body. */
 export function encodeJson(obj: unknown): Buffer {
@@ -189,7 +203,7 @@ export function validRole(role: unknown): role is string {
 async function guarded<T>(socket: Socket, timeoutMs: number, body: () => Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new ProtocolError('handshake timed out')), timeoutMs);
+    timer = setTimeout(() => reject(new HandshakeTimeoutError()), timeoutMs);
   });
   try {
     return await Promise.race([body(), limit]);

@@ -909,7 +909,7 @@ test('a GitHub outage warns once and keeps local facts', { skip }, async () => {
   const { m, errs } = forgeSetup([['pr:acme/app#4'], ['pr:acme/app#5']], { host: 'github.com', github: { findPullForBranch: down, ciState: down } });
   const { cards } = await m.board();
   assert.equal(errs.length, 1, errs.join('\n'));
-  assert.match(errs[0]!, /^strand cockpit: GitHub unavailable: gh is not signed in: run gh auth login$/);
+  assert.match(errs[0]!, /^strand: GitHub unavailable: gh is not signed in: run gh auth login$/);
   for (const c of cards) assert.equal(c.ciUnknown, true);
 });
 
@@ -923,7 +923,7 @@ test('a failure before a forge is picked does not name Gitea', { skip }, async (
   });
   await m.board();
   assert.deepEqual(calls, { gitea: 0, github: 0 });
-  assert.deepEqual(errs, ['strand cockpit: forge unavailable: git remote get-url failed']);
+  assert.deepEqual(errs, ['strand: forge unavailable: git remote get-url failed']);
 });
 
 test('a bead on an unsupported host makes no forge call', { skip }, async () => {

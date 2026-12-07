@@ -14,6 +14,7 @@ import { appServerPort, startAppServer, type AppServer } from '../src/cockpit/ap
 import {
   cockpitOrigin,
   cookieDetails,
+  devUiOrigin,
   errorPage,
   nativeThemeSource,
   navigationAllowed,
@@ -59,6 +60,8 @@ let win: BrowserWindow | undefined;
 let server: AppServer | undefined;
 /** The key the window's cookie carries; made once per launch and kept in memory only. */
 let key: string | undefined;
+/** A development app's Vite origin (STRAND_UI_DEV_URL), which the window loads instead of the server's. */
+let devOrigin: string | undefined;
 /** The server has been closed for a quit. */
 let serverClosed = false;
 let updates: Updates | undefined;
@@ -101,7 +104,7 @@ function createWindow(): BrowserWindow {
     return { action };
   });
   const guard = (e: { preventDefault(): void }, url: string) => {
-    if (!server || !navigationAllowed(url, server.port)) e.preventDefault();
+    if (!server || !navigationAllowed(url, server.port, devOrigin)) e.preventDefault();
   };
   wc.on('will-navigate', guard);
   wc.on('will-redirect', guard);
@@ -129,9 +132,9 @@ function createWindow(): BrowserWindow {
 
 async function openCockpit(port: number, k: string): Promise<void> {
   const ses = session.fromPartition('strand');
-  await ses.cookies.set(cookieDetails(port, k));
+  await ses.cookies.set(cookieDetails(port, k, devOrigin));
   const w = win ?? createWindow();
-  await w.loadURL(`${cockpitOrigin(port)}/`);
+  await w.loadURL(`${devOrigin ?? cockpitOrigin(port)}/`);
 }
 
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -147,6 +150,7 @@ async function startServer(): Promise<void> {
   else process.env.STRAND_DEV = '1';
   const k = newToken();
   try {
+    devOrigin = devUiOrigin(process.env, { packaged: app.isPackaged });
     const ctx = buildCtx(process.env);
     server = await startAppServer({
       ctx,
@@ -157,7 +161,6 @@ async function startServer(): Promise<void> {
       // PATH, a packaged app's under the Node its host copy carries (ADR 0037).
       hostNode: process.env.STRAND_NODE || (app.isPackaged ? undefined : 'node'),
       hostEnv: serverEnv(process.env, { packaged: app.isPackaged }),
-      onQuit: () => app.quit(),
     });
   } catch (e) {
     return showError(`The cockpit server could not start: ${reasonOf(e)}`);
@@ -228,7 +231,7 @@ function sendToPage(m: PageMessage): void {
 /** A window action the page's menu bar asked for: only from the cockpit page in our window, only a listed name. */
 function onRun(e: Electron.IpcMainEvent, name: unknown): void {
   if (!win || e.sender !== win.webContents || !server) return;
-  if (!navigationAllowed(e.senderFrame?.url ?? '', server.port)) return;
+  if (!navigationAllowed(e.senderFrame?.url ?? '', server.port, devOrigin)) return;
   if (!mainCommandAllowed(name, { packaged: app.isPackaged })) return;
   runCommand(name);
 }

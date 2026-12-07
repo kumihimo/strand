@@ -10,7 +10,7 @@ export class ApiError extends Error {
   }
 }
 
-export const SESSION_EXPIRED = 'Session expired — reopen the link printed by strand cockpit';
+export const SESSION_EXPIRED = 'Session expired: quit and reopen the Strand app';
 
 /** Map a failed HTTP response (or network failure, status 0) to an ApiError. */
 export function errorFromResponse(status: number, bodyText: string): ApiError {

@@ -22,6 +22,7 @@ export function inProcess(t: Terminals): CockpitTerminals {
     attach: async (id, onData, onExit) => t.attach(id, onData, onExit),
     host: async () => ({ running: true, version: 'test', readOnly: false }),
     endHost: async () => true,
+    killHost: async () => false,
     close: () => {},
   };
 }

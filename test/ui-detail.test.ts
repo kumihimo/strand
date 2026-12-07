@@ -119,10 +119,8 @@ test('previewKind and defaultPreview', () => {
   assert.equal(defaultPreview({ kept: [], scratch: [], transcripts: [] }), undefined);
 });
 
-test('openResultText reports a dry run with the target', () => {
-  assert.equal(openResultText({ ok: true, dryRun: true, target: '/w/a.html' }, 'a.html'), 'Would open /w/a.html');
-  assert.equal(openResultText({ ok: true }, 'a.html'), 'Opened a.html');
-  assert.equal(openResultText(undefined, 'a.html'), 'Opened a.html');
+test('openResultText names the opened file', () => {
+  assert.equal(openResultText('a.html'), 'Opened a.html');
 });
 
 const ACCEPT = '- [x] Plans list (check: npm test) (verified: 12 passed)\n- [ ] Unknown plan 404s (check: make test)\n- [ ] No check here';

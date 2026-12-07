@@ -15,6 +15,7 @@ import { BdError } from '../src/core/bd.ts';
 import { Terminals, type SpawnPty } from '../src/host/terminals.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 import { inProcess } from './fixtures/terminals.ts';
+import { clearNeedsYou, markNeedsYou, recordStart } from '../src/core/sessions.ts';
 
 const TOKEN = 'd'.repeat(64);
 const H = { 'x-strand-key': TOKEN };
@@ -106,13 +107,12 @@ test('POST /api/open refuses bad targets without launching, opens good ones', as
   await s.close();
 });
 
-test('STRAND_COCKPIT_DRY_OPEN=1 returns the target without launching', async () => {
+test('STRAND_COCKPIT_DRY_OPEN is gone: with it set, open still launches (ADR 0036)', async () => {
   const { env } = setup();
   const opened: string[] = [];
   const s = await app({ ...env, STRAND_COCKPIT_DRY_OPEN: '1' }, {}, opened);
-  assert.deepEqual((await post(s, '/api/open', { url: 'https://a.test/x' })).json(), { ok: true, target: 'https://a.test/x', dryRun: true });
-  assert.equal((await post(s, '/api/open', { url: 'file:///x' })).statusCode, 400);
-  assert.deepEqual(opened, []);
+  assert.deepEqual((await post(s, '/api/open', { url: 'https://a.test/x' })).json(), { ok: true });
+  assert.deepEqual(opened, ['https://a.test/x']);
   await s.close();
 });
 
@@ -243,6 +243,30 @@ test('approve and request-changes type a line into the bead live terminal and re
     ['t-1', 'Spec approved. Start Build.\r'],
     ['t-1', 'Changes requested: tighten criterion 2\r'],
   ]);
+  await s.close();
+});
+
+test('approve and request-changes type nothing while a session of the bead shows a Claude Code dialog', async () => {
+  const { env } = setup();
+  const trackerDir = buildCtx(env).config.trackerDir;
+  recordStart(trackerDir, { sessionId: 's-plan', beadId: 't-1' });
+  markNeedsYou(trackerDir, 's-plan', new Date(), true);
+  const { terminals, written } = liveTerminals();
+  const errs: string[] = [];
+  const { beads, notes, comments } = recorder([row('t-1')]);
+  const s = await appWith(env, beads, terminals, errs);
+  const c = await post(s, '/api/beads/t-1/request-changes', { note: 'tighten' });
+  assert.deepEqual([c.statusCode, c.json()], [200, { ok: true, typed: 0 }]);
+  assert.equal(comments.length, 1, 'the request is still written');
+  const a = await post(s, '/api/beads/t-1/approve', {});
+  assert.deepEqual([a.statusCode, a.json()], [200, { approved: true, typed: 0 }]);
+  assert.equal(notes.length, 2, 'the approval is still written');
+  assert.deepEqual(written, [], 'Enter would answer the dialog');
+  assert.match(errs.join('\n'), /t-1 shows a Claude Code dialog/);
+  // The dialog is answered: lines are typed again.
+  clearNeedsYou(trackerDir, 's-plan');
+  await post(s, '/api/beads/t-1/request-changes', { note: 'again' });
+  assert.deepEqual(written, [['t-1', 'Changes requested: again\r']]);
   await s.close();
 });
 

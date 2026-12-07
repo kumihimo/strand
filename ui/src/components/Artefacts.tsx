@@ -29,7 +29,7 @@ export function Artefacts({ beadId, artefacts, onError }: P) {
 
   const open = (f: ArtefactFile) => {
     setResult(undefined);
-    openTarget({ path: f.relPath, beadId }).then((r) => setResult(openResultText(r, f.name)), onError);
+    openTarget({ path: f.relPath, beadId }).then(() => setResult(openResultText(f.name)), onError);
   };
 
   const tile = (f: ArtefactFile) => (

@@ -13,6 +13,7 @@ import { _electron, type ElectronApplication, type Page } from 'playwright-core'
 import { findHost } from '../../src/host/launch.ts';
 import { readHostFile } from '../../src/host/hostfile.ts';
 import { hostDir, hostFile } from '../../src/host/paths.ts';
+import { END_ANSWER_MS } from '../../src/host/client.ts';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 export const VERSION = (JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string }).version;
@@ -84,6 +85,8 @@ export function sandbox(extra: NodeJS.ProcessEnv = {}): Sandbox {
     GIT_COMMITTER_NAME: 'Strand E2E',
     GIT_COMMITTER_EMAIL: 'e2e@strand.invalid',
     BD_NON_INTERACTIVE: '1',
+    BD_DISABLE_METRICS: '1',
+    DOLT_ROOT_PATH: home,
     STRAND_WORKSPACE: ws,
     STRAND_CONFIG_DIR: configDir,
     STRAND_CLAUDE_PATH: fakeClaude,
@@ -158,7 +161,8 @@ export async function stopHost(s: Sandbox, knownPid?: number): Promise<void> {
     if (!host) continue;
     pids.add(host.pid);
     const c = await withTimeout(findHost(s.configDir, env, 'linux')).catch(() => undefined);
-    await (c ? withTimeout(c.request('end')) : undefined)?.catch(() => undefined);
+    // End host answers once the sessions have ended, which can take longer than a request's default 10 s.
+    await (c ? withTimeout(c.request('end', {}, END_ANSWER_MS), END_ANSWER_MS + 1000) : undefined)?.catch(() => undefined);
     c?.close();
   }
   for (const pid of pids) {

@@ -7,6 +7,7 @@ import { BdError } from '../core/bd.ts';
 import { ActionError } from '../core/bead-rules.ts';
 import { BEAD_ID, createBead } from '../core/create-bead.ts';
 import { releaseClaim } from '../core/release.ts';
+import { dialogOpen } from '../core/sessions.ts';
 import { StaleEditError, beadVersion, editBead, editProblem, type BeadEdit } from '../core/edit-bead.ts';
 import type { RepoCache } from '../core/repos.ts';
 import { checkUrl, contentTypeFor, resolveArtefact } from './actions.ts';
@@ -56,10 +57,18 @@ export function registerActionRoutes(
   app.get('/api/repos', async () => repos.list());
   app.post('/api/repos/refresh', async () => repos.refresh());
 
-  /** Type a line into the bead's live terminals. The gate is already written, so a failure here is logged and counts as 0. */
+  /**
+   * Type a line into the bead's live terminals. The gate is already written, so a failure here is logged and counts
+   * as 0. Nothing is typed while a session of the bead shows a Claude Code dialog: Enter would answer it, and on a
+   * plan approval that approves the plan.
+   */
   const typeInto = async (id: string, line: string): Promise<number> => {
     if (!terminals) return 0;
     try {
+      if (dialogOpen(ctx.config.trackerDir, id)) {
+        ctx.err(`cockpit: ${id} shows a Claude Code dialog, so nothing was typed into its terminal`);
+        return 0;
+      }
       return await terminals.typeLine(id, line);
     } catch (e) {
       ctx.err(`cockpit: could not type into the terminal: ${e instanceof Error ? e.message : String(e)}`);
@@ -213,7 +222,6 @@ export function registerActionRoutes(
     } catch (e) {
       return reply.code(400).send({ error: e instanceof Error ? e.message : 'refused' });
     }
-    if (ctx.env.STRAND_COCKPIT_DRY_OPEN === '1') return { ok: true, target, dryRun: true };
     try {
       await openTarget(target, opener);
     } catch {

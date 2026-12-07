@@ -17,6 +17,7 @@ import { PROTOCOL, serverHandshake } from '../src/host/protocol.ts';
 import { TerminalBusyError, TerminalLimitError } from '../src/host/terminals.ts';
 import { recordStart, sessionsFor } from '../src/core/sessions.ts';
 import { baseEnv, runWith } from './fixtures/env.ts';
+import { killHosts } from './fixtures/hosts.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
@@ -67,19 +68,7 @@ function sandbox(t: TestContext, extraEnv: NodeJS.ProcessEnv = {}): Sandbox {
     ...extraEnv,
   };
   const pids = new Set<number>();
-  t.after(() => {
-    const kill = (pid: number, group: boolean) => {
-      try {
-        if (group && posix) process.kill(-pid, 'SIGKILL');
-        else process.kill(pid, 'SIGKILL');
-      } catch {
-        // Already gone.
-      }
-    };
-    const info = readHostFile(hostFile(configDir));
-    for (const pid of [...hostPids(configDir), ...(info ? [info.pid] : []), ...pids]) kill(pid, false);
-    for (const e of readJournal(journalFile(configDir))) kill(e.pgid ?? e.pid, true);
-  });
+  t.after(() => killHosts(configDir, pids));
   return { configDir, trackerDir, root, cwd, env, pids };
 }
 
@@ -186,6 +175,8 @@ test('HostTerminals reconnects once when its control connection closed', async (
   t.after(() => ht.close());
   await ht.start({ beadId: 'b-1', cwd: sb.cwd, mode: 'work' });
   const first = readHostFile(hostFile(sb.configDir))!;
+  // On win32 the session can outlive its killed host, and the next host's sweep drops it from the journal.
+  for (const e of readJournal(journalFile(sb.configDir))) sb.pids.add(e.pid);
   process.kill(first.pid, 'SIGKILL');
   await until(() => !alive(first.pid));
   const c = await ensureHost({ configDir: sb.configDir, root: sb.root, env: sb.env });
@@ -597,21 +588,7 @@ test('a dev cockpit starts and finds its own host, apart from the installed app\
   const sb = sandbox(t);
   const devEnv = { ...sb.env, STRAND_DEV: '1' };
   const devDir = join(sb.configDir, 'dev');
-  t.after(() => {
-    const info = readHostFile(hostFile(devDir));
-    try {
-      if (info) process.kill(info.pid, 'SIGKILL');
-    } catch {
-      // Already gone.
-    }
-    for (const e of readJournal(journalFile(devDir))) {
-      try {
-        process.kill(posix ? -(e.pgid ?? e.pid) : e.pid, 'SIGKILL');
-      } catch {
-        // Already gone.
-      }
-    }
-  });
+  t.after(() => killHosts(devDir));
   const installed = await ensureHost({ configDir: sb.configDir, root: sb.root, env: sb.env });
   t.after(() => installed.close());
   const dev = await ensureHost({ configDir: sb.configDir, root: sb.root, env: devEnv });

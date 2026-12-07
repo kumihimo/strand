@@ -31,7 +31,7 @@ test('AT-1 every config value is listed with its file value, effective value and
     v.fields.map((f) => f.key),
     [
       'workspaceRoot', 'trackerDir', 'docsRepo', 'giteaUrl', 'wip.build', 'wip.review', 'wip.mode', 'artefactsVcs',
-      'branchPrefix', 'claudePath', 'butPath', 'ghPath', 'claudeModel', 'claudeEffort', 'claudePermissionMode', 'cockpit.window', 'cockpit.maxSessions',
+      'branchPrefix', 'claudePath', 'butPath', 'ghPath', 'claudeModel', 'claudeEffort', 'claudePermissionMode', 'cockpit.maxSessions',
     ],
   );
   assert.deepEqual(SETTING_KEYS, v.fields.map((f) => f.key));
@@ -43,8 +43,7 @@ test('AT-1 every config value is listed with its file value, effective value and
   assert.equal(field(v, 'wip.review').effective, 3);
   assert.equal(field(v, 'wip.mode').effective, 'refuse');
   assert.equal(field(v, 'claudeModel').file, 'opus');
-  assert.equal(field(v, 'cockpit.window').effective, 'app');
-  assert.equal(field(v, 'cockpit.window').restart, true);
+  assert.equal(field(v, 'cockpit.maxSessions').restart, true);
   assert.deepEqual(field(v, 'wip.mode').choices, ['warn', 'refuse']);
   for (const f of v.fields) assert.equal(f.envVar, undefined, f.key);
   void dir;
@@ -59,9 +58,10 @@ test('AT-1 a missing file lists every value with its default', () => {
 });
 
 test('AT-2 a valid patch is saved to the config path, unknown keys are kept', () => {
-  const { path, opts } = sandbox({ workspaceRoot: '/w', futureKey: { a: 1 }, wip: { build: 3, review: 3, mode: 'warn' } });
+  // cockpit.window is no setting any more (ADR 0036), but an old file's value is kept like any unknown key.
+  const { path, opts } = sandbox({ workspaceRoot: '/w', futureKey: { a: 1 }, wip: { build: 3, review: 3, mode: 'warn' }, cockpit: { window: 'tab' } });
   const v = writeSettings(
-    { 'wip.build': 5, 'wip.mode': 'refuse', 'cockpit.window': 'tab', 'cockpit.maxSessions': 6, branchPrefix: 'kmg', claudeEffort: 'high', giteaUrl: 'https://git.example' },
+    { 'wip.build': 5, 'wip.mode': 'refuse', 'cockpit.maxSessions': 6, branchPrefix: 'kmg', claudeEffort: 'high', giteaUrl: 'https://git.example' },
     opts,
   );
   const saved = JSON.parse(readFileSync(path, 'utf8'));
@@ -103,7 +103,6 @@ test('invalid values are refused with a message per field, and the file is left 
     claudeEffort: 'huge',
     claudePermissionMode: 'plan',
     artefactsVcs: 'svn',
-    'cockpit.window': 'popup',
     branchPrefix: '-x',
     giteaUrl: 'ftp://x',
     workspaceRoot: 'relative/dir',
@@ -147,6 +146,8 @@ test('an unknown key is refused without echoing it, and nothing is written', () 
     assert.ok(!e.message.includes('__proto__x'));
     return true;
   });
+  // cockpit.window went with strand cockpit (ADR 0036).
+  assert.throws(() => writeSettings({ 'cockpit.window': 'tab' }, opts), SettingsError);
   assert.equal(readFileSync(path, 'utf8'), before);
 });
 

@@ -2,7 +2,7 @@ import { mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import {
-  ARTEFACTS_VCS, COCKPIT_WINDOWS, ENV_PREFIX, LEGACY_ENV_PREFIX, WIP_MODES, configPath, homeDir, loadConfig, readRawConfig,
+  ARTEFACTS_VCS, ENV_PREFIX, LEGACY_ENV_PREFIX, WIP_MODES, configPath, homeDir, loadConfig, readRawConfig,
   type Config, type ConfigOptions,
 } from './config.ts';
 import { CLAUDE_DEFAULT, CLAUDE_EFFORTS, CLAUDE_PERMISSION_MODES, isClaudeEffort, isClaudeModel } from './naming.ts';
@@ -103,7 +103,6 @@ const SPECS: readonly Spec[] = [
     key: 'claudePermissionMode', label: 'Claude permission mode', kind: 'choice', choices: CLAUDE_PERMISSION_MODES,
     env: 'CLAUDE_PERMISSION_MODE', restart: false, check: oneOf(CLAUDE_PERMISSION_MODES), effective: (c) => c.claudePermissionMode,
   },
-  { key: 'cockpit.window', label: 'Cockpit opens in', kind: 'choice', choices: COCKPIT_WINDOWS, env: 'COCKPIT_WINDOW', restart: true, check: oneOf(COCKPIT_WINDOWS), effective: (c) => c.cockpit.window },
   { key: 'cockpit.maxSessions', label: 'Most live terminals', kind: 'number', env: 'COCKPIT_MAX_SESSIONS', restart: true, check: wholeNumber(1, 32), effective: (c) => c.cockpit.maxSessions },
 ];
 
@@ -239,7 +238,7 @@ function writeAtomic(file: string, text: string): void {
 
 /**
  * Copy the values that apply at once from `next` into `cfg`, in place, so every holder of `cfg` sees them.
- * The values marked `restart` (folders, Gitea, the cockpit's window and terminal limit) keep their start values.
+ * The values marked `restart` (folders, Gitea, the cockpit's terminal limit) keep their start values.
  */
 export function applyLiveSettings(cfg: Config, next: Config): void {
   cfg.wip = { ...next.wip };
