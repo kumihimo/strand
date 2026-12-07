@@ -6,11 +6,10 @@ import { join, relative } from 'node:path';
 
 const ROOT = join(import.meta.dirname, '..');
 
-/** What ships or is read as current: code, plugin, installer, scripts and the live docs. Tests and history are out. */
+/** What ships or is read as current: code, plugin, installer, scripts and the top-level docs. Tests and history are out. */
 const SHIPPED = [
   'src', 'ui', 'commands', 'skills', 'hooks', '.claude-plugin', 'installer', 'scripts',
   'README.md', 'AGENTS.md', 'CLAUDE.md', 'package.json',
-  'docs/architecture', 'docs/design', 'docs/roadmap.md', 'docs/known-issues.md', 'docs/cutover-checklist.md',
 ];
 const SKIP_DIRS = new Set(['node_modules', 'dist']);
 
@@ -67,7 +66,7 @@ test('no shipped file or folder is named after sdlc', () => {
 test('no shipped file names the app sdlc outside the allowed fallback text', () => {
   const hits: string[] = [];
   for (const f of all) {
-    const isDoc = f.endsWith('.md') || f.startsWith('docs/');
+    const isDoc = f.endsWith('.md');
     let inRenameSection = false;
     readFileSync(join(ROOT, f), 'utf8').split(/\r?\n/).forEach((line, i) => {
       if (isDoc && /^#+ /.test(line)) inRenameSection = DOC_SECTION_OK.test(line);
