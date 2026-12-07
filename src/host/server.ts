@@ -74,6 +74,8 @@ class Refusal extends Error {
 
 const str = (v: unknown): v is string => typeof v === 'string';
 
+/** How long the answer to `end` may take to reach the client before the host stops anyway. */
+const END_FLUSH_MS = 1000;
 const CONTROL_OPS: readonly string[] = ['ping', 'list', 'end', 'start', 'stop', 'typeLine', 'write', 'resize', 'watch'];
 /** The message ops, for the `session` role only (RFC 0005 section 8). */
 const SESSION_OPS: readonly string[] = ['list_sessions', 'send_message', 'read_inbox'];
@@ -308,12 +310,18 @@ export function createHostServer(o: HostServerOptions): HostServer {
     }
   }
 
-  /** Write the answer to `end`, then tell the host it may stop; also when the connection has gone. */
+  /**
+   * Write the answer to `end` and finish the connection, then tell the host it may stop; also when the connection
+   * has gone. The host exits at once after this, and a Windows pipe destroyed with the answer still unread can lose
+   * it. Finishing the connection waits there until the client has read it, for END_FLUSH_MS at most.
+   */
   function answerEnd(socket: Socket, res: Res): void {
     let told = false;
+    let limit: NodeJS.Timeout | undefined;
     const tell = () => {
       if (told) return;
       told = true;
+      clearTimeout(limit);
       try {
         o.onEndAnswered?.();
       } catch (e) {
@@ -321,8 +329,10 @@ export function createHostServer(o: HostServerOptions): HostServer {
       }
     };
     if (socket.destroyed) return tell();
+    limit = setTimeout(tell, END_FLUSH_MS);
+    socket.once('close', tell);
     try {
-      socket.write(encodeJson(res), () => tell());
+      socket.end(encodeJson(res), () => tell());
     } catch {
       tell();
     }

@@ -467,7 +467,29 @@ test('end refuses starts at once, answers the counts once the sessions are ended
   const r = await ending;
   assert.deepEqual([r.ok, r.ended, r.killed], [true, 2, 1]);
   await until(() => answered === 1);
+});
+
+test('end with an extra key is refused and ends nothing', async (t) => {
+  let ends = 0;
+  const h = await setup(t, { onEnd: () => ends++ });
+  const c = await h.connect();
   assert.equal((await c.request('end', { extra: 1 })).code, 'invalid');
+  assert.equal(ends, 0);
+});
+
+// The host exits right after the answer. Destroying the connection with the answer still unread can lose it on a
+// Windows pipe, so the host finishes the connection instead, which waits there until the client has read it.
+test('the answer to end is the last thing on its connection: the host finishes it before it is asked to stop', async (t) => {
+  let answered = 0;
+  const h = await setup(t, { onEnd: () => {}, onEndAnswered: () => answered++ });
+  const c = await h.connect();
+  const r = await c.request('end', {}, 5000);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  // Nothing here closes the client: only the host finishing its side does.
+  await until(() => c.closed);
+  await until(() => answered === 1);
+  await new Promise((r2) => setTimeout(r2, 50));
+  assert.equal(answered, 1);
 });
 
 test('a control client of another protocol may only list and end', async (t) => {
