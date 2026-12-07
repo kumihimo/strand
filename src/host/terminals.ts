@@ -8,7 +8,10 @@ import { Ring } from './ring.ts';
 import { MAX_INPUT_BYTES, TerminalBusyError, TerminalInputError, TerminalLimitError, oneLine, type TerminalInfo, type TerminalMode } from './terminal-api.ts';
 
 export type PtyProcess = {
+  /** The child's process id. 0 until it is known: on Windows node-pty starts the process a moment after spawn. */
   pid: number;
+  /** Call `cb` once with the pid when it becomes known after the spawn. Absent when it is always known at once. */
+  onPid?(cb: (pid: number) => void): void;
   write(data: string): void;
   resize(cols: number, rows: number): void;
   kill(): void;
@@ -39,6 +42,8 @@ const QUIT_PRESSES = 6;
 const ANSI = /\x1b\[[0-9;?<>=]*[ -\/]*[@-~]|\x1b\][^\x07]*\x07/g;
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
+/** How often the adapter looks for a pid that node-pty did not have at spawn. */
+const PID_POLL_MS = 20;
 
 /**
  * On Windows, node-pty 1.2.0-beta.19 (as 1.1.0 before it) frees the conout worker thread and the pseudoconsole only inside
@@ -137,8 +142,23 @@ export async function loadNodePty(deps: LoadNodePtyDeps = {}): Promise<{ spawn: 
           exited = true;
           if (!killed) releaseWindowsConsole(p);
         });
+        // On Windows, node-pty from 1.2.0 starts the process only once its output worker is connected, so the pid
+        // is 0 when spawn returns. It has no public event for that moment: look until it is there, or the child ends.
+        const pidCbs: ((pid: number) => void)[] = [];
+        if (!(p.pid > 0)) {
+          const look = setInterval(() => {
+            if (exited || killed) return clearInterval(look);
+            if (!(p.pid > 0)) return;
+            clearInterval(look);
+            for (const cb of pidCbs.splice(0)) cb(p.pid);
+          }, PID_POLL_MS);
+          look.unref?.();
+        }
         return {
-          pid: p.pid,
+          get pid() {
+            return p.pid > 0 ? p.pid : 0;
+          },
+          onPid: (cb) => void pidCbs.push(cb),
           write: (d) => p.write(d),
           resize: (c, r) => p.resize(c, r),
           kill: () => {
@@ -147,7 +167,7 @@ export async function loadNodePty(deps: LoadNodePtyDeps = {}): Promise<{ spawn: 
             if (killed) {
               // The first kill did not take: end the child itself. Still before its exit, so the pid is its own.
               try {
-                process.kill(p.pid);
+                if (p.pid > 0) process.kill(p.pid);
               } catch {
                 // Already gone.
               }
@@ -212,6 +232,7 @@ export class Terminals {
     env: NodeJS.ProcessEnv;
     onEnded?: (t: EndedTerminal) => void;
     onExited?: (t: EndedTerminal) => void;
+    onPidKnown?: () => void;
   };
   readonly #entries = new Map<string, Entry>();
   #maxSessions: number;
@@ -229,6 +250,8 @@ export class Terminals {
     onEnded?: (t: EndedTerminal) => void;
     /** Called once per terminal when its process has exited, after onEnded. A killAll does not call it. */
     onExited?: (t: EndedTerminal) => void;
+    /** Called when a live terminal's pid becomes known after its start: `liveSessions` has it from then on. */
+    onPidKnown?: () => void;
   }) {
     this.#o = {
       spawn: o.spawn,
@@ -240,6 +263,7 @@ export class Terminals {
       env: o.env ?? process.env,
       onEnded: o.onEnded,
       onExited: o.onExited,
+      onPidKnown: o.onPidKnown,
     };
     this.#maxSessions = o.maxSessions;
   }
@@ -359,6 +383,14 @@ export class Terminals {
     }
     this.#entries.set(entry.info.id, entry);
 
+    pty.onPid?.(() => {
+      if (entry.info.exited) return;
+      try {
+        this.#o.onPidKnown?.();
+      } catch (err) {
+        console.error(`strand: recording a terminal's pid failed: ${oneLine(err)}`);
+      }
+    });
     pty.onData((d) => {
       const chunk = Buffer.from(d, 'utf8');
       entry.ring.push(chunk);

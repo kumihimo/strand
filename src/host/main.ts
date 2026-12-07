@@ -307,6 +307,8 @@ export async function main(argv: string[]): Promise<void> {
       records.onEnded(t);
     },
     onExited: records.onExited,
+    // On Windows the pid comes a moment after the start: the journal entry written at the start has none.
+    onPidKnown: () => sessionsChanged(),
   });
 
   /** This host's live sessions as journal entries. */
