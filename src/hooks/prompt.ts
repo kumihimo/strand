@@ -10,6 +10,7 @@ import { beadBranch, isSafeRepoName, repoOf } from '../core/naming.ts';
 import { assertSafeSegment, beadForSession, recordStart } from '../core/sessions.ts';
 import { appTitleAsk, appTitleStale, bound, describeBead, ensureIndexed, findBead, isBead, logError, sameFolder, stageChangeLine, titleOf } from './common.ts';
 import type { HookDeps, HookResult } from './common.ts';
+import { promptContext } from './messages.ts';
 import { clearWaiting } from './needs-you.ts';
 
 export type PromptInput = { session_id: string; prompt: string; cwd?: string };
@@ -24,6 +25,14 @@ const NO_ID =
 export async function onUserPromptSubmit(input: PromptInput, deps: HookDeps, env: NodeJS.ProcessEnv = process.env): Promise<HookResult> {
   // The engineer answered: the session no longer waits.
   clearWaiting(deps, input.session_id, 'UserPromptSubmit');
+  const result = await route(input, deps, env);
+  // Messages from other sessions go into this prompt's context, after the workflow's own (RFC 0005 section 8).
+  const messages = await deps.messages?.();
+  if (!messages) return result;
+  return { ...result, additionalContext: [result.additionalContext, promptContext(messages)].filter(Boolean).join('\n\n') };
+}
+
+async function route(input: PromptInput, deps: HookDeps, env: NodeJS.ProcessEnv): Promise<HookResult> {
   const m = /^\s*\/(?:strand:|sdlc:)?work(?:\s+(\S+)|\s*$)/.exec(input.prompt ?? '');
   if (!m) return onPrompt(input, deps);
   if (m[1] !== undefined) return work(input, m[1], deps, env);

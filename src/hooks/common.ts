@@ -48,6 +48,11 @@ export type HookDeps = {
   /** Kick off archiving in a detached process and return at once. */
   startArchive(): void;
   now(): Date;
+  /**
+   * Take the messages other sessions sent this one, framed, from the session host (RFC 0005 section 8); undefined
+   * when there are none or the host is out of reach. Optional: a session the host did not start has none.
+   */
+  messages?(): Promise<string[] | undefined>;
 };
 
 /** Detached `strand archive`, so a hook exit can never interrupt a git operation mid-way. */
@@ -94,6 +99,7 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HookDeps {
     stackHeads: async (dir) => (await import('../core/but.ts')).butStackHeads(dir, { timeoutMs: 3000 }),
     startArchive: () => spawnArchive(env),
     now: () => new Date(),
+    messages: async () => (await import('./messages.ts')).takeMessages(env),
   };
 }
 

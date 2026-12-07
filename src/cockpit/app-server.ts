@@ -33,8 +33,6 @@ export type AppServerOptions = {
   hostNode?: string;
   /** The session host's environment; defaults to `ctx.env`. */
   hostEnv?: NodeJS.ProcessEnv;
-  /** Called by POST /api/quit. Without it there is no quit route. */
-  onQuit?: () => void;
   /** Runs bd to create a fresh install's tracker; defaults to the bundled bd. */
   bd?: BdRun;
 };
@@ -55,7 +53,7 @@ export function appServerPort(env: NodeJS.ProcessEnv): number {
  * are in progress. It runs only while this server runs.
  */
 export function cockpitQueue(ctx: Ctx, terminals: CockpitTerminals, model: Pick<Model, 'invalidate'>): WorkQueue {
-  return new WorkQueue({
+  const queue = new WorkQueue({
     file: queueFile(ctx.env, process.platform, homeDir(ctx.env)),
     limit: () => ctx.config.wip.build,
     beads: async () => (await loadSnapshot(ctx.beads)).beads,
@@ -65,6 +63,9 @@ export function cockpitQueue(ctx: Ctx, terminals: CockpitTerminals, model: Pick<
     onChange: () => model.invalidate(),
     warn: ctx.err,
   });
+  // A session that ends in the host may free a slot: tick now, not on the next 15 s tick.
+  terminals.onSessionEnded?.(() => queue.wake());
+  return queue;
 }
 
 /**
@@ -106,7 +107,7 @@ export async function startAppServer(o: AppServerOptions): Promise<AppServer> {
   const model = new Model(ctx);
   const queue = cockpitQueue(ctx, terminals, model);
   const allowedHosts: string[] = [];
-  const app = await createServer({ ctx, token: o.token, uiDir: o.uiDir, allowedHosts, model, terminals, queue, onQuit: o.onQuit });
+  const app = await createServer({ ctx, token: o.token, uiDir: o.uiDir, allowedHosts, model, terminals, queue });
   let closed: Promise<void> | undefined;
   const close = () => {
     closed ??= (async () => {

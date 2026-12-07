@@ -89,13 +89,24 @@ export function resolveTool(name: Vendored, o: ResolveOptions = {}): Resolved {
 }
 
 /**
+ * The env every bd Strand starts runs with, its own and a session's: bd's anonymous usage metrics off. bd sends
+ * them by default unless its user config or `BD_DISABLE_METRICS` says otherwise, and Strand sends nothing.
+ */
+export const BD_ENV: Readonly<Record<string, string>> = { BD_DISABLE_METRICS: '1' };
+
+/** The env a tool needs from Strand whichever copy runs: bd's is BD_ENV, the others none. */
+export function toolEnv(name: Vendored): Record<string, string> {
+  return name === 'bd' ? { ...BD_ENV } : {};
+}
+
+/**
  * Run a tool Strand may carry: the bundled copy when there is one, with its env under the caller's `env`.
- * Everything else is `run()`.
+ * Everything else is `run()`. bd always gets BD_ENV, over the caller's `env`.
  */
 export function runTool(name: Vendored, args: string[], opts: RunOptions = {}): Promise<RunResult> {
   const t = resolveTool(name);
-  if (!t.bundled) return run(name, args, opts);
-  return run(t.cmd, args, { ...opts, env: { ...t.env, ...opts.env } });
+  if (!t.bundled) return run(name, args, { ...opts, env: { ...opts.env, ...toolEnv(name) } });
+  return run(t.cmd, args, { ...opts, env: { ...t.env, ...opts.env, ...toolEnv(name) } });
 }
 
 /**

@@ -13,7 +13,7 @@ import { Terminals, type PtyProcess, type SpawnPty } from '../src/host/terminals
 import { BdError, type ListedBead } from '../src/core/bd.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 import { inProcess } from './fixtures/terminals.ts';
-import { HostSkewError, skewMessage, type CockpitTerminals } from '../src/host/client.ts';
+import { HostSkewError, NOT_ANSWERING, skewMessage, type CockpitTerminals } from '../src/host/client.ts';
 
 const TOKEN = 'e'.repeat(64);
 const COOKIE = `strand_key=${TOKEN}`;
@@ -231,6 +231,15 @@ test('POST session: a bd failure while loading the bead is 503 Beads unavailable
   const r = await s.start('t-1', { mode: 'work' });
   assert.equal(r.status, 503);
   assert.deepEqual(await r.json(), { error: 'Beads unavailable: Error: database is locked' });
+});
+
+test('POST session sends the bead title from the snapshot with the start, for the host to show on messages', async (t) => {
+  const seen: unknown[] = [];
+  const s = await setup(t, { wrap: (c) => ({ ...c, start: (o) => (seen.push(o.title), c.start(o)) }) });
+  assert.equal((await s.start('t-1', { mode: 'work' })).status, 201);
+  // A title in the request is not taken: the route reads it from the tracker.
+  assert.equal((await s.start('t-2', { mode: 'work', title: 'forged' })).status, 400);
+  assert.deepEqual(seen, ['t-1']);
 });
 
 test('POST session starts the fixed command in the bead repo folder for each mode', async (t) => {
@@ -701,4 +710,21 @@ test('POST /api/host/end with no terminals ends nothing', async (t) => {
   const s = await setup(t, { unavailable: true });
   const end = await s.api('/api/host/end', { method: 'POST' });
   assert.deepEqual(await end.json(), { ended: false });
+  const kill = await s.api('/api/host/kill', { method: 'POST' });
+  assert.deepEqual(await kill.json(), { killed: false });
+});
+
+test('POST /api/host/kill kills a host that does not answer', async (t) => {
+  let kills = 0;
+  const s = await setup(t, {
+    wrap: (c) => ({
+      ...c,
+      host: async () => ({ running: false, notAnswering: true, message: NOT_ANSWERING }),
+      killHost: async () => (kills++, true),
+    }),
+  });
+  const r = await s.api('/api/host/kill', { method: 'POST' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { killed: true });
+  assert.equal(kills, 1);
 });

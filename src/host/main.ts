@@ -11,24 +11,39 @@ import { loadConfig, type Config } from '../core/config.ts';
 import { strandVersion } from '../core/version.ts';
 import { connectHost } from './client.ts';
 import { readHostFile, removeHostFile, writeHostFile } from './hostfile.ts';
-import { pidAlive, sweepDeadHosts, writeJournal, type JournalEntry } from './journal.ts';
+import { pidAlive, recordHost, releaseHost, sweepDeadHosts, type JournalEntry } from './journal.ts';
 import { createLog } from './log.ts';
 import { ensurePrivateDir, hostDir, hostFile, journalFile, logFile, pipePath, runDir } from './paths.ts';
 import { createRecords } from './records.ts';
+import { killTree } from './kill.ts';
 import { createHostServer, type HostServer } from './server.ts';
 import { loadNodePty, oneLine, Terminals } from './terminals.ts';
 
 /** How long the host waits with no live session before it exits. */
 export const DEFAULT_IDLE_MS = 10_000;
+/** How long End host waits for the sessions it asked to stop before it kills what is left (RFC 0005 section 6). */
+export const DEFAULT_END_GRACE_MS = 10_000;
+/** The host exits this long after `end` whatever is left, so End host cannot hang. */
+export const DEFAULT_END_LIMIT_MS = 15_000;
+/** How often End host looks whether the sessions have exited. */
+const END_POLL_MS = 50;
+/** On Windows, how long End host waits for a closed terminal's processes after the grace, before it kills their tree. */
+const WIN_CLOSE_MS = 1000;
 /** How long a stop waits for terminals to exit and their transcripts to be archived. */
 const SETTLE_MS = 1500;
 /** How long the probe of a socket already in use waits for a host to answer. */
 const PROBE_MS = 2000;
 
-const USAGE = 'usage: node src/host/run.ts --config-dir <absolute dir> --root <absolute dir> [--idle-ms <ms>]';
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** The host's arguments. */
-export type HostArgs = { configDir: string; root: string; idleMs: number };
+const USAGE =
+  'usage: node src/host/run.ts --config-dir <absolute dir> --root <absolute dir> [--idle-ms <ms>] [--grace-ms <ms>] [--end-limit-ms <ms>]';
+
+/** The host's arguments. `graceMs` and `endLimitMs` are End host's wait and hard limit. */
+export type HostArgs = { configDir: string; root: string; idleMs: number; graceMs: number; endLimitMs: number };
+
+/** What `end` answers: how many sessions it ended, and how many of them it had to kill. */
+export type EndResult = { ended: number; killed: number };
 
 /** Parse the arguments, or return why they are bad. */
 export function parseArgs(argv: string[]): HostArgs | { error: string } {
@@ -36,17 +51,26 @@ export function parseArgs(argv: string[]): HostArgs | { error: string } {
   for (let i = 0; i < argv.length; i += 2) {
     const k = argv[i]!;
     const v = argv[i + 1];
-    if (!['--config-dir', '--root', '--idle-ms'].includes(k) || v === undefined || named.has(k)) return { error: `bad argument ${k}` };
+    if (!['--config-dir', '--root', '--idle-ms', '--grace-ms', '--end-limit-ms'].includes(k) || v === undefined || named.has(k)) {
+      return { error: `bad argument ${k}` };
+    }
     named.set(k, v);
   }
   const configDir = named.get('--config-dir');
   const root = named.get('--root');
   if (!configDir || !path.isAbsolute(configDir)) return { error: '--config-dir must be an absolute folder' };
   if (!root || !path.isAbsolute(root)) return { error: '--root must be an absolute folder' };
-  const idle = named.get('--idle-ms');
-  const idleMs = idle === undefined ? DEFAULT_IDLE_MS : /^\d+$/.test(idle) ? Number(idle) : NaN;
-  if (!Number.isSafeInteger(idleMs)) return { error: '--idle-ms must be a whole number of milliseconds' };
-  return { configDir: path.resolve(configDir), root: path.resolve(root), idleMs };
+  const ms = (k: string, fallback: number) => {
+    const v = named.get(k);
+    return v === undefined ? fallback : /^\d+$/.test(v) ? Number(v) : NaN;
+  };
+  const idleMs = ms('--idle-ms', DEFAULT_IDLE_MS);
+  const graceMs = ms('--grace-ms', DEFAULT_END_GRACE_MS);
+  const endLimitMs = ms('--end-limit-ms', DEFAULT_END_LIMIT_MS);
+  for (const [k, n] of [['--idle-ms', idleMs], ['--grace-ms', graceMs], ['--end-limit-ms', endLimitMs]] as const) {
+    if (!Number.isSafeInteger(n)) return { error: `${k} must be a whole number of milliseconds` };
+  }
+  return { configDir: path.resolve(configDir), root: path.resolve(root), idleMs, graceMs, endLimitMs };
 }
 
 /** Listen on `pipe`; rejects with the listen error. */
@@ -155,7 +179,7 @@ export async function main(argv: string[]): Promise<void> {
     process.stderr.write(`${args.error}\n${USAGE}\n`);
     process.exit(2);
   }
-  const { configDir, root, idleMs } = args;
+  const { configDir, root, idleMs, graceMs, endLimitMs } = args;
   const platform = process.platform;
   // The host and its sessions read the same config. A dev cockpit's host (STRAND_DEV=1) keeps its own files.
   process.env.STRAND_CONFIG_DIR = configDir;
@@ -223,9 +247,10 @@ export async function main(argv: string[]): Promise<void> {
       if (host) await step('closing the server', () => host!.close());
       for (const s of sockets) s.destroy();
       await step('closing the listener', () => new Promise<void>((resolve) => (gate.listening ? gate.close(() => resolve()) : resolve())));
-      // A session still alive after the settle stays in the journal, so the next host's sweep can end it. Before
-      // `host` is set (a signal during the start sweep) this host has no sessions and the journal is left as it is.
-      if (owned && host) await step('writing the journal', () => writeJournal(jf, before.filter((e) => pidAlive(e.pid))));
+      // A session still alive after the settle stays in the journal without this host's record, so the next host's
+      // sweep can end it; other hosts' entries stay. Before `host` is set (a signal during the start sweep) this host
+      // has no sessions and the journal is left as it is.
+      if (owned && host) await step('writing the journal', () => releaseHost(jf, hostId, before.filter((e) => pidAlive(e.pid)), log));
       // Closing the listener removed its socket file; removing the path again could delete a newer host's socket.
       if (owned) removeHostFile(hf, process.pid);
       log('exit');
@@ -259,14 +284,8 @@ export async function main(argv: string[]): Promise<void> {
   owned = true;
 
   // This process owns the pipe: settle what a dead host left before anyone is served. A host started with
-  // another environment can listen on another path; while the pid in host.json is alive, its sessions are kept.
-  const keep = [hostId];
-  const other = readHostFile(hf);
-  if (other && other.pid !== process.pid && pidAlive(other.pid)) {
-    keep.push(other.id);
-    log(`host ${other.id} named in host.json is alive (pid ${other.pid}); its sessions are not swept`);
-  }
-  await sweepDeadHosts({ dir, keepHostIds: keep, log, env: process.env, platform });
+  // another environment can listen on another path; the sweep keeps the sessions of every host still alive.
+  await sweepDeadHosts({ dir, keepHostIds: [hostId], log, env: process.env, platform });
 
   const beads = new Beads(config.trackerDir);
   const records = createRecords({
@@ -298,9 +317,65 @@ export async function main(argv: string[]): Promise<void> {
       if (platform !== 'win32') e.pgid = s.pid;
       return e;
     });
+  let ending: Promise<EndResult> | undefined;
   const arm = () => {
     clearTimeout(idle);
+    // An End host under way exits on its own, after its answer.
+    if (ending) return;
     idle = setTimeout(() => void stop(0, 'idle'), idleMs);
+  };
+
+  /** The hard limit: kill what is left without waiting, keep the survivors in the journal, and exit. */
+  const hardExit = () => {
+    log(`still running ${endLimitMs} ms after end: the hard limit, exiting`);
+    const left = host!.liveSessions();
+    for (const s of left) void killTree(s.pid, { platform, log, noWait: true });
+    try {
+      releaseHost(jf, hostId, journalEntries().filter((e) => pidAlive(e.pid)), log);
+    } catch (e) {
+      log(`writing the journal failed: ${oneLine(e)}`);
+    }
+    removeHostFile(hf, process.pid);
+    log('exit');
+    process.exit(0);
+  };
+
+  /**
+   * End host (RFC 0005 section 6), once: refuse starts, record each end and ask each session to stop as closing
+   * its terminal does, wait up to the grace, then kill what is left with its tree. The host exits after the answer
+   * (`stop`), and at the hard limit whatever is left.
+   */
+  const end = (): Promise<EndResult> => {
+    ending ??= (async () => {
+      log('ending the host on request');
+      clearTimeout(idle);
+      host!.refuseStarts();
+      setTimeout(hardExit, endLimitMs);
+      const asked = terminals!.liveSessions();
+      const ids = new Set(asked.map((s) => s.terminalId));
+      const left = () => terminals!.liveSessions().filter((s) => ids.has(s.terminalId));
+      const deadline = Date.now() + graceMs;
+      if (platform === 'win32') {
+        // Closing a pseudoconsole ends its processes at once, with no chance to clean up: first ask each session to
+        // quit as the engineer would, and give that the grace. What is left is closed after it.
+        await terminals!.typeQuit();
+        while (left().length > 0 && Date.now() < deadline) await sleep(END_POLL_MS);
+        terminals!.killAll();
+        const closed = Date.now() + WIN_CLOSE_MS;
+        while (left().length > 0 && Date.now() < closed) await sleep(END_POLL_MS);
+      } else {
+        terminals!.killAll();
+        while (left().length > 0 && Date.now() < deadline) await sleep(END_POLL_MS);
+      }
+      const stubborn = left();
+      for (const s of stubborn) {
+        log(`session ${s.sessionId} still runs after ${graceMs} ms: killing process ${s.pid} and its tree`);
+        await killTree(s.pid, { platform, log });
+      }
+      log(`ended ${asked.length} session(s), killed ${stubborn.length}`);
+      return { ended: asked.length, killed: stubborn.length };
+    })();
+    return ending;
   };
   const sessionsChanged = () => {
     if (stopping) return;
@@ -308,7 +383,7 @@ export async function main(argv: string[]): Promise<void> {
     if (entries.length === 0) arm();
     else clearTimeout(idle);
     try {
-      writeJournal(jf, entries);
+      recordHost(jf, { id: hostId, pid: process.pid }, entries, log);
     } catch (e) {
       log(`writing the journal failed: ${oneLine(e)}`);
     }
@@ -323,7 +398,8 @@ export async function main(argv: string[]): Promise<void> {
     log,
     onSessionsChanged: sessionsChanged,
     version,
-    onEnd: () => void stop(0, 'ended on request'),
+    onEnd: end,
+    onEndAnswered: () => void stop(0, 'ended on request'),
   });
   writeHostFile(hf, { protocol: 1, version, pid: process.pid, key, id: hostId, startedAt: new Date().toISOString() });
   log(`started host ${hostId}, pid ${process.pid}, version ${version}, on ${pipe}`);

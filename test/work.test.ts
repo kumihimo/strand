@@ -89,7 +89,7 @@ function workCtx(list: ListedBead[], over: Partial<Config> = {}) {
     docsRepo: join(ws, 'docs'),
     wip: { build: 3, review: 3, mode: 'warn' },
     artefactsVcs: 'none',
-    cockpit: { window: 'app', maxSessions: 4 },
+    cockpit: { maxSessions: 4 },
     ...over,
   };
   // The folder strand work loads the plugin from by default: the checkout or the app's resources/app.
@@ -264,6 +264,43 @@ test('work loads the plugin from its own folder with no STRAND_PLUGIN_DIR, so th
   }
 });
 
+test('work under the session host adds the message bridge with --mcp-config, run by this Node from the plugin folder', async () => {
+  const t = workCtx([bead('sub-a1', { status: 'in_progress' })]);
+  const bridge = join(t.app, 'src', 'host', 'mcp-bridge.ts');
+  mkdirSync(join(t.app, 'src', 'host'), { recursive: true });
+  writeFileSync(bridge, '');
+  try {
+    // Outside the host: no bridge.
+    await work(['sub-a1', '--json'], t.ctx);
+    assert.ok(!JSON.parse(t.out.pop()!).args.includes('--mcp-config'));
+
+    t.ctx.env.STRAND_HOST_PIPE = 'pipe';
+    await work(['sub-a1', '--specify', '--json'], t.ctx);
+    const args = JSON.parse(t.out.pop()!).args as string[];
+    const at = args.indexOf('--mcp-config');
+    assert.deepEqual(args.slice(at - 2, at + 4).filter((a) => a.startsWith('--')), ['--plugin-dir', '--mcp-config', '--name']);
+    assert.deepEqual(JSON.parse(args[at + 1]!), { mcpServers: { 'strand-messages': { type: 'stdio', command: process.execPath, args: [bridge] } } });
+    assert.equal(args.at(-1), '/strand:work sub-a1', 'the prompt stays last');
+    // The token never goes on a command line: the bridge inherits the session's env.
+    assert.ok(!args.join(' ').includes('TOKEN'));
+    assert.deepEqual(t.err, []);
+
+    // A plugin folder without the bridge: one warning, no flag.
+    rmSync(bridge);
+    await work(['sub-a1', '--json'], t.ctx);
+    assert.ok(!JSON.parse(t.out.pop()!).args.includes('--mcp-config'));
+    assert.deepEqual(t.err, [`warning: ${bridge} not found; messages between sessions are off`]);
+
+    // No plugin loaded: no bridge either.
+    t.err.length = 0;
+    rmSync(join(t.app, '.claude-plugin'), { recursive: true });
+    await work(['sub-a1', '--json'], t.ctx);
+    assert.ok(!JSON.parse(t.out.pop()!).args.includes('--mcp-config'));
+  } finally {
+    t.done();
+  }
+});
+
 test('work warns once and passes no flag when its own folder has no .claude-plugin', async () => {
   const t = workCtx([bead('sub-a1', { status: 'in_progress' })]);
   rmSync(join(t.app, '.claude-plugin'), { recursive: true });
@@ -281,7 +318,9 @@ test('work puts the bundled Node and bd at the front of the session PATH, and le
   try {
     t.ctx.env.PATH = '/usr/bin';
     await work(['sub-a1', '--json'], t.ctx);
-    assert.equal(JSON.parse(t.out.pop()!).env.PATH, undefined, 'nothing bundled: the PATH is not touched');
+    const first = JSON.parse(t.out.pop()!).env;
+    assert.equal(first.PATH, undefined, 'nothing bundled: the PATH is not touched');
+    assert.equal(first.BD_DISABLE_METRICS, '1', 'the bd of the session sends no usage metrics');
 
     const exe = process.platform === 'win32' ? 'node.exe' : 'node';
     for (const f of [join(t.app, 'vendor', 'node', exe), join(t.app, 'vendor', 'bd', process.platform === 'win32' ? 'bd.exe' : 'bd')]) {

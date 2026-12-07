@@ -53,6 +53,17 @@ test('findPullForBranch matches head.ref and sends auth', async () => {
   assert.equal(seen[0].auth, 'token T');
 });
 
+test('findPullForBranch finds a merged PR whose branch was deleted, by its head label', async () => {
+  // Gitea, once a merged PR's branch is deleted: head.ref becomes the PR's own ref, head.label keeps the branch.
+  const gone = (n: number, label: string) => pr(n, `refs/pull/${n}/head`, { state: 'closed', merged: true, head: { ref: `refs/pull/${n}/head`, label, sha: `sha${n}` } });
+  const { gitea } = await stub((r) => ({
+    json: r.url!.includes('state=open') ? [] : [gone(170, 'kmg/other'), gone(169, 'kmg/b')],
+  }));
+  const p = await gitea.findPullForBranch('o', 'r', 'kmg/b');
+  assert.deepEqual(p, { number: 169, state: 'closed', merged: true, headSha: 'sha169', headRef: 'kmg/b', url: 'http://x/pulls/169' });
+  assert.equal(await gitea.findPullForBranch('o', 'r', 'refs/pull/170/head'), undefined);
+});
+
 test('findPullForBranch returns an open PR without paging closed history', async () => {
   const { seen, gitea } = await stub((r) => ({
     json: r.url!.includes('state=open') ? [pr(8, 'b')] : [pr(3, 'b', { state: 'closed' }), pr(8, 'b')],

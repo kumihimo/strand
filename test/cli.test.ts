@@ -182,7 +182,7 @@ test('work on a valid bead claims it, records the session and prints the claude 
   assert.equal(data.cwd, repoDir);
   assert.equal(data.command, 'claude');
   // A checkout that has run `npm run package` has the bundled Node and bd in vendor/, and the session gets them on PATH.
-  assert.deepEqual(data.env, { STRAND_BEAD_ID: b.id, STRAND_SPEC_FORMAT: 'ears', ...bundledSessionPath(env) });
+  assert.deepEqual(data.env, { STRAND_BEAD_ID: b.id, STRAND_SPEC_FORMAT: 'ears', BD_DISABLE_METRICS: '1', ...bundledSessionPath(env) });
 });
 
 test('work --specify starts with the first prompt, not in plan mode, and --resume of an unknown session is refused', { skip }, async () => {
@@ -559,4 +559,15 @@ test('work writes the binding for the session it starts', { skip }, async () => 
   assert.equal(r.code, 0, r.err);
   const sid = JSON.parse(r.out).sessionId as string;
   assert.deepEqual(readBinding(tracker, sid), { bead: b.id, lastStage: 'specify' });
+});
+
+test('strand cockpit is gone: an unknown command, and help does not list it', async () => {
+  const out: string[] = [];
+  const err: string[] = [];
+  const ctx = { out: (l: string) => out.push(l), err: (l: string) => err.push(l) } as never;
+  assert.equal(await runCli(['cockpit', '--port', '0', '--no-open'], ctx), 1);
+  assert.deepEqual(err, ['error: unknown command cockpit']);
+  assert.equal(await runCli(['help'], ctx), 0);
+  assert.match(out.join('\n'), /^\s+archive \[--json\]$/m);
+  assert.doesNotMatch(out.join('\n'), /cockpit|--window|--no-open/);
 });

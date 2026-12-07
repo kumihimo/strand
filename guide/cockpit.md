@@ -6,13 +6,7 @@ The cockpit is the Strand desktop app's window: a local web UI over the same dat
 
 Start the desktop app. It runs the cockpit server itself, on a free port on 127.0.0.1. Quitting the app stops the server and frees its port; your sessions keep running in the session host. Start the app again while it runs and it brings its window to the front instead of starting a second one.
 
-From a source checkout you can also run `strand cockpit` (or `npm run cockpit`; build the UI first with `npm run build:ui`):
-
-- It prints `Cockpit: http://127.0.0.1:<port>/` and opens the desktop app, which starts a server of its own. Without the app it prints a link with the key, `http://127.0.0.1:<port>/?key=...`, and opens it in a normal browser tab.
-- The console keeps running, because it is the server. Ctrl+C there stops it. On Linux and macOS your terminals keep running in the session host, a detached process, and can be resumed or reopened from the bead.
-- Run `strand cockpit` again and it opens the running console server (`Cockpit already running: <link>`) instead of starting a second one.
-
-Options: `--port <n>` (default 4747), `--window app|tab|none` for this run, `--no-open` to print the link only. See [configuration](configuration.md) for the matching settings.
+The app is the only way to run the cockpit: there is no server without it. From a source checkout, build the UI with `npm run build:ui`, then start the app with `npm run app`. `STRAND_COCKPIT_PORT` gives the server a fixed port instead of a free one; see [configuration](configuration.md).
 
 ## Views
 
@@ -48,6 +42,7 @@ The Session pane in the bead detail runs a real Claude Code session for the bead
 - Each starts `strand work`, so the WIP check, claim, binding and hooks are the same as from a terminal.
 - **Approve spec** types `Spec approved. Start Build.` into the bead's live session. **Request changes** types `Changes requested: <note>`.
 - Sessions belong to the session host, not to the window or the server. Reload the page and the pane reconnects. Close the window or restart the cockpit or the app, and the sessions keep running in the session host; resume or reopen one from its bead. The host exits 10 s after its last session ends. At most 4 live terminals, one per bead. A card with a live terminal shows a "Terminal open" dot.
+- Sessions the app starts can message each other through the session host, with the `strand-messages` tools `list_sessions`, `send_message` (to a bead id with a live session) and `read_inbox`. A waiting message reaches the session at its next prompt, or when it is about to stop, never by typing into the terminal. Messages are plain text up to 4 KB, at most 20 unread per session, kept in memory only. Each is shown as from another agent: it cannot approve a spec, accept criteria or change a stage.
 - Ctrl+Shift+F6 moves the keyboard focus out of the terminal. Tab and Escape go to Claude.
 - If `node-pty` cannot load, the pane shows the `strand work <id>` command to copy into a terminal, with the reason.
 

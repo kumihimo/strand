@@ -125,12 +125,17 @@ export type SessionBody = { mode: 'work' | 'specify' } | { mode: 'resume'; sessi
 export const getTerminals = () => call<TerminalList>('/api/terminals');
 /**
  * The session host: none (`preparing` while a start makes the copy it will run from), or its version and whether
- * it is an older app's, whose sessions are read-only.
+ * it is an older app's, whose sessions are read-only, or one that does not answer (`notAnswering`, with its message).
  */
-export type HostState = { running: false; preparing?: true } | { running: true; version: string; readOnly: boolean; message?: string };
+export type HostState =
+  | { running: false; preparing?: true }
+  | { running: false; preparing?: never; notAnswering: true; message: string }
+  | { running: true; version: string; readOnly: boolean; message?: string };
 export const getHost = () => call<HostState>('/api/host');
 /** Asks the session host to end every session and stop; `ended` is false when no host ran. */
 export const endHost = () => call<{ ended: boolean }>('/api/host/end', { method: 'POST', body: {} });
+/** Kills a session host that does not answer, with its tree; `killed` is false when none was. */
+export const killHost = () => call<{ killed: boolean }>('/api/host/kill', { method: 'POST', body: {} });
 /** 201 { terminal }. 404 (no repo folder), 409 (limit, or the bead has a live terminal) and 503 throw an ApiError with the server's message. */
 export const startSession = (beadId: string, body: SessionBody) =>
   call<{ terminal: TerminalInfo }>(`/api/beads/${enc(beadId)}/session`, { method: 'POST', body });

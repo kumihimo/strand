@@ -6,7 +6,7 @@ export const SETTING_GROUPS: readonly [string, readonly string[]][] = [
   ['Work in progress', ['wip.build', 'wip.review', 'wip.mode']],
   ['Claude Code', ['claudePath', 'claudeModel', 'claudeEffort', 'claudePermissionMode']],
   ['Git and forge', ['branchPrefix', 'giteaUrl', 'artefactsVcs', 'butPath', 'ghPath']],
-  ['Cockpit', ['cockpit.window', 'cockpit.maxSessions']],
+  ['Cockpit', ['cockpit.maxSessions']],
 ];
 
 /** The form's text per field: the file value, or the value in force for a field the env sets (shown read-only). */

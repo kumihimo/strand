@@ -465,7 +465,7 @@ export class Model {
     try {
       return fn();
     } catch (e) {
-      this.ctx.err(`strand cockpit: cannot read ${what}: ${message(e)}`);
+      this.ctx.err(`strand: cannot read ${what}: ${message(e)}`);
       return fallback;
     }
   }
@@ -588,14 +588,14 @@ export class Model {
             return { facts: localFacts(b), pr: { ...label, url: pull.url } };
           } catch (e) {
             // Not the shared `warn`: a failed close must show even when the forge already warned in this refresh.
-            this.ctx.err(`strand cockpit: cannot close ${b.id} after its PR merged: ${message(e)}`);
+            this.ctx.err(`strand: cannot close ${b.id} after its PR merged: ${message(e)}`);
           }
         }
         const ci = state === 'open' ? await forge.ciState(origin.owner, origin.repo, pull.headSha) : 'none';
         facts.pr = { state, ci };
         pr = { owner: origin.owner, repo: origin.repo, number: pull.number, url: pull.url };
       } catch (e) {
-        warn(`strand cockpit: ${forge?.name ?? 'forge'} unavailable: ${message(e)}`);
+        warn(`strand: ${forge?.name ?? 'forge'} unavailable: ${message(e)}`);
         facts.pr = { state: 'open', ci: 'unknown' };
       }
       return { facts, pr };
@@ -666,7 +666,7 @@ export class Model {
           const branch = beadBranch(b);
           if (branch) card.branch = branch;
         } catch (e) {
-          warn(`strand cockpit: cannot derive the stage of ${b.id}: ${message(e)}`);
+          warn(`strand: cannot derive the stage of ${b.id}: ${message(e)}`);
         }
         if (b.parent) card.parent = b.parent;
         const repo = repoOf(b);

@@ -7,7 +7,8 @@ import { run } from '../src/core/exec.ts';
 import { Beads } from '../src/core/bd.ts';
 import { buildCtx } from '../src/cli/ctx.ts';
 import { createServer, type CockpitModel } from '../src/cockpit/server.ts';
-import { startCockpit } from '../src/cli/commands/cockpit.ts';
+import { startAppServer } from '../src/cockpit/app-server.ts';
+import { newToken } from '../src/cockpit/auth.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 import { readQueue, writeQueue } from '../src/core/queue-store.ts';
 import type { ListedBead } from '../src/core/bd.ts';
@@ -107,7 +108,7 @@ test('Beads unavailable is 503 with its message; anything else is 500 and logged
 
 const hasBd = await run('bd', ['--version']).then((r) => r.code === 0, () => false);
 
-test('startCockpit serves /api/board from a real Model', { skip: hasBd ? false : 'bd not on PATH' }, async () => {
+test('the app server serves /api/board from a real Model', { skip: hasBd ? false : 'bd not on PATH' }, async () => {
   const ws = tmpDir('strand-api-real-');
   const tracker = join(ws, 'tracker');
   mkdirSync(tracker, { recursive: true });
@@ -115,10 +116,10 @@ test('startCockpit serves /api/board from a real Model', { skip: hasBd ? false :
   const init = await runWith('bd', ['init', '--prefix', 't'], { cwd: tracker, env: { ...baseEnv(), BD_NON_INTERACTIVE: '1' } });
   assert.equal(init.code, 0, init.stderr);
   await new Beads(tracker).create({ title: 'A task', type: 'task', priority: 2 });
-  const { url, close } = await startCockpit({ ctx: buildCtx(sandboxEnv(ws)), port: 0, open: false });
+  const key = newToken();
+  const { port, close } = await startAppServer({ ctx: buildCtx(sandboxEnv(ws)), token: key, port: 0 });
   try {
-    const base = url.split('/?key=')[0];
-    const r = await fetch(`${base}/api/board`, { headers: { 'x-strand-key': url.split('key=')[1] } });
+    const r = await fetch(`http://127.0.0.1:${port}/api/board`, { headers: { 'x-strand-key': key } });
     assert.equal(r.status, 200);
     const body = (await r.json()) as { cards: { title: string }[] };
     assert.deepEqual(body.cards.map((c) => c.title), ['A task']);

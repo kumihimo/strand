@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, statSyn
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_IDLE_MS } from '../src/host/main.ts';
+import { DEFAULT_END_GRACE_MS, DEFAULT_END_LIMIT_MS, DEFAULT_IDLE_MS, parseArgs } from '../src/host/main.ts';
 import { createLog } from '../src/host/log.ts';
 import { connectHost, type HostClient } from '../src/host/client.ts';
 import { readHostFile, writeHostFile, type HostInfo } from '../src/host/hostfile.ts';
@@ -13,6 +13,7 @@ import { ensurePrivateDir, hostFile, journalFile, logFile, pipePath, runDir } fr
 import { recordStart, sessionsFor } from '../src/core/sessions.ts';
 import { strandVersion } from '../src/core/version.ts';
 import { baseEnv, runWith } from './fixtures/env.ts';
+import { processesNaming } from './fixtures/processes.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
@@ -20,10 +21,25 @@ const MAIN = join(REPO, 'src', 'host', 'run.ts');
 const posix = process.platform !== 'win32';
 const MARKER = 'CHILD-OUTPUT-MARKER';
 
-/** A fake `strand.ts`: prints its argv and which host variables are set (never their values), then waits. */
-function fakeCli(ignoreHup: boolean): string {
+/** A child that ignores every signal it can, with the session id (its last argument) in its command line. */
+const STUBBORN_CHILD = "for (const s of ['SIGHUP', 'SIGTERM', 'SIGINT']) process.on(s, () => {}); setInterval(() => {}, 1000);";
+
+/**
+ * A fake `strand.ts`: prints its argv and which host variables are set (never their values), then waits. A
+ * stubborn one ignores every signal it can and first starts a child that does the same and names the session id.
+ */
+function fakeCli(ignoreHup: boolean, stubborn = false, quitLayers?: number): string {
   return [
-    ignoreHup ? "process.on('SIGHUP', () => {});" : '',
+    // As Claude Code does with Ctrl+C: each press first takes away a layer (a running turn, a dialog), then asks
+    // "Press Ctrl-C again to exit", and the press after that quits, after its own clean-up (a file named for the session).
+    quitLayers !== undefined
+      ? `let layers = ${quitLayers}; let armed = false; process.stdin.setRawMode?.(true); process.stdin.on('data', (b) => { for (const x of b) { if (x !== 3) continue; if (layers > 0) { layers--; console.log('Interrupted'); } else if (armed) { require('node:fs').writeFileSync(require('node:path').join(process.cwd(), 'quit-' + process.argv.at(-1)), 'bye'); process.exit(0); } else { armed = true; console.log('Press Ctrl-C again to exit'); } } });`
+      : '',
+    ignoreHup || stubborn ? "process.on('SIGHUP', () => {});" : '',
+    stubborn ? "process.on('SIGTERM', () => {}); process.on('SIGINT', () => {});" : '',
+    stubborn
+      ? `console.log('CHILD ' + require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(STUBBORN_CHILD)}, process.argv.at(-1)], { stdio: 'ignore' }).pid);`
+      : '',
     "const names = ['STRAND_HOST_PIPE', 'STRAND_HOST_ID', 'STRAND_SESSION_TOKEN'];",
     "console.log('ARGV ' + JSON.stringify(process.argv.slice(2)));",
     "console.log('ENV ' + names.map((k) => k + '=' + (process.env[k] ? 'set' : 'unset')).join(' '));",
@@ -49,7 +65,7 @@ type Sandbox = {
 };
 
 /** A config folder, tracker, runtime folder and fake root; every child is killed when the test ends. */
-function sandbox(t: TestContext, o: { ignoreHup?: boolean } = {}): Sandbox {
+function sandbox(t: TestContext, o: { ignoreHup?: boolean; stubborn?: boolean; quitLayers?: number } = {}): Sandbox {
   const configDir = tmpDir('strand-hcfg-');
   const trackerDir = tmpDir('strand-htrk-');
   const home = tmpDir('strand-hhome-');
@@ -57,7 +73,7 @@ function sandbox(t: TestContext, o: { ignoreHup?: boolean } = {}): Sandbox {
   const root = tmpDir('strand-hroot-');
   const cwd = tmpDir('strand-hrepo-');
   mkdirSync(join(root, 'src', 'cli'), { recursive: true });
-  writeFileSync(join(root, 'src', 'cli', 'strand.ts'), fakeCli(o.ignoreHup === true));
+  writeFileSync(join(root, 'src', 'cli', 'strand.ts'), fakeCli(o.ignoreHup === true, o.stubborn === true, o.quitLayers));
   writeFileSync(join(configDir, 'config.json'), JSON.stringify({ trackerDir, workspaceRoot: cwd }));
   const env: NodeJS.ProcessEnv = {
     ...baseEnv(),
@@ -97,8 +113,8 @@ function sandbox(t: TestContext, o: { ignoreHup?: boolean } = {}): Sandbox {
 type Host = { done: Promise<{ code: number; stdout: string; stderr: string }>; exited: () => boolean };
 
 /** Start a host process; the sandbox kills it when the test ends. */
-function startHost(sb: Sandbox, idleMs?: number, entry = MAIN): Host {
-  const args = [entry, '--config-dir', sb.configDir, '--root', sb.root];
+function startHost(sb: Sandbox, idleMs?: number, entry = MAIN, extra: string[] = []): Host {
+  const args = [entry, '--config-dir', sb.configDir, '--root', sb.root, ...extra];
   if (idleMs !== undefined) args.push('--idle-ms', String(idleMs));
   let over = false;
   const done = runWith(process.execPath, args, { env: sb.env, onSpawn: (pid) => sb.pids.add(pid) });
@@ -421,4 +437,155 @@ test('a new host never sweeps the sessions of a host whose host.json pid is aliv
   assert.equal(sessionsFor(sb.trackerDir, 'b-1')[0]!.endedAt, undefined, 'the session of the live host was ended');
   assert.deepEqual(readJournal(journalFile(sb.configDir)).map((e) => e.sessionId), [sessionId]);
   assert.match(readFileSync(logFile(sb.configDir), 'utf8'), new RegExp(`host ${otherId} .*alive`));
+});
+
+/** The sandbox seen from another environment: the same config, another XDG_RUNTIME_DIR, so another socket. */
+function otherRuntime(sb: Sandbox): Sandbox {
+  const env = { ...sb.env, XDG_RUNTIME_DIR: tmpDir('strand-hrt-') };
+  return { ...sb, env, pipe: pipePath({ platform: process.platform, env, configDir: sb.configDir, user: userInfo().username }) };
+}
+
+test('two hosts on one config with different XDG_RUNTIME_DIR keep each other\'s journal entries, and a third sweeps neither', { skip: !posix }, async (t) => {
+  const sbA = sandbox(t, { ignoreHup: true });
+  startHost(sbA, 60_000);
+  const a = await waitUp(t, sbA);
+  const sbB = otherRuntime(sbA);
+  assert.notEqual(sbB.pipe, sbA.pipe);
+  startHost(sbB, 60_000);
+  const b = await waitUp(t, sbB, a.info.pid);
+  assert.notEqual(b.info.id, a.info.id);
+
+  const sa = await startSession(sbA, a.c, 'b-1');
+  const sb2 = await startSession(sbB, b.c, 'b-2');
+  // A writes again after B: B's entry must survive it.
+  const sa2 = await startSession(sbA, a.c, 'b-3');
+  for (const [s, bead, host] of [[sa, 'b-1', a], [sb2, 'b-2', b], [sa2, 'b-3', a]] as const) {
+    recordStart(sbA.trackerDir, { sessionId: s.sessionId, beadId: bead, host: host.info.id });
+  }
+  const sessions = () => readJournal(journalFile(sbA.configDir)).map((e) => e.sessionId).sort();
+  const want = [sa.sessionId, sb2.sessionId, sa2.sessionId].sort();
+  await until(() => sessions().join() === want.join());
+  const entries = readJournal(journalFile(sbA.configDir));
+
+  // A third host from a third environment: host.json names B only, so A is known only from the journal.
+  assert.equal(readHostFile(hostFile(sbA.configDir))!.id, b.info.id);
+  const sbC = otherRuntime(sbA);
+  startHost(sbC, 5000);
+  const c = await waitUp(t, sbC, b.info.pid);
+  assert.notEqual(c.info.id, a.info.id);
+  for (const bead of ['b-1', 'b-2', 'b-3']) assert.equal(sessionsFor(sbA.trackerDir, bead)[0]!.endedAt, undefined, `the session of ${bead} was ended`);
+  for (const e of entries) assert.equal(gone(e.pgid!), false, `the session ${e.sessionId} was killed`);
+  assert.deepEqual(sessions(), want);
+  assert.match(readFileSync(logFile(sbA.configDir), 'utf8'), new RegExp(`host ${a.info.id} recorded in the journal is alive`));
+});
+
+test('End host waits 10 s for the sessions by default, and the host exits 15 s after end at the latest', () => {
+  assert.equal(DEFAULT_END_GRACE_MS, 10_000);
+  assert.equal(DEFAULT_END_LIMIT_MS, 15_000);
+  const dir = tmpDir('strand-hargs-');
+  const base = ['--config-dir', dir, '--root', dir];
+  const d = parseArgs(base);
+  assert.ok(!('error' in d));
+  assert.equal(d.graceMs, DEFAULT_END_GRACE_MS);
+  assert.equal(d.endLimitMs, DEFAULT_END_LIMIT_MS);
+  const set = parseArgs([...base, '--grace-ms', '250', '--end-limit-ms', '900']);
+  assert.ok(!('error' in set));
+  assert.deepEqual([set.graceMs, set.endLimitMs], [250, 900]);
+  for (const bad of [['--grace-ms', 'x'], ['--end-limit-ms', '-1'], ['--grace-ms', '1', '--grace-ms', '2']]) {
+    assert.ok('error' in parseArgs([...base, ...bad]), JSON.stringify(bad));
+  }
+});
+
+/** Start a stubborn session and record it in the index; its child's pid joins the cleanup. */
+async function stubbornSession(t: TestContext, sb: Sandbox, c: HostClient, info: HostInfo, beadId: string) {
+  const s = await startSession(sb, c, beadId);
+  const out = await outputUntil(t, c, s.terminalId, /CHILD \d+[\s\S]*READY/);
+  sb.pids.add(Number(/CHILD (\d+)/.exec(out)![1]));
+  recordStart(sb.trackerDir, { sessionId: s.sessionId, beadId, host: info.id });
+  return s;
+}
+
+test('End host asks each session to stop, records each end, answers {ended, killed}, removes host.json and exits 0', async (t) => {
+  const sb = sandbox(t);
+  const h = startHost(sb, 60_000, MAIN, ['--grace-ms', '5000', '--end-limit-ms', '8000']);
+  const { info, c } = await waitUp(t, sb);
+  for (const beadId of ['b-1', 'b-2']) {
+    const s = await startSession(sb, c, beadId);
+    await outputUntil(t, c, s.terminalId, /READY/);
+    recordStart(sb.trackerDir, { sessionId: s.sessionId, beadId, host: info.id });
+  }
+  const r = await c.request('end', {}, 10_000);
+  assert.deepEqual([r.ok, r.ended, r.killed], [true, 2, 0], JSON.stringify(r));
+  const done = await within(h.done, 5000);
+  assert.ok(done, 'the host did not exit');
+  assert.equal(done.code, 0, done.stderr);
+  assert.equal(existsSync(hostFile(sb.configDir)), false);
+  for (const beadId of ['b-1', 'b-2']) assert.ok(sessionsFor(sb.trackerDir, beadId)[0]!.endedAt, `the end of ${beadId} was not recorded`);
+  const log = readFileSync(logFile(sb.configDir), 'utf8');
+  assert.match(log, /ending the host on request/);
+  assert.match(log, /ended 2 session\(s\), killed 0/);
+});
+
+for (const [layers, what] of [[0, 'at its prompt'], [2, 'in a running turn with a dialog open']] as const) test(`End host on Windows presses Ctrl+C until a session ${what} quits by itself within the grace, and kills none`, { skip: posix }, async (t) => {
+  const sb = sandbox(t, { quitLayers: layers });
+  const h = startHost(sb, 60_000, MAIN, ['--grace-ms', '5000', '--end-limit-ms', '8000']);
+  const { info, c } = await waitUp(t, sb);
+  const ids: string[] = [];
+  for (const beadId of ['b-1', 'b-2']) {
+    const s = await startSession(sb, c, beadId);
+    await outputUntil(t, c, s.terminalId, /READY/);
+    recordStart(sb.trackerDir, { sessionId: s.sessionId, beadId, host: info.id });
+    ids.push(s.sessionId);
+  }
+  const r = await c.request('end', {}, 10_000);
+  assert.deepEqual([r.ok, r.ended, r.killed], [true, 2, 0], JSON.stringify(r));
+  for (const id of ids) assert.ok(existsSync(join(sb.cwd, `quit-${id}`)), `session ${id} was killed before it could clean up`);
+  const done = await within(h.done, 5000);
+  assert.ok(done, 'the host did not exit');
+  for (const beadId of ['b-1', 'b-2']) assert.ok(sessionsFor(sb.trackerDir, beadId)[0]!.endedAt, `the end of ${beadId} was not recorded`);
+});
+
+test('End host refuses starts, kills a session that ignores every signal with its tree after the grace, and leaves no process', async (t) => {
+  const sb = sandbox(t, { stubborn: true });
+  const h = startHost(sb, 60_000, MAIN, ['--grace-ms', '1500', '--end-limit-ms', '8000']);
+  const { info, c } = await waitUp(t, sb);
+  const s = await stubbornSession(t, sb, c, info, 'b-1');
+  const before = await processesNaming([s.sessionId]);
+  assert.ok(before.length >= 2, `the session and its child should name the session id: ${before.join('\n')}`);
+
+  const ending = c.request('end', {}, 10_000);
+  const refused = await c.request('start', { beadId: 'b-2', mode: 'work', cwd: sb.cwd });
+  assert.equal(refused.code, 'stopping', JSON.stringify(refused));
+  const r = await ending;
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.ended, 1);
+  // On win32 closing the pseudoconsole already ends every process attached to it, so the grace may see it go.
+  if (posix) assert.equal(r.killed, 1);
+  const done = await within(h.done, 5000);
+  assert.ok(done, 'the host did not exit');
+  assert.equal(done.code, 0, done.stderr);
+  assert.ok(sessionsFor(sb.trackerDir, 'b-1')[0]!.endedAt, 'the end was not recorded');
+  assert.equal(existsSync(hostFile(sb.configDir)), false);
+  let left: string[] = [];
+  await until(async () => (left = await processesNaming([s.sessionId, sb.root])).length === 0, 5000).catch(() => {});
+  assert.deepEqual(left, [], 'processes left running');
+});
+
+test('the host exits at its hard limit after end, even when a session ignores every signal and the grace is longer', async (t) => {
+  const sb = sandbox(t, { stubborn: true });
+  const h = startHost(sb, 60_000, MAIN, ['--grace-ms', '30000', '--end-limit-ms', '1000']);
+  const { info, c } = await waitUp(t, sb);
+  const s = await stubbornSession(t, sb, c, info, 'b-1');
+  const sent = Date.now();
+  void c.request('end', {}, 10_000).catch(() => undefined);
+  const done = await within(h.done, 5000);
+  assert.ok(done, 'the host did not exit');
+  assert.equal(done.code, 0, done.stderr);
+  assert.ok(Date.now() - sent < 4000, `the host took ${Date.now() - sent} ms to exit`);
+  assert.equal(existsSync(hostFile(sb.configDir)), false);
+  // On win32 closing the pseudoconsole terminates every process attached to it, so no session lasts that long.
+  if (posix) assert.match(readFileSync(logFile(sb.configDir), 'utf8'), /hard limit/);
+  let left: string[] = [];
+  await until(async () => (left = await processesNaming([s.sessionId, sb.root])).length === 0, 5000).catch(() => {});
+  assert.deepEqual(left, [], 'processes left running');
 });

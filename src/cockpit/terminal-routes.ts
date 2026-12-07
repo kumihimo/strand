@@ -79,6 +79,8 @@ export function registerTerminalRoutes(app: FastifyInstance, ctx: Ctx, terminals
   // read-only until it is ended (ADR 0037).
   app.get('/api/host', async () => (terminals ? await terminals.host() : { running: false }));
   app.post('/api/host/end', async () => ({ ended: terminals ? await terminals.endHost() : false }));
+  // A host that does not answer: kill it and its tree, after the user confirmed (RFC 0005 section 3).
+  app.post('/api/host/kill', async () => ({ killed: terminals ? await terminals.killHost() : false }));
 
   app.post('/api/beads/:id/session', async (req, reply) => {
     const id = (req.params as { id: string }).id;
@@ -107,7 +109,7 @@ export function registerTerminalRoutes(app: FastifyInstance, ctx: Ctx, terminals
       return reply.code(404).send({ error: e instanceof Error ? e.message : String(e) });
     }
     try {
-      const terminal = await terminals.start({ beadId: id, cwd, mode: body.mode, sessionId: body.sessionId });
+      const terminal = await terminals.start({ beadId: id, cwd, mode: body.mode, sessionId: body.sessionId, title: bead.title });
       return reply.code(201).send({ terminal });
     } catch (e) {
       if (e instanceof TerminalLimitError || e instanceof TerminalBusyError || e instanceof HostSkewError) return reply.code(409).send({ error: e.message });

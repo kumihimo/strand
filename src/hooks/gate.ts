@@ -117,10 +117,12 @@ export async function onPreToolUse(input: GateInput, deps: GateDeps): Promise<Ho
         break;
       case 'ExitPlanMode':
         await gatePlan(g);
+        // Allowed: the plan approval dialog is on screen now.
+        markWaiting(deps, input.session_id, 'PreToolUse', true);
         break;
       case 'AskUserQuestion':
         // No rule: a question is always allowed. It is on screen now, so the session waits for the engineer.
-        markWaiting(deps, input.session_id, 'PreToolUse');
+        markWaiting(deps, input.session_id, 'PreToolUse', true);
         break;
     }
   } catch (e) {

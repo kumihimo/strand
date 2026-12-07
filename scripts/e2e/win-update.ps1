@@ -4,7 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File win-update.ps1 -SetupA Strand-Setup-0.1.4.exe -SetupB Strand-Setup-0.1.5.exe -Seed seed-demo.ts
 #
 # Meant for a throwaway Windows VM; scripts/e2e/win-vm.ts runs it there through the QEMU guest agent. It does what
-# the app does, without its window: installs build A silently, starts A's cockpit with no window, starts a session
+# the app does, without its window: installs build A silently, starts A's cockpit server as main does, starts a session
 # through the cockpit API (a stand-in for claude records its pid and sleeps), stops the cockpit as a quit would, then
 # runs build B's installer silently as the updater does on quit. It passes when B's installer succeeds, the install
 # folder holds B, the session and the host are still alive and run from A's copy, the host still lists the session,
@@ -88,15 +88,29 @@ Start-Sleep -Seconds 3600
   if (-not $bead) { Fail "no build bead in the seed output:`n$seeded" }
   Write-Output "seeded $ws; session bead $bead"
 
-  $cockpit = Start-Process -FilePath $node -ArgumentList "`"$(Join-Path $app 'src\cli\strand.ts')`"", 'cockpit', '--no-open', '--window', 'none' `
+  # The app runs the cockpit server in its main process (ADR 0036). Without its window, A's own startAppServer runs
+  # under A's Node, as main calls it, with a key made here and passed in the environment, never on a command line.
+  $appUrl = 'file:///' + $app.Replace('\', '/')
+  $serve = Join-Path $box 'serve.mts'
+  @"
+import { buildCtx } from '$appUrl/src/cli/ctx.ts';
+import { startAppServer } from '$appUrl/src/cockpit/app-server.ts';
+const s = await startAppServer({ ctx: buildCtx(process.env), token: process.env.STRAND_E2E_KEY!, port: 0 });
+console.log(s.port);
+setInterval(() => {}, 1 << 30);
+"@ | Set-Content -Path $serve
+  $key = -join (1..32 | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
+  $env:STRAND_E2E_KEY = $key
+  $cockpit = Start-Process -FilePath $node -ArgumentList "`"$serve`"" `
     -RedirectStandardOutput (Join-Path $box 'cockpit.out') -RedirectStandardError (Join-Path $box 'cockpit.err') -PassThru -WindowStyle Hidden
-  $instance = Until 'the cockpit instance file' 60 {
-    $f = Join-Path $config 'cockpit.json'
-    if (Test-Path $f) { try { Get-Content -Raw $f | ConvertFrom-Json } catch { $null } }
+  Remove-Item env:STRAND_E2E_KEY
+  $port = Until 'the cockpit server port' 60 {
+    $f = Join-Path $box 'cockpit.out'
+    if (Test-Path $f) { $m = [regex]::Match((Get-Content -Raw $f) + '', '(?m)^(\d+)\s*$'); if ($m.Success) { $m.Groups[1].Value } }
   }
-  $url = "http://127.0.0.1:$($instance.port)"
+  $url = "http://127.0.0.1:$port"
   # The key header the cockpit also accepts: Windows PowerShell 5.1 silently drops a Cookie given in -Headers.
-  $headers = @{ 'x-strand-key' = $instance.key; Origin = $url }
+  $headers = @{ 'x-strand-key' = $key; Origin = $url }
   Write-Output "cockpit up on $url"
 
   $res = Until 'a session start the cockpit accepts' 120 {

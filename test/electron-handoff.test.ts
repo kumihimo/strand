@@ -8,6 +8,7 @@ import {
   titleBarOverlay,
   cockpitOrigin,
   cookieDetails,
+  devUiOrigin,
   errorPage,
   navigationAllowed,
   permissionAllowed,
@@ -44,6 +45,26 @@ test('AT-7 navigation is allowed only within the server origin', () => {
   ]) {
     assert.equal(navigationAllowed(url, 4747), false, url);
   }
+});
+
+test('STRAND_UI_DEV_URL: a development app loads the page from Vite on the loopback; a packaged app ignores it', () => {
+  assert.equal(devUiOrigin({}, { packaged: false }), undefined);
+  assert.equal(devUiOrigin({ STRAND_UI_DEV_URL: 'http://127.0.0.1:5173' }, { packaged: true }), undefined);
+  assert.equal(devUiOrigin({ STRAND_UI_DEV_URL: 'http://127.0.0.1:5173/' }, { packaged: false }), 'http://127.0.0.1:5173');
+  assert.equal(devUiOrigin({ STRAND_UI_DEV_URL: 'http://localhost:5173' }, { packaged: false }), 'http://localhost:5173');
+  for (const bad of ['', 'https://127.0.0.1:5173', 'http://example.com:5173', 'http://127.0.0.1', 'http://u:p@127.0.0.1:5173', 'http://127.0.0.1:5173/x', 'http://127.0.0.1:5173/?a', 'nope']) {
+    assert.throws(() => devUiOrigin({ STRAND_UI_DEV_URL: bad }, { packaged: false }), /STRAND_UI_DEV_URL/, bad);
+  }
+});
+
+test('with a dev UI origin the cookie goes on that origin and the window may navigate only within it', () => {
+  const dev = 'http://127.0.0.1:5173';
+  assert.equal(cookieDetails(4747, KEY, dev).url, 'http://127.0.0.1:5173/');
+  assert.equal(cookieDetails(4747, KEY, dev).name, 'strand_key');
+  assert.equal(navigationAllowed('http://127.0.0.1:5173/#/board', 4747, dev), true);
+  assert.equal(navigationAllowed('http://127.0.0.1:4747/', 4747, dev), false);
+  assert.equal(navigationAllowed('http://localhost:5173/', 4747, dev), false);
+  assert.equal(navigationAllowed('http://127.0.0.1:5173@evil.example/', 4747, dev), false);
 });
 
 test('a window.open never opens a window; only an http(s) link goes to the default browser', () => {

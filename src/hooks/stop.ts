@@ -10,11 +10,12 @@ import { branchesOf, parseCriteria, prsOf, unverifiedTicks } from '../core/facts
 import { localStage } from '../core/snapshot.ts';
 import { appTitleAsk, appTitleStale, bound, findBead, isBead, mergeOf, release, titleOf } from './common.ts';
 import type { HookDeps, HookResult } from './common.ts';
+import { stopReason } from './messages.ts';
 import { markWaiting } from './needs-you.ts';
 
 export type StopInput = { session_id: string; cwd: string; stop_hook_active?: boolean };
 
-export type StopDeps = Pick<HookDeps, 'trackerDir' | 'entrypoint' | 'snapshot' | 'remoteRepo' | 'mergedPrNumbers' | 'mergedByChangeId'> & {
+export type StopDeps = Pick<HookDeps, 'trackerDir' | 'entrypoint' | 'snapshot' | 'remoteRepo' | 'mergedPrNumbers' | 'mergedByChangeId' | 'messages'> & {
   beads: Pick<HookDeps['beads'], 'close'>;
 };
 
@@ -26,12 +27,23 @@ export type StopDeps = Pick<HookDeps, 'trackerDir' | 'entrypoint' | 'snapshot' |
 export async function onStop(input: StopInput, deps: StopDeps): Promise<HookResult> {
   let blocked = false;
   try {
-    const result = await decide(input, deps);
+    const result = withMessages(await decide(input, deps), await deps.messages?.());
     blocked = result.block !== undefined;
     return result;
   } finally {
     if (!blocked) markWaiting(deps, input.session_id, 'Stop');
   }
+}
+
+/**
+ * Block the stop to deliver messages from other sessions. Not an RFC 0003 rule (rule 7): this block is RFC 0005
+ * section 8's, and it denies nothing, it only hands Claude the messages. Each message is taken from the host when
+ * it is read, so a stop blocks at most once per message, even with `stop_hook_active` set: two sessions cannot keep
+ * each other running unless each keeps writing new messages.
+ */
+function withMessages(result: HookResult, messages: string[] | undefined): HookResult {
+  if (!messages) return result;
+  return { ...result, block: [result.block, stopReason(messages)].filter(Boolean).join('\n\n') };
 }
 
 /** bash `on_stop`. */

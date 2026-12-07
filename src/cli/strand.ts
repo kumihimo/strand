@@ -19,7 +19,6 @@ const COMMANDS: Record<string, () => Promise<{ main: Command; needsCtx?: boolean
   keep: () => import('./commands/keep.ts'),
   brief: () => import('./commands/brief.ts'),
   archive: () => import('./commands/archive.ts'),
-  cockpit: () => import('./commands/cockpit.ts'),
   migrate: () => import('./commands/migrate.ts'),
   'migrate-prefix': () => import('./commands/migrate-prefix.ts'),
 };
@@ -40,7 +39,6 @@ const USAGE = `usage: strand <command> [options]
   keep <bead-id> <scratch-file>
   brief [--json]
   archive [--json]
-  cockpit [--port n] [--no-open] [--window app|tab|none]
   migrate [--apply] [--json]
   migrate-prefix <old> <new> [--apply] [--json]
       After bd rename-prefix: move the artefacts folders and rewrite the sessions, bindings and handovers

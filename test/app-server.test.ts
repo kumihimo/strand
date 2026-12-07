@@ -3,13 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { connect } from 'node:net';
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import WebSocket from 'ws';
 import { baseEnv } from './fixtures/env.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 import { buildCtx } from '../src/cli/ctx.ts';
-import { main as cockpitMain } from '../src/cli/commands/cockpit.ts';
 import { newToken } from '../src/cockpit/auth.ts';
 import { appServerPort, startAppServer } from '../src/cockpit/app-server.ts';
 import { REPO_ROOT } from '../src/cockpit/server.ts';
@@ -65,10 +64,8 @@ test('AT-1 the app server runs in this process on 127.0.0.1, on any free port', 
   const s = await startAsMain();
   try {
     assert.ok(s.port > 0);
-    const ping = await get(s.port, '/api/ping', { cookie: `strand_key=${s.key}` });
-    assert.equal(ping.status, 200);
-    // The process that answers is the one that started it: no cockpit child.
-    assert.equal(JSON.parse(ping.body).pid, process.pid);
+    const health = await get(s.port, '/api/health', { cookie: `strand_key=${s.key}` });
+    assert.equal(health.status, 200);
   } finally {
     await s.close();
   }
@@ -86,8 +83,8 @@ test('AT-1 main starts the server itself and spawns no cockpit child; strand coc
   assert.match(src, /import \{[^}]*\bstartAppServer\b[^}]*\} from '\.\.\/src\/cockpit\/app-server\.ts'/);
   assert.doesNotMatch(src, /node:child_process/);
   assert.doesNotMatch(src, /--ipc|serverCommand|parseReady/);
-  const ctx = buildCtx(sandboxEnv(), { out: () => {}, err: () => {} });
-  await assert.rejects(cockpitMain(['--ipc'], ctx), /Unknown option '--ipc'/);
+  // strand cockpit itself is gone (ADR 0036).
+  assert.equal(existsSync(join(REPO_ROOT, 'src', 'cli', 'commands', 'cockpit.ts')), false);
 });
 
 test('AT-2 after close nothing listens on the port', async () => {

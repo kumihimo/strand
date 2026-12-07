@@ -48,7 +48,7 @@ test('every spawn or spawnSync of bd or of the strand CLI in a test passes an en
 });
 
 /** What a dev desktop app gives a session it starts: a test run in that session must not inherit them. */
-const SESSION = ['STRAND_DEV', 'STRAND_HOST_PIPE', 'STRAND_HOST_ID', 'STRAND_SESSION_TOKEN', 'STRAND_BEAD_ID', 'STRAND_SPEC_FORMAT'];
+const SESSION = ['STRAND_DEV', 'STRAND_HOST_PIPE', 'STRAND_HOST_ID', 'STRAND_SESSION_TOKEN', 'STRAND_SESSION_ID', 'STRAND_BEAD_ID', 'STRAND_SPEC_FORMAT'];
 
 test('baseEnv drops STRAND_CONFIG_DIR, the session variables and every SDLC_* in any case and keeps the rest', () => {
   const keys = ['STRAND_CONFIG_DIR', 'SDLC_CONFIG_DIR', 'sdlc_workspace', 'STRAND_GUARD_PROBE', ...SESSION];
@@ -76,4 +76,15 @@ test('every test process points GitButler at a throwaway data folder (npm test l
   assert.ok(dir, 'run the tests with npm test, or node --test --import ./test/setup.ts');
   assert.ok(dir.startsWith(tmpdir()), `${dir} is not a temp folder`);
   assert.equal(baseEnv().E2E_TEST_APP_DATA_DIR, dir, 'children must inherit it');
+});
+
+test('every test process gives bd and Dolt a throwaway home and config folder, with usage metrics off', () => {
+  const env = baseEnv();
+  for (const k of ['HOME', 'USERPROFILE', 'XDG_CONFIG_HOME', 'APPDATA', 'LOCALAPPDATA', 'DOLT_ROOT_PATH']) {
+    const dir = process.env[k];
+    assert.ok(dir, `${k} is not set: run the tests with npm test, or node --test --import ./test/setup.ts`);
+    assert.ok(dir.startsWith(tmpdir()), `${k}=${dir} is not a temp folder`);
+    assert.equal(env[k], dir, `children must inherit ${k}`);
+  }
+  assert.equal(env.BD_DISABLE_METRICS, '1');
 });

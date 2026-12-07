@@ -29,6 +29,14 @@ const MAX_EXITED_KEPT = 20;
 const MODES: readonly string[] = TERMINAL_MODES;
 const DEFAULT_RING_BYTES = 1024 * 1024;
 const DEFAULT_KEEP_EXITED_MS = 10 * 60 * 1000;
+/** What Claude Code shows when the next Ctrl+C quits it. */
+const QUIT_PROMPT = /again to exit/i;
+/** How long each Ctrl+C of typeQuit waits for QUIT_PROMPT or the exit before the next press. */
+const QUIT_STEP_MS = 700;
+/** The most Ctrl+C typeQuit sends before it leaves the session to End host's grace and close. */
+const QUIT_PRESSES = 6;
+/** Terminal escape sequences, taken out before output is matched. */
+const ANSI = /\x1b\[[0-9;?<>=]*[ -\/]*[@-~]|\x1b\][^\x07]*\x07/g;
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
 
@@ -332,7 +340,10 @@ export class Terminals {
 
     const cols = o.cols !== undefined && validCols(o.cols) ? o.cols : DEFAULT_COLS;
     const rows = o.rows !== undefined && validRows(o.rows) ? o.rows : DEFAULT_ROWS;
-    const pty = this.#o.spawn(this.#o.nodePath, args, { cwd: o.cwd, env: { ...childEnv(this.#o.env), ...o.env }, cols, rows });
+    // STRAND_SESSION_ID: the session's hooks and message bridge name it in the session handshake (RFC 0005
+    // section 8). Claude's own id can change within the process (`/clear`); this one is what the token belongs to.
+    const env = { ...childEnv(this.#o.env), ...o.env, STRAND_SESSION_ID: sessionId };
+    const pty = this.#o.spawn(this.#o.nodePath, args, { cwd: o.cwd, env, cols, rows });
     const entry: Entry = {
       info: { id: randomUUID(), beadId: o.beadId, mode: o.mode, startedAt: new Date(this.#o.now()).toISOString() },
       pty,
@@ -462,6 +473,54 @@ export class Terminals {
     if (!e) return false;
     e.killing = true;
     return safely(() => e.pty.kill());
+  }
+
+  /**
+   * Ask every live session to quit as the engineer would, with Ctrl+C. Each press first takes away a layer (a running
+   * turn, a dialog, unsent text); once Claude Code shows "Press Ctrl-C again to exit", one more press quits it, and it
+   * cleans up and runs its SessionEnd hooks. So this presses, waits up to `stepMs` for that line or the exit, and
+   * presses again, at most QUIT_PRESSES times, and never presses after the quitting one. For Windows, where a
+   * terminal's kill ends its processes at once. Returns how many terminals were asked.
+   */
+  async typeQuit(stepMs = QUIT_STEP_MS): Promise<number> {
+    const live = this.#liveEntries();
+    await Promise.all(live.map((e) => this.#quitOne(e, stepMs)));
+    return live.length;
+  }
+
+  async #quitOne(e: Entry, stepMs: number): Promise<void> {
+    let text = '';
+    let wake: (() => void) | undefined;
+    const listener: Listener = {
+      onData: (chunk) => {
+        text = (text + chunk.toString('utf8')).slice(-4096);
+        wake?.();
+      },
+      onExit: () => wake?.(),
+    };
+    const asksAgain = () => QUIT_PROMPT.test(text.replace(ANSI, ''));
+    e.listeners.add(listener);
+    try {
+      for (let i = 0; i < QUIT_PRESSES && !e.info.exited; i++) {
+        text = '';
+        if (!safely(() => e.pty.write('\x03'))) return;
+        const end = Date.now() + stepMs;
+        while (!e.info.exited && !asksAgain() && Date.now() < end) {
+          await new Promise<void>((r) => {
+            wake = r;
+            setTimeout(r, end - Date.now()).unref?.();
+          });
+        }
+        if (e.info.exited) return;
+        if (asksAgain()) {
+          safely(() => e.pty.write('\x03'));
+          return;
+        }
+      }
+    } finally {
+      wake = undefined;
+      e.listeners.delete(listener);
+    }
   }
 
   /** Type a line into every live terminal of the bead. Control characters are removed first. */

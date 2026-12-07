@@ -9,12 +9,14 @@ import { userInfo } from 'node:os';
 import path from 'node:path';
 import { homeDir } from '../core/config.ts';
 import { vendorExe } from '../core/vendor.ts';
-import { connectHost, type HostClient } from './client.ts';
+import { connectHost, HostNotAnsweringError, type HostClient } from './client.ts';
 import { ensureHostCopy, hostCopiesDir, isPackaged, pruneHostCopies, rootVersion } from './copy.ts';
 import { readHostFile, removeHostFile } from './hostfile.ts';
-import { pidAlive, sweepDeadHosts } from './journal.ts';
+import { liveHost, pidAlive, sweepDeadHosts } from './journal.ts';
+import { killTree } from './kill.ts';
 import { createLog } from './log.ts';
 import { ensurePrivateDir, hostDir, hostFile, lockFile, logFile, pipePath, runDir } from './paths.ts';
+import { HandshakeTimeoutError } from './protocol.ts';
 
 /** A start lock older than this is stale, whatever its pid. */
 export const STALE_LOCK_MS = 30_000;
@@ -69,7 +71,9 @@ function pipeFor(dir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform)
 
 /**
  * A control connection to the running host of `configDir`, or undefined when `host.json` is missing
- * or bad or the connect or handshake fails. It never starts anything.
+ * or bad or the connect or handshake fails. Throws a HostNotAnsweringError when the pipe takes the
+ * connection but no handshake answer comes within 2 s: a hung host, which another start must not
+ * replace (RFC 0005 section 3). It never starts anything.
  */
 export async function findHost(configDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): Promise<HostClient | undefined> {
   const dir = hostDir(configDir, env, platform);
@@ -78,8 +82,19 @@ export async function findHost(configDir: string, env: NodeJS.ProcessEnv, platfo
   if (!info || !pipe) return undefined;
   try {
     return await connectHost(pipe, { key: info.key }, 'control');
-  } catch {
+  } catch (e) {
+    if (e instanceof HandshakeTimeoutError) throw new HostNotAnsweringError();
     return undefined;
+  }
+}
+
+/** {@link findHost}, with a host that does not answer yet counted as none: for polling a host that is starting. */
+async function findReady(configDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Promise<HostClient | undefined> {
+  try {
+    return await findHost(configDir, env, platform);
+  } catch (e) {
+    if (e instanceof HostNotAnsweringError) return undefined;
+    throw e;
   }
 }
 
@@ -188,9 +203,10 @@ function takeOrClear(file: string, now: () => number, cleared: { done: boolean }
 /** With the lock held: spawn the host detached, its output to the host log, and wait for it to answer. */
 async function spawnHost(o: EnsureHostOptions, platform: NodeJS.Platform, waitMs: number, runtime: Runtime): Promise<HostClient> {
   const find = () => findHost(o.configDir, o.env, platform);
-  // Another launcher may have finished between our first look and the lock.
+  // Another launcher may have finished between our first look and the lock. A hung host throws: none is spawned.
   const ready = await find();
   if (ready) return ready;
+  const poll = () => findReady(o.configDir, o.env, platform);
   // The host gets the config folder itself, for config.json; it finds its own folder from the env as we do.
   const configDir = path.resolve(o.configDir);
   const log = logFile(hostDir(configDir, o.env, platform));
@@ -217,7 +233,8 @@ async function spawnHost(o: EnsureHostOptions, platform: NodeJS.Platform, waitMs
   child.unref();
   const deadline = Date.now() + waitMs;
   for (;;) {
-    const c = await find();
+    // A host that is still starting may not answer its first handshake in time: wait on.
+    const c = await poll();
     if (c) {
       if (packaged) pruneOtherCopies({ configDir, root: o.root, env: o.env, platform });
       return c;
@@ -280,9 +297,10 @@ async function launch(o: EnsureHostOptions): Promise<HostClient> {
   const platform = o.platform ?? process.platform;
   const now = o.now ?? Date.now;
   const waitMs = o.waitMs ?? DEFAULT_WAIT_MS;
-  const find = () => findHost(o.configDir, o.env, platform);
-  const running = await find();
+  // A hung host throws a HostNotAnsweringError here: starting a second one beside it would fail or squat its name.
+  const running = await findHost(o.configDir, o.env, platform);
   if (running) return running;
+  const find = () => findReady(o.configDir, o.env, platform);
   // The copy can take longer than a stale lock's 30 s on a slow disk: make it before taking the lock. Two
   // launchers copying at once is safe, since each copies into a folder of its own and renames it into place.
   const runtime = await hostRuntime(o, platform);
@@ -387,4 +405,34 @@ export async function sweepIfDead(configDir: string, env: NodeJS.ProcessEnv, pla
   } finally {
     releaseLock(lock, l.body);
   }
+}
+
+/** How long `killHungHost` waits for the killed host to go. */
+const HUNG_KILL_WAIT_MS = 5000;
+
+/**
+ * End a host that does not answer (RFC 0005 section 3), after the user confirmed: kill the pid in `host.json`
+ * with its tree (taskkill /T /F on win32, its process group elsewhere), wait for it to go, then settle it as a
+ * dead host (`sweepIfDead`): its sessions' ends are recorded, their process groups killed on linux and darwin, and
+ * host.json removed. On linux and darwin the pid must still run a host (`liveHost`), so a reused pid is spared.
+ * Returns whether it killed the host.
+ */
+export async function killHungHost(
+  configDir: string,
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+  deps: { kill?: (pid: number) => Promise<void>; waitMs?: number } = {},
+): Promise<boolean> {
+  const info = readHostFile(hostFile(hostDir(configDir, env, platform)));
+  if (!info || info.pid === process.pid) return false;
+  if (!(await liveHost(info.pid, platform))) {
+    await sweepIfDead(configDir, env, platform);
+    return false;
+  }
+  await (deps.kill ?? ((pid) => killTree(pid, { platform })))(info.pid);
+  const end = Date.now() + (deps.waitMs ?? HUNG_KILL_WAIT_MS);
+  while (pidAlive(info.pid) && Date.now() < end) await sleep(POLL_MS);
+  if (pidAlive(info.pid)) return false;
+  await sweepIfDead(configDir, env, platform);
+  return true;
 }

@@ -7,7 +7,8 @@
  * never touches the real config and runs beside an installed Strand. A stand-in for claude records its pid and
  * arguments and sleeps. The check starts a session through the cockpit API, quits the app, and asserts that the
  * session is still alive, that the host answers for it, and that the host and the session run from the per-version
- * copy, not the AppImage mount. Needs a display (the app opens its window), bd on PATH, and git.
+ * copy, not the AppImage mount, and hold no fd in the mount or the Electron profile, so the mount goes once the app
+ * quits. Needs a display (the app opens its window), bd on PATH, and git.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
@@ -39,6 +40,47 @@ function pidsUnder(dir: string): number[] {
     } catch {
       // gone, or not ours
     }
+  }
+  return out;
+}
+
+/** The open fds of pid whose target is one of `paths` or inside one, as `fd -> target`. */
+function appFdsOf(pid: number, paths: string[]): string[] {
+  const out: string[] = [];
+  for (const fd of readdirSync(`/proc/${pid}/fd`)) {
+    let link: string;
+    try {
+      link = readlinkSync(`/proc/${pid}/fd/${fd}`);
+    } catch {
+      continue; // closed meanwhile
+    }
+    if (paths.some((p) => link === p || link.startsWith(p + '/'))) out.push(`${fd} -> ${link}`);
+  }
+  return out;
+}
+
+/** Every live process that uses `dir` (cwd, exe, a mapped file or an fd inside it), with how, for a failure message. */
+function usersOf(dir: string): string[] {
+  const inside = (p: string) => p === dir || p.startsWith(dir + '/');
+  const out: string[] = [];
+  for (const e of readdirSync('/proc')) {
+    if (!/^\d+$/.test(e)) continue;
+    const how: string[] = [];
+    const look = (what: string, fn: () => boolean) => {
+      try {
+        if (fn()) how.push(what);
+      } catch {
+        // gone, or not ours
+      }
+    };
+    look('cwd', () => inside(readlinkSync(`/proc/${e}/cwd`)));
+    look('exe', () => inside(exeOf(Number(e))));
+    look('maps', () => readFileSync(`/proc/${e}/maps`, 'utf8').includes(` ${dir}/`));
+    look('fd', () => appFdsOf(Number(e), [dir]).length > 0);
+    if (how.length === 0) continue;
+    let cmd = '?';
+    look('', () => ((cmd = readFileSync(`/proc/${e}/cmdline`, 'utf8').replace(/\0/g, ' ').slice(0, 160)), false));
+    out.push(`${e} [${how.join(',')}] ${cmd}`);
   }
   return out;
 }
@@ -152,13 +194,46 @@ async function main(): Promise<void> {
     const pluginDir = claudeArgs[claudeArgs.indexOf('--plugin-dir') + 1];
     if (!claudeArgs.includes('--plugin-dir') || !pluginDir?.startsWith(copy)) fail(`claude's --plugin-dir is ${pluginDir}, not the copy ${copy}`);
 
+    // None of them holds an fd the app left open: nothing in the mount (the install folder), the AppImage itself
+    // or the Electron profile.
+    for (const [what, pid] of [['the host', hostPid], ['strand work', work], ['claude', sessionPid]] as const) {
+      const bad = appFdsOf(pid, [mount, appImage, s.profile]);
+      if (bad.length) fail(`${what} (pid ${pid}) holds the app's files: ${bad.join(', ')}`);
+    }
+    console.log('host and session hold no fd of the app');
+
     // Quit the app as the OS would, then wait for the AppImage to exit and its mount to go.
     page.close();
     page = undefined;
     const runtime = app;
     process.kill(mainPid, 'SIGTERM');
     await until('the AppImage to exit', 30_000, () => (runtime.exitCode !== null || runtime.signalCode !== null || !alive(runtime.pid!) ? true : undefined));
-    await until('the AppImage mount to go', 15_000, () => (readFileSync('/proc/mounts', 'utf8').includes(` ${mount} `) ? undefined : true));
+    try {
+      await until('the AppImage mount to go', 15_000, () => (readFileSync('/proc/mounts', 'utf8').includes(` ${mount} `) ? undefined : true));
+    } catch (e) {
+      console.log(`still using ${mount}:\n  ${usersOf(mount).join('\n  ') || '(no process found)'}`);
+      for (const [what, pid] of [['host', hostPid], ['claude', sessionPid]] as const) {
+        const links = readdirSync(`/proc/${pid}/fd`).map((fd) => {
+          try {
+            return `${fd}=${readlinkSync(`/proc/${pid}/fd/${fd}`)}`;
+          } catch {
+            return `${fd}=?`;
+          }
+        });
+        console.log(`${what} ${pid} fds: ${links.join(' ')}`);
+      }
+      const runtimes = readdirSync('/proc').filter((e) => /^\d+$/.test(e) && readFileSync(`/proc/${e}/cmdline`, 'utf8').includes('AppImage'));
+      for (const e of runtimes) {
+        let links: string[] = [];
+        try {
+          links = readdirSync(`/proc/${e}/fd`).map((fd) => readlinkSync(`/proc/${e}/fd/${fd}`)).filter((l) => l.startsWith('pipe:'));
+        } catch {
+          // gone
+        }
+        console.log(`runtime ${e} (${readFileSync(`/proc/${e}/cmdline`, 'utf8').replace(/\0/g, ' ').slice(0, 80)}) pipes: ${links.join(' ')}`);
+      }
+      throw e;
+    }
     const left = pidsUnder(mount);
     if (left.length) fail(`processes still run from the mount: ${left.join(', ')}`);
     console.log('app quit; mount gone');

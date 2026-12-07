@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { PLUGIN_ROOT, bundledSessionPath, runTool } from '../../core/vendor.ts';
+import { BD_ENV, PLUGIN_ROOT, bundledSessionPath, runTool } from '../../core/vendor.ts';
 import { clearBinding, writeBinding } from '../../core/binding.ts';
 import { defaultSpecFormat, type SpecFormat } from '../../core/spec.ts';
 import { contextOf } from '../../core/facts.ts';
@@ -81,6 +81,22 @@ function pluginDir(ctx: Pick<Ctx, 'env' | 'err' | 'pluginRoot'>): string | undef
   if (existsSync(join(dir, '.claude-plugin'))) return dir;
   ctx.err(`warning: STRAND_PLUGIN_DIR ${raw} has no .claude-plugin folder; the plugin is not loaded`);
   return undefined;
+}
+
+/**
+ * The `--mcp-config` value for a session the session host started (STRAND_HOST_PIPE set): one stdio server,
+ * `strand-messages`, the message bridge of RFC 0005 section 8, run by the Node running this command (the bundled
+ * one under the host) from the plugin folder passed to `--plugin-dir`. Its credentials stay in the session's env,
+ * never on a command line. Undefined outside the host, or with one warning when the plugin has no bridge.
+ */
+function messageBridge(ctx: Pick<Ctx, 'env' | 'err'>, plugin: string): string | undefined {
+  if (!ctx.env.STRAND_HOST_PIPE) return undefined;
+  const bridge = join(plugin, 'src', 'host', 'mcp-bridge.ts');
+  if (!existsSync(bridge)) {
+    ctx.err(`warning: ${bridge} not found; messages between sessions are off`);
+    return undefined;
+  }
+  return JSON.stringify({ mcpServers: { 'strand-messages': { type: 'stdio', command: process.execPath, args: [bridge] } } });
 }
 
 /** owner/repo of the folder's `origin` remote, or undefined when there is none or it cannot be parsed. */
@@ -170,11 +186,15 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   for (const dir of contextDirs(ctx, bead)) claudeArgs.push('--add-dir', dir);
   const plugin = pluginDir(ctx);
   if (plugin) claudeArgs.push('--plugin-dir', plugin);
+  // Like `--add-dir`, `--mcp-config` takes several values, so it too comes before `--name`.
+  const bridge = plugin && messageBridge(ctx, plugin);
+  if (bridge) claudeArgs.push('--mcp-config', bridge);
   claudeArgs.push('--name', name);
   // Specify starts with the skill and no plan mode: the session saves the spec to the bead and stops for approval.
   if (values.specify) claudeArgs.push(`/strand:work ${id}`);
-  // The plugin's commands run `node` and the skill runs `bd`: the copies the app carries come first.
-  const env = { STRAND_BEAD_ID: id, STRAND_SPEC_FORMAT: format, ...bundledSessionPath(ctx.env, { root: ctx.pluginRoot ?? PLUGIN_ROOT }) };
+  // The plugin's commands run `node` and the skill runs `bd`: the copies the app carries come first, and bd sends
+  // no usage metrics.
+  const env = { STRAND_BEAD_ID: id, STRAND_SPEC_FORMAT: format, ...BD_ENV, ...bundledSessionPath(ctx.env, { root: ctx.pluginRoot ?? PLUGIN_ROOT }) };
 
   if (ctx.env.STRAND_DRY_RUN_CLAUDE === '1') {
     if (values.json) {

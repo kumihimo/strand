@@ -840,6 +840,22 @@ test('notification: a permission or idle notice marks the session as waiting; a 
   }
 });
 
+test('notification: every waiting notice but idle_prompt is a dialog, and an unknown type is one too', async () => {
+  const t = setup();
+  try {
+    recordStart(t.trackerDir, { sessionId: 's1', beadId: 'sub-a1' });
+    const dialog = () => sessionsFor(t.trackerDir, 'sub-a1')[0]?.dialog === true;
+    for (const type of ['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input', 'something_new']) {
+      await onNotification({ session_id: 's1', notification_type: 'idle_prompt' }, t.deps);
+      assert.equal(dialog(), false, 'idle_prompt');
+      await onNotification({ session_id: 's1', notification_type: type }, t.deps);
+      assert.equal(dialog(), true, type);
+    }
+  } finally {
+    t.done();
+  }
+});
+
 test('notification: a bad session id or an unreadable tracker folder never throws', async () => {
   const t = setup();
   try {

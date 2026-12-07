@@ -391,10 +391,8 @@ export function defaultPreview(a: ArtefactList): ArtefactFile | undefined {
   return [...a.kept, ...a.scratch].find((f) => previewKind(f));
 }
 
-/** Text shown after an Open click: the server answers `{ ok, target, dryRun }` under STRAND_COCKPIT_DRY_OPEN=1. */
-export function openResultText(result: unknown, name: string): string {
-  const r = (result ?? {}) as { dryRun?: unknown; target?: unknown };
-  if (r.dryRun === true && typeof r.target === 'string') return `Would open ${r.target}`;
+/** Text shown after an Open click. */
+export function openResultText(name: string): string {
   return `Opened ${name}`;
 }
 

@@ -20,18 +20,42 @@ export function cockpitOrigin(port: number): string {
 export type CookieDetails = { url: string; name: string; value: string; httpOnly: true; sameSite: 'strict'; secure: false };
 
 /**
- * The session cookie main sets before the window loads the page, so the key is never in a URL. No `expirationDate`: a session cookie, and the partition is in memory, so it is never on disk.
+ * The Vite dev server a development app loads the page from (`npm run dev:ui`, ADR 0036): the origin of
+ * `STRAND_UI_DEV_URL`, which must be http on 127.0.0.1 or localhost with a port and nothing after it. Vite proxies
+ * /api and the WebSocket to the app's server. A packaged app ignores the variable.
  */
-export function cookieDetails(port: number, key: string): CookieDetails {
-  if (!KEY.test(key)) throw new Error('cookieDetails: invalid key');
-  return { url: `${cockpitOrigin(port)}/`, name: COOKIE_NAME, value: key, httpOnly: true, sameSite: 'strict', secure: false };
+export function devUiOrigin(env: NodeJS.ProcessEnv, o: { packaged: boolean }): string | undefined {
+  const raw = env.STRAND_UI_DEV_URL;
+  if (o.packaged || raw === undefined) return undefined;
+  const bad = () => new Error(`STRAND_UI_DEV_URL must be http://127.0.0.1:<port> or http://localhost:<port>, not ${JSON.stringify(raw)}`);
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw bad();
+  }
+  const loopback = u.hostname === '127.0.0.1' || u.hostname === 'localhost';
+  if (u.protocol !== 'http:' || !loopback || u.port === '' || u.username || u.password || u.pathname !== '/' || u.search || u.hash) throw bad();
+  return u.origin;
 }
 
-/** True only for an http URL on the server's own origin. Fail closed on anything that does not parse. */
-export function navigationAllowed(url: string, port: number): boolean {
+/**
+ * The session cookie main sets before the window loads the page, so the key is never in a URL. No `expirationDate`: a session cookie, and the partition is in memory, so it is never on disk.
+ * With a dev UI origin the cookie goes on that origin, the one the page and its API calls use.
+ */
+export function cookieDetails(port: number, key: string, devOrigin?: string): CookieDetails {
+  if (!KEY.test(key)) throw new Error('cookieDetails: invalid key');
+  return { url: `${devOrigin ?? cockpitOrigin(port)}/`, name: COOKIE_NAME, value: key, httpOnly: true, sameSite: 'strict', secure: false };
+}
+
+/**
+ * True only for an http URL on the page's origin: the server's, or the dev UI origin when there is one. Fail closed
+ * on anything that does not parse.
+ */
+export function navigationAllowed(url: string, port: number, devOrigin?: string): boolean {
   try {
     const u = new URL(url);
-    return u.username === '' && u.password === '' && u.origin === cockpitOrigin(port);
+    return u.username === '' && u.password === '' && u.origin === (devOrigin ?? cockpitOrigin(port));
   } catch {
     return false;
   }

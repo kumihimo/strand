@@ -1,23 +1,24 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket from 'ws';
 import { buildCtx } from '../src/cli/ctx.ts';
-import { startCockpit } from '../src/cli/commands/cockpit.ts';
+import { startAppServer } from '../src/cockpit/app-server.ts';
+import { newToken } from '../src/cockpit/auth.ts';
 import type { ListedBead } from '../src/core/bd.ts';
 import { recordStart, sessionsFor } from '../src/core/sessions.ts';
-import { readHostFile, writeHostFile } from '../src/host/hostfile.ts';
+import { writeHostFile } from '../src/host/hostfile.ts';
 import { readJournal, writeJournal } from '../src/host/journal.ts';
-import { ensurePrivateDir, hostFile, journalFile, logFile, runDir } from '../src/host/paths.ts';
+import { ensurePrivateDir, hostFile, journalFile, runDir } from '../src/host/paths.ts';
 import { baseEnv, runWith } from './fixtures/env.ts';
+import { killHosts } from './fixtures/hosts.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const RUN = pathToFileURL(join(REPO, 'src', 'host', 'run.ts')).href;
-const posix = process.platform !== 'win32';
 
 /**
  * A fake `strand.ts`: prints a short hash of each PATH entry on its own line (a Windows console wraps a long line
@@ -85,39 +86,23 @@ function sandbox(t: TestContext) {
   };
   delete env.STRAND_GITEA_URL;
   delete env.STRAND_GITEA_TOKEN;
-  t.after(() => {
-    const kill = (pid: number, group: boolean) => {
-      try {
-        process.kill(group && posix ? -pid : pid, 'SIGKILL');
-      } catch {
-        // Already gone.
-      }
-    };
-    let logged: number[] = [];
-    try {
-      logged = [...readFileSync(logFile(configDir), 'utf8').matchAll(/started host \w+, pid (\d+)/g)].map((m) => Number(m[1]));
-    } catch {
-      // No host was started.
-    }
-    const info = readHostFile(hostFile(configDir));
-    for (const pid of [...logged, ...(info ? [info.pid] : [])]) kill(pid, false);
-    for (const e of readJournal(journalFile(configDir))) kill(e.pgid ?? e.pid, true);
-  });
+  t.after(() => killHosts(configDir));
   return { configDir, trackerDir, root, env, butDir };
 }
 
 /** A cockpit over the sandbox, with a fake bd that lists one bead. */
 async function cockpit(sb: ReturnType<typeof sandbox>) {
   const ctx = { ...buildCtx(sb.env, { out: () => {}, err: () => {} }), beads: { listAll: async () => [row('t-1')] } as never };
-  const started = await startCockpit({ ctx, port: 0, open: false, hostRoot: sb.root });
+  const key = newToken();
+  const started = await startAppServer({ ctx, token: key, port: 0, hostRoot: sb.root });
   const base = `http://127.0.0.1:${started.port}`;
   const api = (path: string, init: { method?: string; body?: unknown } = {}) =>
     fetch(base + path, {
       method: init.method ?? 'GET',
-      headers: { 'x-strand-key': started.key, ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      headers: { 'x-strand-key': key, ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
     });
-  return { ...started, base, api };
+  return { ...started, key, base, api };
 }
 
 test('AT-2 a session outlives the cockpit; a second cockpit lists it, replays its output and types into it', async (t) => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { cn } from 'cn';
-import { endHost, getHost, type HostState, type TerminalList } from '../api.ts';
+import { endHost, getHost, killHost, type HostState, type TerminalList } from '../api.ts';
+import { endPrompt, hostLine, KILL_PROMPT } from '../lib/host.ts';
 import { sessionRows, type SessionRow } from '../lib/terminal.ts';
 import { Button } from './ui/button.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu.tsx';
@@ -23,8 +24,9 @@ type P = {
 const startedAgo = (since: string) => (since === 'just now' ? 'started just now' : `started ${since} ago`);
 
 /**
- * The header's Sessions menu: live cockpit terminals across beads, and a jump to one. Over an older app's
- * session host (after an update) it says the sessions are read-only and offers End host. Radix gives it the menu
+ * The header's Sessions menu: how many sessions the session host runs, End host, the live cockpit terminals across
+ * beads and a jump to one. Over an older app's session host (after an update) it says the sessions are read-only;
+ * over one that does not answer it says so, and End host kills it. Radix gives it the menu
  * keys (arrows, Home, End, type-ahead), Escape and outside click, and puts focus back on the button on close.
  */
 export function SessionsMenu({ list, failed, cards, onOpen, buttonRef, openRequest = 0 }: P) {
@@ -44,7 +46,10 @@ export function SessionsMenu({ list, failed, cards, onOpen, buttonRef, openReque
       live = false;
     };
   }, [open]);
+  const [ending, setEnding] = useState(false);
   const readOnly = host?.running === true && host.readOnly ? host : undefined;
+  // A hung host (RFC 0005 section 3): End host kills it and its tree instead.
+  const notAnswering = host?.running === false && 'notAnswering' in host ? host.message : undefined;
   // A chosen row sends focus to its terminal: the menu must not pull it back to the button as it closes.
   const chosen = useRef(false);
   useEffect(() => {
@@ -79,6 +84,21 @@ export function SessionsMenu({ list, failed, cards, onOpen, buttonRef, openReque
 
   const showRows = (live.length > 0 || ended.length > 0) && list?.available;
 
+  /** End host: the host ends its sessions and exits; a host that does not answer is killed with its tree. */
+  const endTheHost = () => {
+    const hung = notAnswering !== undefined;
+    if (!window.confirm(hung ? KILL_PROMPT : endPrompt(live.length))) return;
+    setEnding(true);
+    setEndError(undefined);
+    const done = hung ? killHost().then((r) => r.killed) : endHost().then(() => true);
+    done
+      .then(
+        (ok) => (ok ? setHost({ running: false }) : setEndError('The session host could not be killed.')),
+        (e: unknown) => setEndError(`Could not end the host: ${e instanceof Error ? e.message : String(e)}`),
+      )
+      .finally(() => setEnding(false));
+  };
+
   return (
     <DropdownMenu
       open={open}
@@ -104,24 +124,21 @@ export function SessionsMenu({ list, failed, cards, onOpen, buttonRef, openReque
         className="max-h-[60vh] w-[360px] max-w-[calc(100vw-28px)]"
         onCloseAutoFocus={(e) => chosen.current && e.preventDefault()}
       >
-        {readOnly && (
+        {host?.running && <p className="px-2 py-1.5 text-xs text-muted-foreground">{hostLine(live.length)}</p>}
+        {readOnly && <p className="px-2 py-1.5 text-xs">{readOnly.message}</p>}
+        {notAnswering && <p className="px-2 py-1.5 text-xs text-destructive">{notAnswering}</p>}
+        {(host?.running || notAnswering) && (
           <>
-            <p className="px-2 py-1.5 text-xs">{readOnly.message}</p>
             <DropdownMenuItem
               variant="destructive"
+              disabled={ending}
               onSelect={(e) => {
                 // Stay open, so the outcome shows here.
                 e.preventDefault();
-                const n = live.length;
-                const ask = n === 0 ? 'End the session host?' : `End ${n} session${n === 1 ? '' : 's'}? Each Claude session is asked to stop.`;
-                if (!window.confirm(ask)) return;
-                endHost().then(
-                  () => setHost({ running: false }),
-                  (e: unknown) => setEndError(`Could not end the host: ${e instanceof Error ? e.message : String(e)}`),
-                );
+                endTheHost();
               }}
             >
-              End host
+              {ending ? 'Ending the host…' : 'End host'}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>

@@ -13,8 +13,9 @@ import { criteriaHash } from '../src/core/criteria-hash.ts';
 import { run } from '../src/core/exec.ts';
 import { recordEnd, recordStart } from '../src/core/sessions.ts';
 import { CUSTOM_TYPES } from '../src/core/tracker.ts';
+import { BD_ENV } from '../src/core/vendor.ts';
 
-const ENV = { BD_NON_INTERACTIVE: '1' };
+const ENV = { BD_NON_INTERACTIVE: '1', ...BD_ENV };
 /** The strand checkout, which is also the plugin folder. */
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]+$/, '');
 
@@ -31,11 +32,14 @@ export type DemoIds = {
   chore: string;
 };
 
-async function must(cmd: string, args: string[], cwd: string): Promise<string> {
-  const r = await run(cmd, args, { cwd, env: ENV });
+async function must(cmd: string, args: string[], cwd: string, env: Record<string, string> = ENV): Promise<string> {
+  const r = await run(cmd, args, { cwd, env });
   if (r.code !== 0) throw new Error(`${cmd} ${args.join(' ')} failed (exit ${r.code}): ${(r.stderr || r.stdout).trim()}`);
   return r.stdout;
 }
+
+/** bd in the tracker, with BEADS_DIR set to it, so a BEADS_DIR from the shell never points bd at the real tracker. */
+const bdMust = (args: string[], tracker: string) => must('bd', args, tracker, { ...ENV, BEADS_DIR: join(tracker, '.beads') });
 
 /** A small valid RGB PNG (a colour gradient), built from bytes. */
 export function tinyPng(w = 24, h = 16): Buffer {
@@ -82,21 +86,27 @@ export async function seedDemo(dir: string): Promise<DemoIds> {
   const ws = resolve(dir);
   const tracker = join(ws, 'tracker');
   if (existsSync(join(tracker, '.beads'))) throw new Error(`${tracker}/.beads already exists — pick an empty folder`);
-  const repo = join(ws, 'orders-service');
-  mkdirSync(tracker, { recursive: true });
-  mkdirSync(repo, { recursive: true });
-
-  await must('git', ['init', '-q'], tracker);
-  await must('bd', ['init', '--prefix', 'demo'], tracker);
   try {
-    return await populate(tracker, repo);
+    return await seedTracker(tracker, join(ws, 'orders-service'));
   } catch (e) {
     throw new Error(`${e instanceof Error ? e.message : String(e)}\nThe workspace is half-seeded: delete ${ws} and rerun.`);
   }
 }
 
+/**
+ * Seed the demo beads into `tracker` (a new Beads tracker, prefix `demo`) and the `orders-service` repo into `repo`.
+ * No folder check: `seedDemo` refuses a used folder, and `npm run app:demo` removes its own first.
+ */
+export async function seedTracker(tracker: string, repo: string): Promise<DemoIds> {
+  mkdirSync(tracker, { recursive: true });
+  mkdirSync(repo, { recursive: true });
+  await must('git', ['init', '-q'], tracker);
+  await bdMust(['init', '--prefix', 'demo'], tracker);
+  return populate(tracker, repo);
+}
+
 async function populate(tracker: string, repo: string): Promise<DemoIds> {
-  await must('bd', ['config', 'set', 'types.custom', CUSTOM_TYPES], tracker);
+  await bdMust(['config', 'set', 'types.custom', CUSTOM_TYPES], tracker);
 
   await must('git', ['init', '-q'], repo);
   writeFileSync(join(repo, 'README.md'), '# orders-service\n\nDemo repo for the Strand.\n');
@@ -170,12 +180,12 @@ async function populate(tracker: string, repo: string): Promise<DemoIds> {
   const chore = await child('Bump Node to 24', 'chore', 3, 'Node 24', 'we stay on a supported runtime');
 
   // On hold: blocked status and a blocks dependency.
-  await must('bd', ['update', blocked, '--status', 'blocked'], tracker);
+  await bdMust(['update', blocked, '--status', 'blocked'], tracker);
 
   // Relations: blocks, discovered-from, related.
-  await must('bd', ['dep', 'add', blocked, build], tracker);
-  await must('bd', ['dep', 'add', bug, specify, '--type', 'discovered-from'], tracker);
-  await must('bd', ['dep', 'add', decision, build, '--type', 'related'], tracker);
+  await bdMust(['dep', 'add', blocked, build], tracker);
+  await bdMust(['dep', 'add', bug, specify, '--type', 'discovered-from'], tracker);
+  await bdMust(['dep', 'add', decision, build, '--type', 'related'], tracker);
   await bd.setDesign(decision, 'Context: large exports time out.\nDecision: cap p95 at 2 s and stream beyond that.\nConsequences: clients must handle chunked downloads.');
 
   await bd.close(chore, 'done in demo seed');
@@ -202,7 +212,8 @@ async function populate(tracker: string, repo: string): Promise<DemoIds> {
   return { epic, bug, blocked, decision, specify, build, verify, review, chore };
 }
 
-const CLI = 'node src/cli/strand.ts cockpit --port 0 --no-open';
+/** The desktop app from this checkout: it runs the cockpit in-process (ADR 0036). */
+const APP = 'npm run app';
 
 /** POSIX shell: single quotes, with embedded ' written as '\''. */
 const shQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -216,16 +227,17 @@ function startEnv(ws: string): [string, string][] {
     ['STRAND_CONFIG_DIR', join(ws, '.config')],
     // Sessions load the plugin from this checkout, so the slash commands and hooks work without setup.
     ['STRAND_PLUGIN_DIR', REPO_ROOT],
-    ['STRAND_COCKPIT_DRY_OPEN', '1'],
+    // An Electron profile of its own: its own single-instance lock, so the demo runs beside an installed Strand.
+    ['STRAND_ELECTRON_PROFILE', join(ws, '.electron')],
   ];
 }
 
-/** The command that starts the cockpit against ws, for a POSIX shell and for Windows PowerShell. */
+/** The command that starts the desktop app against ws, for a POSIX shell and for Windows PowerShell. */
 export function startCommands(ws: string): { posix: string; powershell: string } {
   const env = startEnv(ws);
   return {
-    posix: `${env.map(([k, v]) => `${k}=${shQuote(v)}`).join(' ')} ${CLI}`,
-    powershell: `${env.map(([k, v]) => `$env:${k}=${psQuote(v)}`).join('; ')}; ${CLI}`,
+    posix: `${env.map(([k, v]) => `${k}=${shQuote(v)}`).join(' ')} ${APP}`,
+    powershell: `${env.map(([k, v]) => `$env:${k}=${psQuote(v)}`).join('; ')}; ${APP}`,
   };
 }
 
@@ -241,7 +253,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const cmd = startCommands(ws);
     process.stdout.write(
       `Demo workspace: ${ws}\nBeads: ${Object.entries(ids).map(([k, v]) => `${k}=${v}`).join(' ')}\n\n` +
-        `Start the cockpit from the repo root:\n  POSIX shell:  ${cmd.posix}\n  PowerShell:   ${cmd.powershell}\n`,
+        `Start the desktop app on it from the repo root:\n  POSIX shell:  ${cmd.posix}\n  PowerShell:   ${cmd.powershell}\n`,
     );
   } catch (e) {
     process.stderr.write(`seed-demo: ${e instanceof Error ? e.message : String(e)}\n`);

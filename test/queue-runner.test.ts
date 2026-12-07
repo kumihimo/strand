@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { ListedBead } from '../src/core/bd.ts';
 import { readQueue, writeQueue } from '../src/core/queue-store.ts';
-import { TerminalLimitError, type TerminalInfo, type TerminalMode } from '../src/host/terminals.ts';
+import { TerminalBusyError, TerminalLimitError, type TerminalInfo, type TerminalMode } from '../src/host/terminals.ts';
 import { WorkQueue, queueable } from '../src/cockpit/queue-runner.ts';
 import { HostUnavailableError } from '../src/host/client.ts';
 import { tmpDir } from './fixtures/tmp.ts';
@@ -24,6 +24,8 @@ function harness(beads: ListedBead[], queue: string[], o: { limit?: number; star
   const started: Started[] = [];
   const terms: TerminalInfo[] = [];
   const comments: { id: string; text: string }[] = [];
+  const titles: (string | undefined)[] = [];
+  const warns: string[] = [];
   let changed = 0;
   const wq = new WorkQueue({
     file,
@@ -39,6 +41,7 @@ function harness(beads: ListedBead[], queue: string[], o: { limit?: number; star
         const err = o.startFails?.(s.beadId);
         if (err) throw err;
         started.push({ beadId: s.beadId, cwd: s.cwd, mode: s.mode });
+        titles.push(s.title);
         const t: TerminalInfo = { id: `t-${s.beadId}`, beadId: s.beadId, mode: s.mode, startedAt: '2026-11-27T10:00:00Z' };
         terms.push(t);
         return t;
@@ -46,9 +49,9 @@ function harness(beads: ListedBead[], queue: string[], o: { limit?: number; star
     },
     comment: async (id, text) => void comments.push({ id, text }),
     onChange: () => changed++,
-    warn: () => {},
+    warn: (line) => void warns.push(line),
   });
-  return { wq, file, state, started, terms, comments, changes: () => changed };
+  return { wq, file, state, started, titles, terms, comments, warns, changes: () => changed };
 }
 
 test('queueable is an open, unapproved, unheld bead', () => {
@@ -64,6 +67,8 @@ test('AT-4 with 2 in progress, a tick starts only the front bead, in specify mod
   const h = harness([bead('w1', 'in_progress'), bead('w2', 'in_progress'), bead('A', 'open'), bead('B', 'open')], ['A', 'B']);
   assert.deepEqual(await h.wq.tick(), ['A']);
   assert.deepEqual(h.started, [{ beadId: 'A', cwd: '/ws/app', mode: 'specify' }]);
+  // The bead's title goes with the start: the host shows it on the session's messages.
+  assert.deepEqual(h.titles, ['A']);
   assert.deepEqual(readQueue(h.file), ['B']);
   assert.deepEqual(h.wq.ids(), ['B']);
   assert.ok(h.changes() > 0);
@@ -158,6 +163,38 @@ test('a session host that is unavailable is not a failed start: the bead stays a
   assert.deepEqual(h.comments, []);
 });
 
+test('a host that cannot start warns once per outage and keeps the bead queued', async () => {
+  let down = true;
+  const h = harness([bead('A', 'open'), bead('B', 'open')], ['A', 'B'], {
+    limit: 1,
+    startFails: () => (down ? new HostUnavailableError('the session host did not answer within 10000 ms') : undefined),
+  });
+  assert.deepEqual(await h.wq.tick(), []);
+  assert.deepEqual(await h.wq.tick(), []);
+  assert.deepEqual(await h.wq.tick(), []);
+  assert.equal(h.warns.length, 1);
+  assert.match(h.warns[0], /could not start the session host.*did not answer within 10000 ms/);
+  assert.deepEqual(h.wq.ids(), ['A', 'B']);
+  assert.deepEqual(h.comments, []);
+  // The host comes back: A starts, and a later outage warns again.
+  down = false;
+  assert.deepEqual(await h.wq.tick(), ['A']);
+  h.terms[0].exited = { code: 0, at: '2026-11-27T10:05:00Z' };
+  down = true;
+  assert.deepEqual(await h.wq.tick(), []);
+  assert.deepEqual(await h.wq.tick(), []);
+  assert.equal(h.warns.length, 2);
+  assert.deepEqual(h.wq.ids(), ['B']);
+});
+
+test('a busy start (the bead already has a live terminal) drops it without a comment and tries the next', async () => {
+  const h = harness([bead('A', 'open'), bead('B', 'open')], ['A', 'B'], { startFails: (id) => (id === 'A' ? new TerminalBusyError() : undefined) });
+  assert.deepEqual(await h.wq.tick(), ['B']);
+  assert.deepEqual(h.comments, []);
+  assert.deepEqual(h.warns, []);
+  assert.deepEqual(h.wq.ids(), []);
+});
+
 test('a comment that fails does not stop the queue', async () => {
   const h = harness([bead('A', 'open', { labels: [] }), bead('B', 'open')], ['A', 'B'], { limit: 1 });
   const wq = new WorkQueue({ ...h.wq.deps, comment: async () => Promise.reject(new Error('bd down')) });
@@ -197,6 +234,39 @@ test('an edit ticks the queue at once', async () => {
   await h.wq.add(['A']);
   await h.wq.idle();
   assert.deepEqual(h.started.map((s) => s.beadId), ['A']);
+});
+
+test('wake ticks a running queue at once; wakes before that tick begins share it', async (t) => {
+  const h = harness([bead('A', 'open'), bead('B', 'open')], ['A', 'B'], { limit: 1 });
+  let lists = 0;
+  const wq = new WorkQueue({ ...h.wq.deps, beads: async () => (lists++, h.state.beads) });
+  wq.start(60_000);
+  t.after(() => wq.stop());
+  await wq.idle();
+  assert.deepEqual(h.started.map((s) => s.beadId), ['A']);
+  // A's session ends: its terminal goes, so a slot is free.
+  h.terms.splice(0);
+  const before = lists;
+  wq.wake();
+  wq.wake();
+  wq.wake();
+  await wq.idle();
+  assert.equal(lists - before, 1, 'one tick for three wakes');
+  assert.deepEqual(h.started.map((s) => s.beadId), ['A', 'B']);
+});
+
+test('wake does nothing while the queue is not running', async () => {
+  const h = harness([bead('A', 'open')], ['A']);
+  h.wq.wake();
+  await h.wq.idle();
+  assert.deepEqual(h.started, []);
+  h.wq.start(60_000);
+  h.wq.stop();
+  await h.wq.idle();
+  h.wq.wake();
+  await h.wq.idle();
+  assert.deepEqual(h.started, []);
+  assert.deepEqual(h.wq.ids(), ['A']);
 });
 
 test('after stop(), a tick starts nothing; start() resumes', async () => {
