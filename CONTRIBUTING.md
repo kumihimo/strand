@@ -41,9 +41,9 @@ profile "strand-dev" "/path/to/strand/node_modules/electron/dist/electron" flags
 
 Then load it with `sudo apparmor_parser -r /etc/apparmor.d/strand-dev`. It survives `npm install`. Setting `chrome-sandbox` to root and mode 4755 also works, but `npm install` resets it.
 
-To try changes against throwaway data, run `npm run app:demo`: the app from this checkout on a fresh [demo workspace](guide/demo.md) in `.demo/`, beside any installed Strand.
+To try changes against throwaway data, run `npm run app:demo`: the app from this checkout on a fresh demo workspace in `.demo/`, beside any installed Strand.
 
-To set up the full workflow on your machine from this checkout (config and tracker), run the installer: `installer/install.sh` or `installer\install.ps1`. See [getting started](guide/getting-started.md#3-set-up-the-workflow).
+To set up the full workflow on your machine from this checkout (config and tracker), run the installer: `installer/install.sh` or `installer\install.ps1`.
 
 ## Tests
 
@@ -81,7 +81,7 @@ Maintainers only.
 
 1. Set `version` in `package.json` on main, then tag that commit `v<version>` and push the tag.
 2. Wait for the Release workflow to finish. It builds the Windows installer, the `.deb` and the AppImage, then `SHA256SUMS` and its signature `SHA256SUMS.asc`, and attaches them with the update feed (`latest.yml`, `latest-linux.yml`, the installer's `.blockmap`) to a draft release.
-3. Check the draft: download its assets, verify them ([installation](guide/installation.md#verify-a-download)), and install each one by hand. Installed copies do not see a draft.
+3. Check the draft: download its assets, check them against `SHA256SUMS` and its signature, and install each one by hand. Installed copies do not see a draft.
 4. Publish the draft. From then on, installed copies pick it up at their next check.
 
 Release notes belong on the GitHub Release.

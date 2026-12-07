@@ -61,9 +61,9 @@ scripts/fetch-vendor.ts, after-pack.ts, hooks-rewrite.ts   bundled tools: fetch 
                  point the packaged hooks.json at the bundled Node (electron-builder afterPack)
 vendor/          manifest.json (in git: version, URL and SHA256 of Node, bd and git per platform); the fetched
                  tools beside it are git-ignored (ADR 0031)
-guide/           the public user guide (in git): getting started, installation, updates, workflow, cockpit,
-                 cli, configuration, architecture, security, migration, demo; images/ (README screenshots)
-README.md, CONTRIBUTING.md   the product page; build from source, tests, packaging and the release steps
+.github/images/  the README's screenshots, taken from the demo workspace
+README.md, CONTRIBUTING.md   the product page (what Strand is, features, screenshots, download);
+                 build from source, tests, packaging and the release steps
 ```
 
 CLI commands (`node src/cli/strand.ts help`): `new`, `work` (`--specify`, `--resume <session-id>`, `--session-id <session-id>`), `approve`, `criteria accept`, `pr`, `none`, `audit`, `migrate`, `migrate-prefix` (`<old> <new> [--apply]`), `keep`, `brief`, `archive`. The cockpit runs only inside the desktop app (ADR 0036).
@@ -104,6 +104,7 @@ On a PC where `BEADS_DIR` is set globally, run tests as `env -u BEADS_DIR -u BEA
 ## How changes are made here
 
 - **Docs-as-code:** a significant change starts with an RFC, and each architecturally significant decision gets a short ADR. Both live in the docs repo, whose `AGENTS.md` has the rules.
+- **Keep the README fresh and lean.** `README.md` is the product page: what Strand is, its features, screenshots and where to download it. A change that makes one of those untrue (a listed feature, a supported platform or package, a tool Strand drives, a screen in a screenshot) updates the README in the same change. It is not a manual: no install walkthroughs, getting-started steps or reference sections, and no other documentation files in this repo. Longer user and design docs belong in the docs repo.
 - **Git:** small logical commits; stage files explicitly (never `git add -A`); commit messages explain what and why. No bead id in a branch name, commit message, PR title or PR body.
 
 ## Using the system on itself
