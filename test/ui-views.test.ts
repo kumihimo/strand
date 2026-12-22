@@ -103,7 +103,7 @@ test('greeting follows the time of day', () => {
 });
 
 const epic = (counts: Epic['counts'], n: number, id = 'e-1'): Epic => ({
-  id, title: 'E', priority: 1, counts, children: Array.from({ length: n }, (_, i) => card({ id: `c-${i}` })),
+  id, title: 'E', priority: 1, subEpics: 0, total: n, counts, children: Array.from({ length: n }, (_, i) => card({ id: `c-${i}` })),
 });
 
 test('epicSegments: proportional segments in order, zeros dropped', () => {

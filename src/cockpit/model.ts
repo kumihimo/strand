@@ -111,6 +111,10 @@ export type Epic = {
   title: string;
   priority: number;
   counts: { closed: number; inProgress: number; ready: number; blocked: number };
+  /** How many beads it has. A filter shortens `children`, never this. */
+  total: number;
+  /** How many epics are right under it. They are not among its beads. */
+  subEpics: number;
   children: BeadCard[];
 };
 
@@ -336,10 +340,8 @@ export class Model {
     const out: Epic[] = [];
     for (const b of [...s.beads.values()].sort(byPriorityThenId)) {
       if (b.issue_type !== 'epic' || b.status === 'closed') continue;
-      const children = (s.children.get(b.id) ?? [])
-        .map((id) => s.cards.get(id)!)
-        .filter((c) => !isContainerType(c.type))
-        .sort(byPriorityThenId);
+      const under = (s.children.get(b.id) ?? []).map((id) => s.cards.get(id)!);
+      const children = under.filter((c) => !isContainerType(c.type)).sort(byPriorityThenId);
       const counts = { closed: 0, inProgress: 0, ready: 0, blocked: 0 };
       for (const c of children) {
         if (c.status === 'closed') counts.closed++;
@@ -347,7 +349,7 @@ export class Model {
         else if (c.status === 'blocked' || c.blockedBy.length) counts.blocked++;
         else if (c.ready) counts.ready++;
       }
-      out.push({ id: b.id, title: b.title, priority: b.priority, counts, children });
+      out.push({ id: b.id, title: b.title, priority: b.priority, counts, total: children.length, subEpics: under.filter((c) => c.type === 'epic').length, children });
     }
     return out;
   }

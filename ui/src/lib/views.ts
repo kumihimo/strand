@@ -129,10 +129,10 @@ const SEGMENT_LABELS: Record<SegmentKey, string> = {
  * Progress bar segments from the model's counts over the child count. Children the counts do not cover
  * (e.g. open but waiting on a gate) show as "other", so the bar always sums to the child count.
  */
-export function epicSegments(e: Pick<Epic, 'counts' | 'children'>): Segment[] {
+export function epicSegments(e: Pick<Epic, 'counts' | 'total'>): Segment[] {
   const { closed, inProgress, ready, blocked } = e.counts;
   const counted = closed + inProgress + ready + blocked;
-  const total = Math.max(e.children.length, counted);
+  const total = Math.max(e.total, counted);
   const other = total - counted;
   const raw: [SegmentKey, number][] = [['closed', closed], ['inProgress', inProgress], ['ready', ready], ['blocked', blocked], ['other', other]];
   return raw

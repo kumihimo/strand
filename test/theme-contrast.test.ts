@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { contrast, oklchToRgb, over, tokenBlock } from './fixtures/oklch.ts';
+import { DONE_PART, OPEN_PART, STATE_STRIPS } from '../ui/src/lib/progress.ts';
 import engineer from './fixtures/engineer-theme.json' with { type: 'json' };
 
 const UI = fileURLToPath(new URL('../ui/src/', import.meta.url));
@@ -49,6 +50,23 @@ for (const [theme, min] of [['light', 4.5], ['dark', 4.5], ['contrast', 7]] as c
       const surface = oklchToRgb(t[bg]);
       const ratio = contrast(over(oklchToRgb(t[fg]), surface), surface);
       if (ratio < min) low.push(`${fg} on ${bg}: ${ratio.toFixed(2)}`);
+    }
+    assert.deepEqual(low, []);
+  });
+}
+
+/** Not text, so WCAG asks 3:1 of light and dark; High contrast keeps its 7:1. */
+for (const [theme, min] of [['light', 3], ['dark', 3], ['contrast', 7]] as const) {
+  test(`AT-5 every colour of a progress bar in the ${theme} theme reaches ${min}:1 on the track and on the card`, () => {
+    const t = tokens(theme);
+    const low: string[] = [];
+    for (const [part, classes] of Object.entries({ done: DONE_PART, open: OPEN_PART, ...STATE_STRIPS })) {
+      const fill = /(?:^| )(?:bg|ring)-([a-z]+(?:-[a-z]+)*)$/.exec(classes)?.[1];
+      assert.ok(fill && t[`--${fill}`], `${part} ends with a theme colour at full strength: ${classes}`);
+      for (const under of ['--muted', '--card']) {
+        const ratio = contrast(oklchToRgb(t[`--${fill}`]!), oklchToRgb(t[under]!));
+        if (ratio < min) low.push(`${part}, --${fill} on ${under}: ${ratio.toFixed(2)}`);
+      }
     }
     assert.deepEqual(low, []);
   });

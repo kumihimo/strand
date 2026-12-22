@@ -7,6 +7,7 @@ import { notifyChanged, useOnChanged } from '../changes.ts';
 import { ChatButton } from '../components/ChatButton.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
 import { DataTable } from '../components/DataTable.tsx';
+import { ProgressBar } from '../components/ProgressBar.tsx';
 import { FieldError, FieldLabel, fieldGap } from '../components/form.tsx';
 import { Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
 import { Button } from '../components/ui/button.tsx';
@@ -21,6 +22,7 @@ import { stageLabel } from '../lib/format.ts';
 import { STAGE_ORDER } from '../lib/filter.ts';
 import { epicColour } from '../lib/lanes.ts';
 import { addCandidates, dueText, newMilestoneProblems } from '../lib/milestones.ts';
+import { milestoneProgress } from '../lib/progress.ts';
 import { milestoneHref, parseRoute } from '../lib/route.ts';
 import { MILESTONE_TABLE, sortTable } from '../lib/tables.ts';
 import { useCurrentRoute } from '../useRoute.ts';
@@ -42,14 +44,7 @@ function Due({ m }: { m: Milestone }) {
   return <span className={d.overdue ? 'font-medium text-destructive' : 'text-muted-foreground'}>{d.text}</span>;
 }
 
-function Progress({ m }: { m: Milestone }) {
-  const pct = m.total ? Math.round((m.done / m.total) * 100) : 0;
-  return (
-    <div className="mt-1.5 mb-1 h-1.5 overflow-hidden rounded bg-muted" role="img" aria-label={`${m.done} of ${m.total} done`} title={`${m.done} of ${m.total} done`}>
-      <i className="block h-full bg-success" style={{ width: `${pct}%` }} />
-    </div>
-  );
-}
+const Progress = ({ m }: { m: Milestone }) => <ProgressBar name={`Progress of ${m.title}`} percent={milestoneProgress(m)} />;
 
 /** Files a milestone: a name and an optional due date, each checked on its own. */
 function NewMilestone({ onCreated }: { onCreated: (id: string) => void }) {
@@ -221,7 +216,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { s
             {data.map((x) => (
               <div key={x.id} className="cardwrap mb-2">
                 <a className="block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={milestoneHref(route, x.id)} aria-current={x.id === m.id ? 'true' : undefined}>
-                  <Card size="sm" className={cn('gap-0.5 px-3 py-2.5 hover:ring-foreground/25', x.id === m.id && 'ring-2 ring-primary hover:ring-primary', x.status === 'closed' && 'opacity-70')}>
+                  <Card size="sm" className={cn('gap-0.5 px-3 py-2.5 hover:ring-foreground/25', x.id === m.id && 'ring-2 ring-primary hover:ring-primary')}>
                     <div className="flex items-center gap-1 pr-20 text-xs">
                       <FlagIcon aria-hidden="true" className="size-3.5 flex-none text-muted-foreground" />
                       <b className="min-w-0 text-sm">{x.title}</b>
@@ -229,7 +224,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { s
                     </div>
                     <div className="text-xs"><Due m={x} /></div>
                     <Progress m={x} />
-                    <div className="text-xs text-muted-foreground">{x.done}/{x.total} done</div>
+                    {x.total > 0 && <div className="text-xs text-muted-foreground">{x.done}/{x.total} done</div>}
                   </Card>
                 </a>
                 {/* A closed milestone starts no chat; one still live can be stopped. */}
@@ -246,18 +241,23 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { s
               <Pill className="font-mono">{m.id}</Pill>
               <span className="text-xs"><Due m={m} /></span>
             </div>
-            <Progress m={m} />
-            <div className="mb-2.5 flex flex-wrap gap-3 text-xs text-muted-foreground" aria-label="Beads per stage">
-              {STAGE_ORDER.map((s) => (
-                <span key={s}>{stageLabel(s)} {m.counts[s]}</span>
-              ))}
-            </div>
+            {/* A milestone with no beads says so below. */}
+            {m.total > 0 && (
+              <>
+                <Progress m={m} />
+                <div className="mb-2.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-label="Beads per stage">
+                  {STAGE_ORDER.map((s) => (
+                    <span key={s}>{stageLabel(s)} {m.counts[s]}</span>
+                  ))}
+                </div>
+              </>
+            )}
             <div className="my-2 flex items-center gap-2.5">
               <Button type="button" onClick={() => setAdding(true)}>
                 <PlusIcon aria-hidden="true" />
                 Add beads
               </Button>
-              <span className="text-xs text-muted-foreground">{m.done} of {m.total} done</span>
+              {m.total > 0 && <span className="text-xs text-muted-foreground">{m.done} of {m.total} done</span>}
             </div>
             {msg && <p className="text-xs text-destructive" role="alert">{msg}</p>}
             {m.children.length === 0 ? (

@@ -88,6 +88,7 @@ npm run typecheck   # tsc --noEmit
 npm run test:browser  # build the UI, then scripts/e2e/detail.ts: the bead detail in the desktop app (Linux, needs a display)
 npm run test:drawer  # build the UI, then scripts/e2e/drawer.ts: the bead drawer on every page in the desktop app (Linux, needs a display)
 npm run test:sort   # build the UI, then scripts/e2e/sort.ts: sorting every table by its headings in the desktop app (Linux, needs a display)
+npm run test:progress  # build the UI, then scripts/e2e/progress.ts: the percent on epics and milestones in the desktop app (Linux, needs a display)
 npm run test:worktree  # build the UI, then scripts/e2e/worktree.ts: git worktree mode in the desktop app (Linux, needs a display)
 npm run test:chats  # build the UI, then scripts/e2e/chats.ts: manager chats in the desktop app (Linux, needs a display)
 npm run build:ui    # ui -> dist/ui

@@ -5,6 +5,7 @@ import { cn } from 'cn';
 import { ChatButton } from '../components/ChatButton.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
 import { DataTable } from '../components/DataTable.tsx';
+import { ProgressBar } from '../components/ProgressBar.tsx';
 import { Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Card } from '../components/ui/card.tsx';
@@ -17,7 +18,8 @@ import { stageLabel } from '../lib/format.ts';
 import { epicHref } from '../lib/route.ts';
 import { useCurrentRoute } from '../useRoute.ts';
 import { epicColour } from '../lib/lanes.ts';
-import { epicSegments, selectedEpic } from '../lib/views.ts';
+import { DONE_PART, STATE_STRIPS, epicEmptyText, epicProgress } from '../lib/progress.ts';
+import { epicSegments, selectedEpic, type SegmentKey } from '../lib/views.ts';
 import { ViewControls } from '../components/ViewControls.tsx';
 import { isFiltering, shownEpics, type SortKey } from '../lib/filter.ts';
 import { EPIC_SORT_KEYS, epicTable } from '../lib/tables.ts';
@@ -29,15 +31,7 @@ const POLL_MS = 15_000;
 
 const qpick = 'inline-flex items-center gap-1 font-mono text-xs text-muted-foreground';
 
-/** Progress segment colours, from the stock palette. */
-const SEG: Record<string, string> = {
-  closed: 'bg-muted-foreground',
-  inProgress: 'bg-info',
-  ready: 'bg-success',
-  blocked: 'bg-destructive',
-  other: 'bg-muted-foreground/40',
-};
-const LEGEND: [string, string][] = [
+const LEGEND: [SegmentKey, string][] = [
   ['closed', 'closed'],
   ['inProgress', 'in progress'],
   ['ready', 'ready'],
@@ -48,25 +42,21 @@ const LEGEND: [string, string][] = [
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function Progress({ epic }: { epic: Epic }) {
-  const segs = epicSegments(epic);
-  const text = segs.length ? segs.map((s) => `${s.n} ${s.label}`).join(', ') : 'no children';
-  return (
-    <div className="mt-1.5 mb-1 flex h-1.5 overflow-hidden rounded bg-muted" role="img" aria-label={`Progress: ${text}`} title={text}>
-      {segs.map((s) => (
-        <i key={s.key} className={cn('block h-full', SEG[s.key])} style={{ width: `${s.pct}%` }} />
-      ))}
-    </div>
-  );
+  const strips = epicSegments(epic).flatMap((s) => (s.key === 'closed' ? [] : [{ key: s.key, look: STATE_STRIPS[s.key], share: s.pct }]));
+  return <ProgressBar name={`Progress of ${epic.title}`} percent={epicProgress(epic)} empty={epicEmptyText(epic)} strips={strips} />;
 }
 
+/** How many of the epic's beads are in each state, in the order of the bar. */
+const stateCounts = (epic: Epic): Record<SegmentKey, number> => ({ ...epic.counts, other: epicSegments(epic).find((s) => s.key === 'other')?.n ?? 0 });
+
 function Summary({ epic }: { epic: Epic }) {
-  const c = epic.counts;
-  const other = epicSegments(epic).find((s) => s.key === 'other')?.n ?? 0;
+  if (epic.total === 0) return null;
+  const c = stateCounts(epic);
   return (
     <div className="text-muted-foreground text-xs">
-      {c.closed}/{epic.children.length} closed · {c.inProgress} in progress · <span className="text-success">{c.ready} ready</span> ·{' '}
+      {c.closed}/{epic.total} closed · {c.inProgress} in progress · <span className="text-success">{c.ready} ready</span> ·{' '}
       <span className="text-destructive">{c.blocked} blocked</span>
-      {other > 0 && <> · {other} other</>}
+      {c.other > 0 && <> · {c.other} other</>}
     </div>
   );
 }
@@ -93,10 +83,9 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
   const view = now?.view ?? stored;
   const shown = now?.epics;
   const table = useMemo(() => epicTable(queue), [queue]);
-  const whole = useMemo(() => new Map((data ?? []).map((e) => [e.id, e])), [data]);
-  const totalOf = (e: Epic) => whole.get(e.id)?.children.length ?? e.children.length;
   const filtering = isFiltering(view);
   const epic = shown && selectedEpic(shown, selected);
+  const counts = epic && stateCounts(epic);
   // A tick belongs to one epic: another epic starts with none.
   useEffect(() => setPicked([]), [epic?.id]);
   // A child that can no longer be queued (claimed, queued from the Board) loses its tick.
@@ -146,8 +135,8 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
                       {e.id} · <PriorityPill priority={e.priority} />
                     </div>
                     <b>{e.title}</b>
-                    <Progress epic={whole.get(e.id) ?? e} />
-                    <Summary epic={whole.get(e.id) ?? e} />
+                    <Progress epic={e} />
+                    <Summary epic={e} />
                   </Card>
                 </a>
                 {/* Beside the link, not in it: a button inside a link is no valid control. */}
@@ -162,25 +151,30 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
               <PriorityPill priority={epic.priority} />
             </div>
             <h3 className="mt-1.5 mb-0.5 text-base font-semibold">{epic.title}</h3>
-            <Progress epic={whole.get(epic.id) ?? epic} />
-            <div className="mb-2.5 flex flex-wrap gap-3.5 text-xs text-muted-foreground">
-              {LEGEND.map(([k, label]) => (
-                <span key={k} className="inline-flex items-center gap-1">
-                  <i className={cn('inline-block size-2.5 rounded-sm', SEG[k])} />
-                  {label}
-                </span>
-              ))}
-            </div>
-            {filtering && (
+            {/* An epic with no beads says so below. */}
+            {epic.total > 0 && (
+              <>
+                <Progress epic={epic} />
+                <div className="mb-2.5 flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-muted-foreground">
+                  {LEGEND.map(([k, label]) => (
+                    <span key={k} className="inline-flex items-center gap-1">
+                      <i aria-hidden="true" className={cn('inline-block w-2.5 forced-color-adjust-none', k === 'closed' ? cn('rounded-xs', DONE_PART) : STATE_STRIPS[k])} />
+                      {k === 'closed' ? `${counts![k]}/${epic.total}` : counts![k]} {label}
+                    </span>
+                  ))}
+                </div>
+              </>
+            )}
+            {filtering && epic.total > 0 && (
               <p className="text-xs text-muted-foreground">
                 Counts and progress are for the whole epic.
-                {totalOf(epic) > epic.children.length && <> Showing {epic.children.length} of {totalOf(epic)} children.</>}
+                {epic.total > epic.children.length && <> Showing {epic.children.length} of {epic.total} children.</>}
               </p>
             )}
-            {epic.children.length === 0 && totalOf(epic) > 0 ? (
+            {epic.children.length === 0 && epic.total > 0 ? (
               <p className="text-xs text-muted-foreground">{filtering ? 'No children match the filters.' : 'All children are closed.'}</p>
             ) : epic.children.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No children yet. Create one with + New bead and pick this epic as the parent.</p>
+              <p className="text-xs text-muted-foreground">{epic.subEpics > 0 ? `${epicEmptyText(epic)}: the epics under it hold the work.` : 'No children yet.'} Create one with + New bead and pick this epic as the parent.</p>
             ) : (
               <>
               <div className="my-2 flex items-center gap-2.5">

@@ -365,7 +365,7 @@ test('the five views show what the cockpit model has, from one bd list', { skip 
 
   await d.keys('3');
   assert.match(d.screen, /Orders export v2/);
-  assert.match(d.screen, /1\/8 closed/);
+  assert.match(d.screen, /13% · 1\/8 closed/);
   await d.keys('4');
   assert.match(d.screen, /First release {2}(due|overdue)/);
   await d.keys('5');

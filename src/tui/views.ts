@@ -5,6 +5,7 @@ import { COLUMNS, approveState, criteriaRows, hasProseLines, newestFirst, prRef,
 import { STAGE_ORDER, applyEpics, boardColumns } from '../../ui/src/lib/filter.ts';
 import { sessionLight, stageLabel, statusPill, wipState } from '../../ui/src/lib/format.ts';
 import { dueText } from '../../ui/src/lib/milestones.ts';
+import { epicEmptyText, epicProgress, milestoneProgress, percentText } from '../../ui/src/lib/progress.ts';
 import { liveElsewhere } from '../../ui/src/lib/terminal.ts';
 import { ACCEPTANCE_PLACEHOLDER, DESCRIPTION_PLACEHOLDER, NEEDS_PRIMARY, NO_PARENT_OPTION, NO_REPO_NOTE, PRIORITIES, epicSegments, lacksPrimary, reviewRows, waitingOnYou, wipBanners, wipBars } from '../../ui/src/lib/views.ts';
 import { cursorOf, editLines, type Edit } from './edit.ts';
@@ -163,19 +164,17 @@ function children(s: State, parent: string, cards: BeadCard[], cols: number): Ro
 const foldMark = (s: State, key: string): Span => dim(s.folded.includes(key) ? '+ ' : '- ');
 
 function epicRows(s: State, d: D): Row[] {
-  const whole = new Map(d.epics.map((e) => [e.id, e]));
   const shown = applyEpics(d.epics, s.filter);
   if (d.epics.length === 0) return [note('No open epics. Press n and pick the type epic.')];
   if (shown.length === 0) return [note('No epic has a bead that matches the filter.')];
   const cols = idCols(shown.flatMap((e) => e.children.map((c) => c.id)));
   return shown.flatMap((e: Epic) => {
-    const all = whole.get(e.id)!;
-    const n = Object.fromEntries(epicSegments(all).map((x) => [x.key, x.n]));
-    const counts = `${n.closed ?? 0}/${all.children.length} closed · ${n.inProgress ?? 0} in progress · ${n.ready ?? 0} ready · ${n.blocked ?? 0} blocked${n.other ? ` · ${n.other} other` : ''}`;
+    const n = Object.fromEntries(epicSegments(e).map((x) => [x.key, x.n]));
+    const percent = percentText(epicProgress(e), epicEmptyText(e));
+    const counts = e.total === 0 ? percent : `${percent} · ${n.closed ?? 0}/${e.total} closed · ${n.inProgress ?? 0} in progress · ${n.ready ?? 0} ready · ${n.blocked ?? 0} blocked${n.other ? ` · ${n.other} other` : ''}`;
     const head: Row = { key: e.id, bead: e.id, folds: e.id, lines: [[' ', foldMark(s, e.id), [e.id, 'accent'], ` P${e.priority} `, [e.title, 'bold']], ['   ', dim(counts)]] };
-    if (s.folded.includes(e.id)) return [head];
-    const none = all.children.length === 0 ? 'No children yet.' : 'All children are closed. x shows them.';
-    return [head, ...(e.children.length ? children(s, e.id, e.children, cols) : [note(`  ${none}`)])];
+    if (e.total === 0 || s.folded.includes(e.id)) return [head];
+    return [head, ...(e.children.length ? children(s, e.id, e.children, cols) : [note('  All children are closed. x shows them.')])];
   });
 }
 
@@ -184,11 +183,11 @@ function milestoneRows(s: State, d: D): Row[] {
   const cols = idCols(d.milestones.flatMap((m) => m.children.map((c) => c.id)));
   return d.milestones.flatMap((m: Milestone) => {
     const due = dueText(m);
-    const counts = [`${m.done}/${m.total} done`, ...STAGE_ORDER.filter((x) => x !== 'done' && m.counts[x] > 0).map((x) => `${stageLabel(x)} ${m.counts[x]}`)].join(' · ');
+    const percent = percentText(milestoneProgress(m));
+    const counts = m.total === 0 ? percent : [percent, `${m.done}/${m.total} done`, ...STAGE_ORDER.filter((x) => x !== 'done' && m.counts[x] > 0).map((x) => `${stageLabel(x)} ${m.counts[x]}`)].join(' · ');
     const status: Line = m.status === 'closed' ? [dim('  closed')] : due ? [[`  ${due.text}`, due.overdue ? 'bad' : 'dim']] : [dim('  no due date')];
     const head: Row = { key: m.id, bead: m.id, folds: m.id, lines: [[' ', foldMark(s, m.id), [m.id, 'accent'], ' ', [m.title, 'bold'], ...status], ['   ', dim(counts)]] };
-    if (s.folded.includes(m.id)) return [head];
-    return [head, ...(m.children.length ? children(s, m.id, m.children, cols) : [note('  No beads yet.')])];
+    return s.folded.includes(m.id) ? [head] : [head, ...children(s, m.id, m.children, cols)];
   });
 }
 
