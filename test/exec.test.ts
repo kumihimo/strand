@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { run } from '../src/core/exec.ts';
+import { OutputLimitError, run } from '../src/core/exec.ts';
 import { ToolMissingError } from '../src/core/tools.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
@@ -17,6 +17,13 @@ test('run resolves with non-zero code and stderr', async () => {
   const r = await run(process.execPath, ['-e', "process.stderr.write('bad');process.exit(3)"]);
   assert.equal(r.code, 3);
   assert.equal(r.stderr, 'bad');
+});
+
+test('run kills a child whose output grows past maxOutput', async () => {
+  const args = ['-e', "setInterval(() => process.stdout.write('x'.repeat(10000)), 1)"];
+  await assert.rejects(run(process.execPath, args, { maxOutput: 50_000 }), OutputLimitError);
+  const r = await run(process.execPath, ['-e', "process.stdout.write('ok')"], { maxOutput: 2 });
+  assert.equal(r.stdout, 'ok');
 });
 
 test('run passes input and env', async () => {

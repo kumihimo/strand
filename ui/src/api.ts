@@ -3,6 +3,7 @@ import type { SettingsView } from '../../src/core/settings.ts';
 import type { InstallState, SetupView } from '../../src/cockpit/setup-routes.ts';
 import type { OfferedTool } from '../../src/core/offered.ts';
 import type { LinkKind } from '../../src/core/bead-rules.ts';
+import type { BeadDiff, DiffKind } from '../../src/core/diff.ts';
 import { ApiError, errorFromResponse } from './lib/errors.ts';
 import type { Brief } from '../../src/cli/commands/brief.ts';
 import type { ChatState } from '../../src/cockpit/chat-routes.ts';
@@ -72,6 +73,8 @@ export type CreatedBead = { id: string; title: string; type: string; priority: n
 
 export const getBoard = () => call<Board>('/api/board');
 export const getBead = (id: string) => call<BeadDetail>(`/api/beads/${enc(id)}`);
+/** The git diff of the bead's work: its branch, or its repo folder's uncommitted changes. */
+export const getDiff = (id: string, which: DiffKind) => call<BeadDiff>(`/api/beads/${enc(id)}/diff/${which}`);
 export const getEpics = () => call<Epic[]>('/api/epics');
 export const getMilestones = () => call<Milestone[]>('/api/milestones');
 /** Files a milestone: a title and an optional `YYYY-MM-DD` due date. */

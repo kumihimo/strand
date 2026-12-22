@@ -175,7 +175,13 @@ async function main(): Promise<void> {
     await panel.waitFor({ state: 'detached' });
     if (!alive(fresh.pid)) fail('closing the pane ended the chat');
     await button(page, `Chat for ${epic} (live)`).waitFor();
-    const focused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    // Focus is sent in the next frame.
+    const focusedLabel = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    let focused = await focusedLabel();
+    for (let i = 0; i < 40 && focused !== `Chat for ${epic} (live)`; i++) {
+      await page.waitForTimeout(50);
+      focused = await focusedLabel();
+    }
     if (focused !== `Chat for ${epic} (live)`) fail(`after closing the pane, focus is on ${focused}`);
     console.log('closing the pane leaves the chat running and puts focus back on its button');
 

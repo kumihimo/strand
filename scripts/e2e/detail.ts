@@ -1,5 +1,5 @@
 /**
- * End-to-end check (Linux): the bead detail's layout, tabs, Markdown and relation chips, in the desktop app.
+ * End-to-end check (Linux): the bead detail's layout, tabs, Markdown, relation chips and diff, in the desktop app.
  *
  *   npm run test:browser          (builds the UI first)
  *   node scripts/e2e/detail.ts    (with dist/ui already built)
@@ -9,10 +9,11 @@
  * spec. The window is 1280x800. Set STRAND_E2E_SHOTS to a folder to keep screenshots. Needs a display, bd on PATH
  * and git. The sandbox is removed on a pass and kept for inspection on a failure.
  */
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { Page } from 'playwright-core';
+import { LEAVE_DRAFT } from '../../ui/src/lib/route.ts';
 import { readHostFile } from '../../src/host/hostfile.ts';
 import { hostDir, hostFile } from '../../src/host/paths.ts';
 import { ROOT, api, fail, launchApp, quitApp, run, sandbox, stopHost, type Launched } from './sandbox.ts';
@@ -91,6 +92,133 @@ async function openBead(page: Page, id: string): Promise<void> {
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
 const panel = (page: Page) => page.locator('[role="tabpanel"][data-state="active"]');
 
+/** Each drawn file: its name, status, counts and lines, read from the renderer's shadow root. */
+function diffFiles(page: Page) {
+  return page.locator('[data-diff-file]').evaluateAll((els) =>
+    els.map((el) => {
+      const roots = [...el.querySelectorAll('diffs-container')].map((c) => c.shadowRoot!);
+      const all = (sel: string) => roots.flatMap((r) => [...r.querySelectorAll<HTMLElement>(sel)]);
+      return {
+        path: el.getAttribute('data-diff-file')!,
+        head: (el.firstElementChild as HTMLElement).innerText.replace(/\s+/g, ' ').trim(),
+        text: all('[data-line]').map((l) => l.textContent).join('\n'),
+        colours: new Set(all('[data-line] span').map((x) => getComputedStyle(x).color)).size,
+        split: roots.some((r) => r.querySelector('[data-diff-type="split"]') !== null),
+        elements: all('[data-line] img, [data-line] script').length,
+      };
+    }),
+  );
+}
+
+/** The Diff tab: a bead with no branch, a seeded branch, uncommitted changes, unified and split, and the three themes. */
+async function checkDiff(page: Page, resize: (width: number) => Promise<void>, o: { noBranch: string; withBranch: string; repo: string }): Promise<void> {
+  const foreign: string[] = [];
+  const own = new URL(page.url()).origin;
+  page.on('request', (r) => {
+    if (!r.url().startsWith(own) && !/^(data|blob):/.test(r.url())) foreign.push(r.url());
+  });
+  // The text is drawn first and coloured when its grammar has loaded.
+  const drawn = (file: string) =>
+    page.waitForFunction(
+      (f) => {
+        const spans = [...document.querySelectorAll('[data-diff-file]')].filter((e) => e.getAttribute('data-diff-file') === f).flatMap((e) => [...e.querySelectorAll('diffs-container')]).flatMap((c) => [...c.shadowRoot!.querySelectorAll('[data-line] span')]);
+        return new Set(spans.map((x) => getComputedStyle(x).color)).size > 2;
+      },
+      file,
+      { timeout: 20_000 },
+    );
+
+  await openBead(page, o.noBranch);
+  await tab(page, 'Diff').click();
+  await panel(page).getByText('This bead has no branch yet.').waitFor({ timeout: 20_000 });
+  if (await panel(page).getByRole('alert').count()) fail('a bead with no branch shows an error');
+  console.log('Diff AT-6: a bead with no branch says so');
+
+  await openBead(page, o.withBranch);
+  await tab(page, 'Diff').click();
+  await drawn('src/orders.ts');
+  const files = await diffFiles(page);
+  const heads = files.map((f) => f.head);
+  const want = ['docs/old-export.md deleted 0 added 1 removed', 'docs/api.md → docs/orders-api.md renamed 0 added 0 removed', 'docs/pages.png added binary', 'src/orders.ts modified 7 added 3 removed'];
+  const plain = (h: string) => h.replace(/[+−]\d+ ?/g, '').replace(/\s+/g, ' ');
+  if (heads.map(plain).join('|') !== want.join('|')) fail(`the branch's files read ${heads.map(plain).join(' | ')}`);
+  const code = files.find((f) => f.path === 'src/orders.ts')!;
+  if (!code.text.includes('const PAGE_SIZE = 100;') || code.colours < 4 || code.split) fail(`src/orders.ts is not highlighted unified code: ${JSON.stringify(code)}`);
+  if (files.some((f) => f.path === 'notes.txt')) fail('the branch shows an uncommitted file');
+  expectOnly('Diff', await overflowing(page), /^(board|tab body)$/);
+  if (await page.evaluate(() => document.documentElement.clientWidth < innerWidth)) fail('the page itself shows a scroll bar beside the diff');
+  await shot(page, 'diff-unified');
+  await page.getByRole('button', { name: 'Split', exact: true }).click();
+  await page.waitForFunction(() => [...document.querySelectorAll('diffs-container')].some((c) => c.shadowRoot?.querySelector('[data-diff-type="split"]')), undefined, { timeout: 10_000 });
+  await shot(page, 'diff-split');
+  await page.getByRole('button', { name: 'Unified', exact: true }).click();
+  console.log(`Diff AT-4: ${heads.length} files with name, status and counts; src/orders.ts in ${code.colours} colours; unified and split`);
+
+  // Text from the repo is text: a file that is all markup draws no element and runs nothing.
+  writeFileSync(path.join(o.repo, 'evil <b>.html'), '<img src=x onerror="window.__strandE2E = 1"><script>window.__strandE2E = 1</script>\n</pre></template><img src=y onerror="window.__strandE2E = 1">\n');
+  await page.getByRole('button', { name: 'Uncommitted', exact: true }).click();
+  await panel(page).getByText(/Other beads worked on in this folder share them/).waitFor({ timeout: 20_000 });
+  await drawn('evil <b>.html');
+  await page.waitForTimeout(500);
+  const mine = await diffFiles(page);
+  if (mine.map((f) => f.path).join('|') !== 'evil <b>.html|notes.txt') fail(`uncommitted files read ${mine.map((f) => f.path).join(' | ')}`);
+  if (mine[0]!.elements || !mine[0]!.text.includes('<script>window') || (await page.evaluate(() => (window as unknown as { __strandE2E?: number }).__strandE2E)) !== undefined) fail(`markup in a diff was rendered or run: ${JSON.stringify(mine[0])}`);
+  await shot(page, 'diff-uncommitted');
+  rmSync(path.join(o.repo, 'evil <b>.html'));
+  console.log('Diff AT-3: uncommitted shows new files and says they are shared; markup in a file stays text');
+
+  // The colours on screen in each theme, read where the renderer puts them.
+  const seen: string[] = [];
+  for (const theme of ['light', 'dark', 'contrast']) {
+    await page.evaluate((t) => localStorage.setItem('strand.theme', t), theme);
+    await page.reload();
+    await openBead(page, o.withBranch);
+    await tab(page, 'Diff').click();
+    await drawn('src/orders.ts');
+    const c = await page.evaluate(() => {
+      const root = document.querySelector('[data-diff-file="src/orders.ts"] diffs-container')!.shadowRoot!;
+      const css = (sel: string) => getComputedStyle(root.querySelector(sel)!);
+      const page = getComputedStyle(document.body);
+      const keyword = [...root.querySelectorAll<HTMLElement>('[data-line] span')].find((x) => x.childElementCount === 0 && /^(export|const)$/.test(x.textContent!.trim()));
+      const token = (name: string) => {
+        const probe = document.body.appendChild(document.createElement('i'));
+        probe.style.backgroundColor = getComputedStyle(document.querySelector('.diffcode')!).getPropertyValue(name);
+        const v = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return v;
+      };
+      return {
+        tokens: [token('--diff-added'), token('--diff-removed')].join(),
+        bg: css('pre').backgroundColor,
+        text: css('pre').color,
+        added: css('[data-line][data-line-type*="addition"]').backgroundColor,
+        removed: css('[data-line][data-line-type*="deletion"]').backgroundColor,
+        pageBg: page.backgroundColor,
+        pageText: page.color,
+        keyword: keyword && getComputedStyle(keyword).color,
+      };
+    });
+    if (!c.keyword) fail(`${theme}: no keyword is coloured`);
+    if (c.bg !== c.pageBg || c.text !== c.pageText) fail(`${theme}: the diff is not on the page's colours: ${JSON.stringify(c)}`);
+    if (new Set([c.bg, c.added, c.removed]).size !== 3 || `${c.added},${c.removed}` !== c.tokens) fail(`${theme}: added and removed lines do not stand out: ${JSON.stringify(c)}`);
+    seen.push(JSON.stringify([c.bg, c.added, c.removed, c.keyword]));
+    await page.locator('[data-diff-file="src/orders.ts"]').scrollIntoViewIfNeeded();
+    await page.getByRole('button', { name: 'Expand', exact: true }).click();
+    await page.waitForTimeout(300);
+    await shot(page, `diff-${theme}`);
+    await resize(820);
+    await page.locator('[data-diff-file="src/orders.ts"]').scrollIntoViewIfNeeded();
+    await shot(page, `diff-${theme}-narrow`);
+    await resize(1280);
+    await page.getByRole('button', { name: 'Shrink', exact: true }).click();
+    console.log(`Diff AT-8 ${theme}: page ${c.bg}, added ${c.added}, removed ${c.removed}, keyword ${c.keyword}`);
+  }
+  if (new Set(seen).size !== 3) fail('two themes draw the diff in the same colours');
+  await page.evaluate(() => localStorage.removeItem('strand.theme'));
+  await page.reload();
+  if (foreign.length) fail(`the diff asked another origin: ${foreign.join(', ')}`);
+}
+
 async function main(): Promise<void> {
   if (process.platform !== 'linux') fail('this check runs on Linux only');
   if (!existsSync(path.join(ROOT, 'dist', 'ui', 'index.html'))) fail('no dist/ui: run npm run build:ui (npm run test:browser does)');
@@ -103,14 +231,18 @@ async function main(): Promise<void> {
     // Seed: the demo, a long board, and a bead that is both blocked and blocking.
     const seeded = await run(process.execPath, [path.join(ROOT, 'scripts', 'seed-demo.ts'), s.ws], s.env);
     const ids = Object.fromEntries([...(/^Beads: (.*)$/m.exec(seeded)?.[1] ?? fail(`no ids in the seed output:\n${seeded}`)).matchAll(/(\w+)=(\S+)/g)].map((m) => [m[1], m[2]]));
-    const { specify, build } = ids as Record<string, string>;
+    const { specify, build, verify } = ids as Record<string, string>;
     const tracker = path.join(s.ws, 'tracker');
     for (let i = 1; i <= FILLERS; i++) await run('bd', ['create', `Filler card ${i}`, '--type', 'task', '--priority', '3'], s.env, tracker);
     await run('bd', ['dep', 'add', build, specify], s.env, tracker);
 
     launched = await launchApp(electron, s.env, [ROOT]);
     const { app, page } = launched;
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1280, 800));
+    const resize = async (width: number) => {
+      await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0]!.setContentSize(w, 800), width);
+      await page.waitForTimeout(300);
+    };
+    await resize(1280);
     const dialogs: string[] = [];
     page.on('dialog', (d) => {
       dialogs.push(d.message());
@@ -125,7 +257,7 @@ async function main(): Promise<void> {
     // AT-5: the tabs, their content and Edit.
     await openBead(page, specify);
     const names = await page.getByRole('tablist', { name: 'Bead' }).getByRole('tab').allInnerTexts();
-    if (names.join('|') !== 'Story|Criteria|Spec|Activity|Artefacts') fail(`tabs read ${names.join('|')}`);
+    if (names.join('|') !== 'Story|Criteria|Spec|Activity|Artefacts|Diff') fail(`tabs read ${names.join('|')}`);
     const edit = page.getByRole('button', { name: 'Edit', exact: true });
     for (const t of ['Story', 'Criteria', 'Spec']) {
       await tab(page, t).click();
@@ -137,7 +269,7 @@ async function main(): Promise<void> {
     if (!(await panel(page).getByText('Spec · gwt').isVisible())) fail('the Spec tab does not name its format');
     await tab(page, 'Activity').click();
     if (await edit.isVisible()) fail('Edit shows on Activity');
-    console.log('AT-5: tabs Story|Criteria|Spec|Activity|Artefacts; Edit on the first three; Approve spec on Criteria');
+    console.log('AT-5: tabs Story|Criteria|Spec|Activity|Artefacts|Diff; Edit on the first three; Approve spec on Criteria');
 
     // AT-5: Edit opens the edit sheet over the tab, which stays as it is behind it.
     for (const t of ['Story', 'Spec']) {
@@ -153,6 +285,20 @@ async function main(): Promise<void> {
     if (dialogs.length) fail(`an unchanged edit asked before closing: ${dialogs.join(' / ')}`);
     await tab(page, 'Story').click();
     console.log('AT-5: Edit opens the sheet from Story and Spec, with the tab kept behind it');
+
+    // An unsaved edit asks before the Diff tab takes the form away. The sheet covers the page, so the press is sent to the tab.
+    await edit.click();
+    const title = page.locator('#eb-title');
+    const was = await title.inputValue();
+    await title.fill(`${was} changed`);
+    await page.locator('[role="tab"]', { hasText: 'Diff' }).dispatchEvent('mousedown', { button: 0 });
+    await page.waitForTimeout(200);
+    if (dialogs.splice(0).join('|') !== LEAVE_DRAFT) fail('switching to Diff did not ask about the unsaved draft');
+    if ((await page.locator('[role="tab"][aria-selected="true"]').textContent()) !== 'Story' || (await title.inputValue()) !== `${was} changed`) fail('refusing to leave did not keep the draft');
+    await title.fill(was);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await title.waitFor({ state: 'detached', timeout: 10_000 });
+    console.log('Diff AT-1: switching to Diff with an unsaved draft asks first');
 
     // AT-6: the story renders as Markdown.
     const story = panel(page);
@@ -195,6 +341,8 @@ async function main(): Promise<void> {
     // AT-1: drawer open, no stray scroll bars.
     expectOnly('AT-1 (no terminal)', await overflowing(page), /^(board|tab body)$/);
     await shot(page, 'drawer-open');
+
+    await checkDiff(page, resize, { noBranch: specify, withBranch: verify, repo: path.join(s.ws, 'orders-service') });
 
     // AT-9: Blocked by and Blocks on a bead that is both.
     await openBead(page, build);
@@ -279,7 +427,7 @@ async function main(): Promise<void> {
     if (ok) rmSync(s.box, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     else console.error(`sandbox kept for inspection: ${s.box}`);
   }
-  console.log('PASS: bead detail layout, tabs, Markdown and relations');
+  console.log('PASS: bead detail layout, tabs, Markdown, relations and diff');
 }
 
 // Exits either way: Playwright's connection can keep Node running after the app has quit.

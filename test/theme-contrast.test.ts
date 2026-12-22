@@ -54,6 +54,38 @@ for (const [theme, min] of [['light', 4.5], ['dark', 4.5], ['contrast', 7]] as c
   });
 }
 
+/** The diff's variables in a theme (`.diffcode`), with `var(--token)` read from the theme. */
+function diffTokens(theme: keyof typeof BLOCKS): Record<string, string> {
+  const block = (sel: string) => tokenBlock(css, sel);
+  const d = { ...block('.diffcode'), ...(theme === 'light' ? {} : block('.dark .diffcode')), ...(theme === 'contrast' ? block('.contrast .diffcode') : {}) };
+  const t = tokens(theme);
+  return Object.fromEntries(Object.entries(d).map(([k, v]) => [k, /^var\((--[\w-]+)\)$/.exec(v)?.[1] ? t[/^var\((--[\w-]+)\)$/.exec(v)![1]!]! : v]));
+}
+
+for (const [theme, min] of [['light', 4.5], ['dark', 4.5], ['contrast', 7]] as const) {
+  test(`every colour of diff text in the ${theme} theme reaches ${min}:1 on every line colour`, () => {
+    const d = diffTokens(theme);
+    const text = Object.keys(d).filter((k) => /^--diffs-(token-|foreground$|fg-number)/.test(k));
+    const under = Object.keys(d).filter((k) => /^--diffs-(background$|bg-(addition|deletion|context)-)|^--diff-(added|removed)$/.test(k));
+    assert.ok(text.length > 12 && under.length >= 7, `${text.length} text colours on ${under.length}`);
+    const low: string[] = [];
+    for (const fg of text) {
+      for (const bg of under) {
+        // Line numbers never sit on a word's highlight.
+        if (fg.includes('number') && bg.includes('emphasis')) continue;
+        const ratio = contrast(oklchToRgb(d[fg]!), oklchToRgb(d[bg]!));
+        if (ratio < min) low.push(`${fg} on ${bg}: ${ratio.toFixed(2)}`);
+      }
+    }
+    // The + and - signs sit on their own line's colour only.
+    for (const [fg, bg] of [['--diffs-addition-color-override', '--diff-added'], ['--diffs-deletion-color-override', '--diff-removed']] as const) {
+      const ratio = contrast(oklchToRgb(d[fg]!), oklchToRgb(d[bg]!));
+      if (ratio < min) low.push(`${fg} on ${bg}: ${ratio.toFixed(2)}`);
+    }
+    assert.deepEqual(low, []);
+  });
+}
+
 test('AT-5 High contrast has white text on black and full-strength borders', () => {
   const t = tokens('contrast');
   assert.equal(t['--background'], 'oklch(0 0 0)');

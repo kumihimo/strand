@@ -1,6 +1,6 @@
 /**
  * Seed a demo workspace for checking the cockpit by hand: `node scripts/seed-demo.ts <dir>`.
- * Creates `<dir>/tracker` (Beads, prefix `demo`), `<dir>/orders-service` (one commit) and artefacts.
+ * Creates `<dir>/tracker` (Beads, prefix `demo`), `<dir>/orders-service` (one commit, a branch and an uncommitted file) and artefacts.
  * Refuses to run twice into the same folder.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -105,13 +105,63 @@ export async function seedTracker(tracker: string, repo: string): Promise<DemoId
   return populate(tracker, repo);
 }
 
+const ORDERS = `export type Order = { id: string; total: number };
+
+/** Every order of an account. */
+export function listOrders(all: Order[]): Order[] {
+  return all;
+}
+`;
+
+const PAGED_ORDERS = `export type Order = { id: string; total: number };
+export type Page = { orders: Order[]; last: boolean };
+
+const PAGE_SIZE = 100;
+
+/** One page of an account's orders, counted from 0. */
+export function listOrders(all: Order[], page = 0): Page {
+  const start = page * PAGE_SIZE;
+  return { orders: all.slice(start, start + PAGE_SIZE), last: start + PAGE_SIZE >= all.length };
+}
+`;
+
+/**
+ * Commit the repo's first files, then the work of the bead in Verify on its branch, for the Diff tab. The folder ends
+ * on the default branch with one uncommitted new file. There is no server: the `origin` refs are what a fetch would leave.
+ */
+async function seedBranch(repo: string): Promise<void> {
+  const git = (...args: string[]) => must('git', args, repo);
+  const commit = async (msg: string) => {
+    await git('add', '.');
+    await git('-c', 'user.name=Demo', '-c', 'user.email=demo@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', msg);
+  };
+  await git('symbolic-ref', 'HEAD', 'refs/heads/main');
+  await commit('initial commit');
+  await git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  await git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+  await git('checkout', '-q', '-b', VERIFY_BRANCH);
+  writeFileSync(join(repo, 'src', 'orders.ts'), PAGED_ORDERS);
+  await git('mv', 'docs/api.md', 'docs/orders-api.md');
+  await git('rm', '-q', 'docs/old-export.md');
+  writeFileSync(join(repo, 'docs', 'pages.png'), tinyPng());
+  await commit('Page the orders API');
+  await git('checkout', '-q', 'main');
+  writeFileSync(join(repo, 'notes.txt'), 'Ask the partners which delimiter they read.\n');
+}
+
+const VERIFY_BRANCH = 'demo/page-orders-api';
+
 async function populate(tracker: string, repo: string): Promise<DemoIds> {
   await bdMust(['config', 'set', 'types.custom', CUSTOM_TYPES], tracker);
 
   await must('git', ['init', '-q'], repo);
   writeFileSync(join(repo, 'README.md'), '# orders-service\n\nDemo repo for the Strand.\n');
-  await must('git', ['add', 'README.md'], repo);
-  await must('git', ['-c', 'user.name=Demo', '-c', 'user.email=demo@example.invalid', 'commit', '-q', '-m', 'initial commit'], repo);
+  mkdirSync(join(repo, 'src'));
+  mkdirSync(join(repo, 'docs'));
+  writeFileSync(join(repo, 'src', 'orders.ts'), ORDERS);
+  writeFileSync(join(repo, 'docs', 'api.md'), '# Orders API\n\nGET /orders returns every order of the account.\n\nOrders are sorted by date, newest first.\n');
+  writeFileSync(join(repo, 'docs', 'old-export.md'), 'The first export wrote XML.\n');
+  await seedBranch(repo);
 
   const bd = new Beads(tracker);
   const ctx = { beads: bd };
@@ -165,7 +215,7 @@ async function populate(tracker: string, repo: string): Promise<DemoIds> {
   await bd.setAcceptance(verify, verifyCriteria);
   await bd.claim(verify);
   await plan(verify, verifyCriteria);
-  await bd.addLabel(verify, 'branch:demo/page-orders-api');
+  await bd.addLabel(verify, `branch:${VERIFY_BRANCH}`);
 
   // Review: verified, branch and an open PR (no forge in the demo, so CI is unknown).
   const reviewCriteria = done('The export format is documented', 'npm run docs:check', 'npm run docs:check: ok');

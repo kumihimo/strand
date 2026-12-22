@@ -7,6 +7,7 @@ import { ApiError, StaleBeadError, addComment, approveSpec, getBead, releaseBead
 import { COMMENT_MAX, commentProblem } from '../../../src/core/bead-rules.ts';
 import { Artefacts } from '../components/Artefacts.tsx';
 import { BeadActions } from '../components/BeadActions.tsx';
+import { DiffTab } from '../components/DiffTab.tsx';
 import { CopyCommand } from '../components/CopyCommand.tsx';
 import { usePreparing } from '../usePreparing.ts';
 import { useStopTerminal } from '../useStopTerminal.ts';
@@ -233,6 +234,9 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
           </TabsContent>
           <TabsContent value="artefacts" className="dbody">
             <Artefacts key={id} beadId={id} artefacts={data.artefacts} onError={onError} />
+          </TabsContent>
+          <TabsContent value="diff" className="dbody">
+            <DiffTab key={id} id={id} />
           </TabsContent>
         </Tabs>
       </div>

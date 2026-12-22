@@ -10,6 +10,8 @@ export interface RunOptions {
   timeoutMs?: number;
   /** The child's whole environment, not merged over `process.env` (an installer must not inherit tokens). Wins over `env`. */
   exactEnv?: Record<string, string>;
+  /** Kill the child and reject with an OutputLimitError when its stdout grows past this many characters. */
+  maxOutput?: number;
   /** Called with each chunk of stdout and stderr as it arrives. */
   onOutput?: (chunk: string) => void;
 }
@@ -28,6 +30,14 @@ export class ToolMissingError extends Error {
     this.name = 'ToolMissingError';
     this.tool = tool;
     this.hint = hint;
+  }
+}
+
+/** The child printed more than `maxOutput`. */
+export class OutputLimitError extends Error {
+  constructor(cmd: string, max: number) {
+    super(`${cmd} printed more than ${max} characters`);
+    this.name = 'OutputLimitError';
   }
 }
 
@@ -103,7 +113,14 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
           }, opts.timeoutMs)
         : undefined;
     child.stdout!.setEncoding('utf8').on('data', (d: string) => {
+      if (settled) return;
       stdout += d;
+      if (opts.maxOutput !== undefined && stdout.length > opts.maxOutput) {
+        stdout = '';
+        killTimer = killTree(child.pid, () => child.kill());
+        settle(() => reject(new OutputLimitError(cmd, opts.maxOutput!)));
+        return;
+      }
       opts.onOutput?.(d);
     });
     child.stderr!.setEncoding('utf8').on('data', (d: string) => {

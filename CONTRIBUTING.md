@@ -61,7 +61,7 @@ npm run test:browser # build the UI, then scripts/e2e/detail.ts: the bead detail
 npm run test:chats   # build the UI, then scripts/e2e/chats.ts: manager chats in the desktop app (Linux)
 ```
 
-`scripts/e2e/detail.ts` launches the app from this checkout through Playwright in a sandbox (`scripts/e2e/sandbox.ts`: its own home, strand config, Electron profile, seeded demo workspace and a stand-in `claude`), at 1280x800. It checks the bead detail's scroll bars, tabs, Markdown and relation chips. `scripts/e2e/chats.ts` works the same way and checks manager chats: start, stop, resume and release. Each needs a display, `bd` and `git`. Set `STRAND_E2E_SHOTS` to a folder to keep its screenshots. `npm test` stays browser-free.
+`scripts/e2e/detail.ts` launches the app from this checkout through Playwright in a sandbox (`scripts/e2e/sandbox.ts`: its own home, strand config, Electron profile, seeded demo workspace and a stand-in `claude`), at 1280x800. It checks the bead detail's scroll bars, tabs, Markdown, relation chips and diff. `scripts/e2e/chats.ts` works the same way and checks manager chats: start, stop, resume and release. Each needs a display, `bd` and `git`. Set `STRAND_E2E_SHOTS` to a folder to keep its screenshots. `npm test` stays browser-free.
 
 ## Package the app
 

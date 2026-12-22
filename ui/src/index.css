@@ -203,6 +203,58 @@
     --term-bg: #000000; --term-text: #ffffff; --term-accent: #ffff00;
 }
 
+/* The diff's colours, per theme (ADR 0042). @pierre/diffs reads these variables inside its shadow root, so a theme
+   change needs no script; DiffCode puts --diff-added and --diff-removed under the changed lines. test/theme-contrast.test.ts checks every text colour on every line colour. */
+.diffcode {
+    color-scheme: light;
+    --diffs-background: var(--background); --diffs-foreground: var(--foreground);
+    --diffs-font-size: 12px; --diffs-line-height: 18px;
+    --diffs-fg-number-override: var(--muted-foreground);
+    --diffs-fg-number-addition-override: var(--muted-foreground);
+    --diffs-fg-number-deletion-override: var(--muted-foreground);
+    --diffs-addition-color-override: oklch(0.47 0.14 150); --diffs-deletion-color-override: oklch(0.5 0.21 27);
+    --diffs-bg-context-override: var(--background); --diffs-bg-context-gutter-override: var(--background);
+    --diffs-bg-separator-override: var(--muted);
+    --diff-added: oklch(0.96 0.04 150);
+    --diffs-bg-addition-emphasis-override: oklch(0.9 0.09 150);
+    --diff-removed: oklch(0.955 0.025 20);
+    --diffs-bg-deletion-emphasis-override: oklch(0.9 0.06 20);
+    --diffs-token-comment: oklch(0.48 0.02 107); --diffs-token-keyword: oklch(0.46 0.19 300);
+    --diffs-token-string: oklch(0.44 0.11 150); --diffs-token-string-expression: oklch(0.44 0.11 150);
+    --diffs-token-constant: oklch(0.45 0.13 45); --diffs-token-function: oklch(0.45 0.17 262);
+    --diffs-token-parameter: var(--foreground); --diffs-token-punctuation: oklch(0.42 0.01 107);
+    --diffs-token-link: oklch(0.45 0.17 262);
+    --diffs-token-inserted: oklch(0.44 0.11 150); --diffs-token-deleted: oklch(0.46 0.18 27);
+    --diffs-token-changed: oklch(0.45 0.13 45);
+}
+.dark .diffcode {
+    color-scheme: dark;
+    --diffs-addition-color-override: var(--success); --diffs-deletion-color-override: var(--destructive);
+    --diff-added: oklch(0.25 0.045 150);
+    --diffs-bg-addition-emphasis-override: oklch(0.34 0.08 150);
+    --diff-removed: oklch(0.25 0.05 20);
+    --diffs-bg-deletion-emphasis-override: oklch(0.34 0.09 20);
+    --diffs-token-comment: oklch(0.75 0.02 107); --diffs-token-keyword: oklch(0.8 0.12 305);
+    --diffs-token-string: oklch(0.83 0.13 150); --diffs-token-string-expression: oklch(0.83 0.13 150);
+    --diffs-token-constant: oklch(0.83 0.11 65); --diffs-token-function: oklch(0.8 0.1 250);
+    --diffs-token-punctuation: oklch(0.82 0.01 107); --diffs-token-link: oklch(0.8 0.1 250);
+    --diffs-token-inserted: oklch(0.83 0.13 150); --diffs-token-deleted: oklch(0.79 0.11 22);
+    --diffs-token-changed: oklch(0.83 0.11 65);
+}
+.contrast .diffcode {
+    --diffs-addition-color-override: var(--success); --diffs-deletion-color-override: var(--destructive);
+    --diff-added: oklch(0.22 0.06 150);
+    --diffs-bg-addition-emphasis-override: oklch(0.32 0.09 150);
+    --diff-removed: oklch(0.22 0.07 20);
+    --diffs-bg-deletion-emphasis-override: oklch(0.32 0.11 20);
+    --diffs-token-comment: oklch(0.9 0 0); --diffs-token-keyword: oklch(0.88 0.09 305);
+    --diffs-token-string: oklch(0.9 0.13 150); --diffs-token-string-expression: oklch(0.9 0.13 150);
+    --diffs-token-constant: oklch(0.9 0.1 85); --diffs-token-function: oklch(0.89 0.08 230);
+    --diffs-token-punctuation: oklch(1 0 0); --diffs-token-link: oklch(0.89 0.08 230);
+    --diffs-token-inserted: oklch(0.9 0.13 150); --diffs-token-deleted: oklch(0.87 0.09 22);
+    --diffs-token-changed: oklch(0.9 0.1 85);
+}
+
 /* A previewed artefact is a page of its own that expects a white page under it, whatever the theme. */
 .preview-body iframe {
     border: 0;

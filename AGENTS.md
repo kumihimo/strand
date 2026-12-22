@@ -21,7 +21,7 @@ Design authority: RFC 0001 and RFC 0003, plus the ADRs.
 
 - **Node ≥ 24, TypeScript run directly by Node's type stripping**: no build step for server and CLI code (ADR 0007). Erasable syntax only: no `enum`, `namespace`, parameter properties; imports use explicit `.ts` extensions; `import type` for types.
 - **UI:** React 19 + Vite 8 in `ui/`, built to `dist/ui` (git-ignored). Components are shadcn/ui on Tailwind v4 and Radix with shadcn's default theme, unmodified (ADR 0026): `ui/components.json`, the copied components in `ui/src/components/ui/` (imports made relative with `.tsx` extensions; no `@/` alias), the theme in `ui/src/index.css` and layout only in `ui/src/layout.css`. UI code may import *types* from `src/` and pure modules with no Node imports (e.g. `src/core/spec.ts`, `src/core/facts.ts`, `src/core/stage.ts`), never server code.
-- **Runtime deps:** `@napi-rs/keyring`, `cross-spawn`, `fastify`, `@fastify/static`, `@fastify/websocket`, `node-pty` (pinned exactly at 1.2.0-beta.19, see ADR 0017 and ADR 0040), `open`, `react`, `react-dom`, `react-markdown` and `remark-gfm` (the bead text as Markdown), `@xterm/xterm`, `@xterm/addon-fit`, `@xterm/addon-web-links`, and for the UI `radix-ui`, `class-variance-authority`, `cn`, `lucide-react`, `tw-animate-css`, `@fontsource-variable/geist`. Dev only, beside the type packages, TypeScript and Vite: `tailwindcss` and `@tailwindcss/vite` (the UI's CSS), `shadcn` (its CLI and theme CSS), `ws` (a WebSocket client for the tests), `playwright-core` (pinned; the end-to-end checks in `scripts/e2e/` launch the desktop app through its Electron launcher), `electron` (pinned exactly at 45.5.0, the desktop app's runtime, whose Node 24 runs `electron/main.ts` by type stripping) and `electron-builder` (pinned, packaging). Adding one needs a reason in the commit message.
+- **Runtime deps:** `@napi-rs/keyring`, `cross-spawn`, `fastify`, `@fastify/static`, `@fastify/websocket`, `node-pty` (pinned exactly at 1.2.0-beta.19, see ADR 0017 and ADR 0040), `open`, `react`, `react-dom`, `react-markdown` and `remark-gfm` (the bead text as Markdown), `@pierre/diffs` (pinned exactly at 1.7.3; draws the Diff tab's files with highlighted code, unified or split, and loads its languages one at a time from the app's own files, ADR 0042), `@xterm/xterm`, `@xterm/addon-fit`, `@xterm/addon-web-links`, and for the UI `radix-ui`, `class-variance-authority`, `cn`, `lucide-react`, `tw-animate-css`, `@fontsource-variable/geist`. Dev only, beside the type packages, TypeScript and Vite: `tailwindcss` and `@tailwindcss/vite` (the UI's CSS), `shadcn` (its CLI and theme CSS), `ws` (a WebSocket client for the tests), `playwright-core` (pinned; the end-to-end checks in `scripts/e2e/` launch the desktop app through its Electron launcher), `electron` (pinned exactly at 45.5.0, the desktop app's runtime, whose Node 24 runs `electron/main.ts` by type stripping) and `electron-builder` (pinned, packaging). Adding one needs a reason in the commit message.
 
 ```
 src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tools) + pure logic
@@ -31,6 +31,8 @@ src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tool
                  vendor (the bundled node, bd and git, else PATH; runTool, ADR 0031), milestones (release targets
                  beside epics: the milestone bead type and its milestone:<id> label),
                  chats (manager chats, ADR 0041: scope, members and names; pure, also used by the UI),
+                 diff (the Diff tab's read-only git diff: a branch from its merge base, or the folder's uncommitted
+                 changes through a copy of the index, with size limits, ADR 0042),
                  tracker (initBeads: bd init and custom types, shared by setup and cockpit start)
 src/cli/         strand CLI: strand.ts dispatches to commands/<name>.ts -> main(args, ctx)
 src/hooks/       Claude Code hooks: one entry file per event; parse.ts (shell parser), gate.ts (PreToolUse),
@@ -46,6 +48,7 @@ src/host/        the session host (RFC 0005): terminals + ring (node-pty session
                  session-role request, for the bridge and hooks), mcp-bridge (the stdio MCP server strand-messages, ADR 0038)
 src/cockpit/     Fastify server, auth, routes, actions (open), read model; app-server.ts (the server as the app runs it: tracker,
                  host client, work queue, listen and close); terminal-routes.ts (session routes, WebSocket);
+                 diff-routes.ts (a bead's git diff);
                  chat-routes.ts (manager chats: start, resume, state, release)
 electron/        the desktop app's main process: main.ts (runs the cockpit server in-process via
                  src/cockpit/app-server.ts, sets the cookie, the window, the menu) + handoff.ts (pure, unit-tested:
@@ -53,9 +56,10 @@ electron/        the desktop app's main process: main.ts (runs the cockpit serve
                  + menu.ts (pure, unit-tested: the macOS menu, command lists, unload prompts) + preload.cjs
                  (fixed-name bridge both ways, ADR 0030) + icon.png + licences.ts (pure, unit-tested: Help >
                  Licences page and its navigation rules, ADR 0031)
-ui/src/          React app: views/, components/ (AppMenubar, AppSidebar, ChatPanel, TerminalPane, TerminalBoundary, EditBead, ViewControls, ...),
+ui/src/          React app: views/, components/ (AppMenubar, AppSidebar, ChatPanel, TerminalPane, TerminalBoundary, EditBead, ViewControls,
+                 DiffTab, DiffCode (the lazy @pierre/diffs renderer), ...),
                  components/ui/ (shadcn/ui, from ui/components.json), hooks/ (shadcn hooks), index.css (theme), layout.css,
-                 lib/ (pure, unit-tested: filter, terminal, chat, detail, drawer, views, ...), useStoredView, useDrawers,
+                 lib/ (pure, unit-tested: filter, terminal, chat, detail, diff, drawer, views, ...), useStoredView, useDrawers,
                  useUnloadGuard, api.ts
 commands/, skills/strand-work/, hooks/hooks.json, .claude-plugin/   the Claude Code plugin
 installer/       setup.ts (+ install.ps1 / install.sh wrappers)
