@@ -1,9 +1,11 @@
 import { Component, Suspense, lazy, useEffect, useId, useState, type ReactNode } from 'react';
+import { cn } from 'cn';
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
 import type { BeadDiff, DiffFile, DiffKind } from '../../../src/core/diff.ts';
 import { getDiff } from '../api.ts';
 import { DIFF_VIEW_KEY, diffNotes, diffTotals, noCodeReason, openAtFirst, othersNote, parseDiffView, statusLabel, type DiffView, type ShownDiff } from '../lib/diff.ts';
 import { messageOf } from '../lib/errors.ts';
+import { IconButton } from './IconButton.tsx';
 import { Pill } from './Pill.tsx';
 import { Button } from './ui/button.tsx';
 
@@ -26,7 +28,7 @@ function Choice<T extends string>({ label, options, value, onChoose }: { label: 
   return (
     <span className="flex gap-1" role="group" aria-label={label}>
       {options.map(([k, text]) => (
-        <Button key={k} type="button" size="xs" variant={k === value ? 'default' : 'outline'} aria-pressed={k === value} onClick={() => onChoose(k)}>
+        <Button key={k} type="button" size="xs" variant={k === value ? 'secondary' : 'outline'} className={cn(k === value && 'font-semibold')} aria-pressed={k === value} onClick={() => onChoose(k)}>
           {text}
         </Button>
       ))}
@@ -108,9 +110,7 @@ function FileSection({ f, view, open, onToggle, listOnly }: { f: DiffFile; view:
     <section className="relative mb-2 overflow-hidden rounded-lg border" aria-label={f.path} data-diff-file={f.path}>
       <div className="flex items-center gap-2 bg-muted px-2 py-1 text-xs">
         {f.patch !== undefined && (
-          <Button type="button" size="icon-xs" variant="ghost" aria-expanded={open} aria-controls={open ? body : undefined} aria-label={`${open ? 'Hide' : 'Show'} ${f.path}`} onClick={onToggle}>
-            {open ? <ChevronDownIcon aria-hidden="true" /> : <ChevronRightIcon aria-hidden="true" />}
-          </Button>
+          <IconButton icon={open ? ChevronDownIcon : ChevronRightIcon} label={`${open ? 'Hide' : 'Show'} ${f.path}`} aria-expanded={open} aria-controls={open ? body : undefined} onClick={onToggle} />
         )}
         <h4 className="min-w-0 flex-1 font-mono [overflow-wrap:anywhere]">{name}</h4>
         <Pill>{statusLabel(f)}</Pill>

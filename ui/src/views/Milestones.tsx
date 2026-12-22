@@ -1,5 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { FlagIcon, PlusIcon, XIcon } from 'lucide-react';
+import { useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { FlagIcon, PlusIcon } from 'lucide-react';
 import { cn } from 'cn';
 import type { BeadCard, Milestone } from '../../../src/cockpit/model.ts';
 import { assignMilestone, createMilestone, getBoard, getEpics, getMilestones } from '../api.ts';
@@ -14,9 +14,10 @@ import { Button } from '../components/ui/button.tsx';
 import { Card } from '../components/ui/card.tsx';
 import { Checkbox } from '../components/ui/checkbox.tsx';
 import { TableCell, TableRow } from '../components/ui/table.tsx';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog.tsx';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog.tsx';
 import { Input } from '../components/ui/input.tsx';
 import type { ChatProps } from '../lib/chat.ts';
+import { keepFocus } from '../keepFocus.ts';
 import { messageOf } from '../lib/errors.ts';
 import { stageLabel } from '../lib/format.ts';
 import { STAGE_ORDER } from '../lib/filter.ts';
@@ -84,7 +85,7 @@ function NewMilestone({ onCreated }: { onCreated: (id: string) => void }) {
         <Input id="nm-due" type="date" value={due} onChange={(e) => setDue(e.target.value)} aria-invalid={!!errors.due} aria-describedby={errors.due ? 'nm-due-err' : undefined} />
         {errors.due && <FieldError id="nm-due-err">{errors.due}</FieldError>}
       </div>
-      <Button type="submit" className="mt-5" disabled={busy}>
+      <Button type="submit" className="mt-5.5" disabled={busy}>
         <PlusIcon aria-hidden="true" />
         {busy ? 'Creating…' : 'Create milestone'}
       </Button>
@@ -94,7 +95,7 @@ function NewMilestone({ onCreated }: { onCreated: (id: string) => void }) {
 }
 
 /** Tick open beads to put in the milestone. A bead in another milestone moves to this one. */
-function AddBeads({ m, milestoneTitles, onClose, onError }: { m: Milestone; milestoneTitles: Record<string, string>; onClose: () => void; onError: (e: unknown) => void }) {
+function AddBeads({ m, milestoneTitles, opener, onClose, onError }: { m: Milestone; milestoneTitles: Record<string, string>; opener: RefObject<HTMLButtonElement | null>; onClose: () => void; onError: (e: unknown) => void }) {
   const { data } = useApi(getBoard, 'board', onError);
   const { data: epics } = useApi(getEpics, 'epics', onError);
   const epicTitles = useMemo(() => Object.fromEntries((epics ?? []).map((e) => [e.id, e.title])), [epics]);
@@ -120,7 +121,7 @@ function AddBeads({ m, milestoneTitles, onClose, onError }: { m: Milestone; mile
   };
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-auto sm:max-w-lg" onCloseAutoFocus={(e) => (e.preventDefault(), opener.current?.focus())}>
         <DialogHeader>
           <DialogTitle>Add beads to {m.title}</DialogTitle>
           <DialogDescription>Tick the beads that belong in this milestone. A bead already in another milestone moves here.</DialogDescription>
@@ -147,18 +148,18 @@ function AddBeads({ m, milestoneTitles, onClose, onError }: { m: Milestone; mile
           ))}
         </div>
         {error && <FieldError alert>{error}</FieldError>}
-        <div className="flex justify-end gap-2">
+        <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
           <Button type="button" onClick={add} disabled={busy || picked.length === 0}>
             {busy ? 'Adding…' : picked.length === 1 ? 'Add 1 bead' : `Add ${picked.length} beads`}
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
 
-function BeadRow({ c, onRemove, busy }: { c: BeadCard; onRemove: () => void; busy: boolean }) {
+function BeadRow({ c, onRemove, busy }: { c: BeadCard; onRemove: (pressed: HTMLElement) => void; busy: boolean }) {
   const open = useCurrentRoute().beadId === c.id;
   return (
     <TableRow data-state={open ? 'selected' : undefined}>
@@ -167,11 +168,12 @@ function BeadRow({ c, onRemove, busy }: { c: BeadCard; onRemove: () => void; bus
       <TableCell><PriorityPill priority={c.priority} /></TableCell>
       <TableCell className="whitespace-normal">{c.title}</TableCell>
       <TableCell><Pill>{c.type}</Pill></TableCell>
-      <TableCell><StatusPill card={c} /></TableCell>
+      {/* The widest cell: in a narrow window its pill may wrap, so Remove stays in view. */}
+      <TableCell className="max-[900px]:whitespace-normal max-[900px]:[&_[data-slot=badge]]:h-auto max-[900px]:[&_[data-slot=badge]]:whitespace-normal"><StatusPill card={c} /></TableCell>
       <TableCell className="whitespace-nowrap">{stageLabel(c.stage)}</TableCell>
       <TableCell>
-        <Button type="button" variant="ghost" size="icon-xs" className="-my-0.5 text-muted-foreground" disabled={busy} onClick={onRemove} aria-label={`Remove ${c.id} from the milestone`} title="Remove from the milestone">
-          <XIcon aria-hidden="true" />
+        <Button type="button" variant="outline" size="xs" className="-my-0.5" disabled={busy} onClick={(e) => onRemove(e.currentTarget)} aria-label={`Remove ${c.id} from the milestone`}>
+          Remove
         </Button>
       </TableCell>
     </TableRow>
@@ -183,6 +185,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { s
   const { data, reload } = useApi(getMilestones, 'milestones', onError);
   usePoll(reload, POLL_MS);
   useOnChanged(reload);
+  const addBtn = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string>();
@@ -193,7 +196,11 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { s
     for (const x of data ?? []) t[x.id] = x.title;
     return t;
   }, [data]);
-  const remove = (id: string) => {
+  /** Then the next row's Remove has the focus, else the one before it, else Add beads. */
+  const remove = (id: string, pressed: HTMLElement) => {
+    const row = pressed.closest('tr');
+    const near = (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector<HTMLElement>('button:last-child');
+    keepFocus(pressed, () => (near ? (near.matches(':disabled') ? undefined : near) : addBtn.current));
     setBusy(true);
     setMsg(undefined);
     assignMilestone([id], null)
@@ -209,7 +216,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { s
       </p>
       <NewMilestone onCreated={(id) => (location.hash = milestoneHref(parseRoute(location.hash), id))} />
       {!data && <p className="text-xs text-muted-foreground">Loading…</p>}
-      {data && data.length === 0 && <p className="text-xs text-muted-foreground">No milestones yet.</p>}
+      {data && data.length === 0 && <p className="text-xs text-muted-foreground">No milestones yet. Name one above and press Create milestone.</p>}
       {data && m && (
         <div className="epics">
           <nav className="elist" aria-label="Milestone list">
@@ -253,7 +260,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { s
               </>
             )}
             <div className="my-2 flex items-center gap-2.5">
-              <Button type="button" onClick={() => setAdding(true)}>
+              <Button ref={addBtn} type="button" onClick={() => setAdding(true)}>
                 <PlusIcon aria-hidden="true" />
                 Add beads
               </Button>
@@ -265,12 +272,12 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { s
             ) : (
               <DataTable table={MILESTONE_TABLE} sort={sort} onSort={setSort} className="[&_td]:align-top">
                 {sortTable(MILESTONE_TABLE, m.children, sort).map((c) => (
-                  <BeadRow key={c.id} c={c} busy={busy} onRemove={() => remove(c.id)} />
+                  <BeadRow key={c.id} c={c} busy={busy} onRemove={(pressed) => remove(c.id, pressed)} />
                 ))}
               </DataTable>
             )}
           </Card>
-          {adding && <AddBeads m={m} milestoneTitles={titles} onClose={() => setAdding(false)} onError={onError} />}
+          {adding && <AddBeads m={m} milestoneTitles={titles} opener={addBtn} onClose={() => setAdding(false)} onError={onError} />}
         </div>
       )}
     </section>

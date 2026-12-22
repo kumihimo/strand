@@ -7,7 +7,7 @@ import { messageOf } from '../lib/errors.ts';
 import { FieldError, FieldLabel } from './form.tsx';
 import { StatusPill } from './Pill.tsx';
 import { Button } from './ui/button.tsx';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog.tsx';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog.tsx';
 import { Input } from './ui/input.tsx';
 import { NativeSelect, NativeSelectOption } from './ui/native-select.tsx';
 
@@ -61,7 +61,10 @@ export function RelationsDialog({ d, cards, onChanged }: { d: BeadDetail; cards:
         setRemoveError(undefined);
       }}
     >
-      <Button type="button" variant="outline" size="xs" onClick={() => setOpen(true)}>Relations</Button>
+      {/* The trigger, so focus comes back to it. */}
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline" size="xs">Relations</Button>
+      </DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Relations of {d.id}</DialogTitle>

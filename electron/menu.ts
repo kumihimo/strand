@@ -11,6 +11,7 @@ export const COMMANDS = [
   'go:brief',
   'go:board',
   'go:epics',
+  'go:milestones',
   'go:review',
   'sessions',
   'back',
@@ -46,6 +47,7 @@ export const PAGE_COMMANDS = [
   'go:brief',
   'go:board',
   'go:epics',
+  'go:milestones',
   'go:review',
   'sessions',
   // The macOS View > Theme items: the page applies and stores the choice, then reports it back as theme-<name>.
@@ -165,6 +167,7 @@ export function menuTemplate(o: { packaged: boolean; updateReady: boolean; theme
         { label: 'Brief', command: 'go:brief', accelerator: 'Cmd+1' },
         { label: 'Board', command: 'go:board', accelerator: 'Cmd+2' },
         { label: 'Epics', command: 'go:epics', accelerator: 'Cmd+3' },
+        { label: 'Milestones', command: 'go:milestones', accelerator: 'Cmd+5' },
         { label: 'Review Queue', command: 'go:review', accelerator: 'Cmd+4' },
         SEP,
         { label: 'Sessions…', command: 'sessions', accelerator: 'Cmd+Shift+E' },

@@ -3,6 +3,7 @@ import type { ArtefactFile, ArtefactList } from '../../../src/cockpit/model.ts';
 import { artefactUrl, openTarget } from '../api.ts';
 import { cn } from 'cn';
 import { defaultPreview, formatSize, openResultText, previewKind } from '../lib/detail.ts';
+import { Hint } from './IconButton.tsx';
 import { Button } from './ui/button.tsx';
 import { Card } from './ui/card.tsx';
 
@@ -34,12 +35,14 @@ export function Artefacts({ beadId, artefacts, onError }: P) {
 
   const tile = (f: ArtefactFile) => (
     <Card key={f.relPath} size="sm" className={cn('gap-0 py-0', cur?.relPath === f.relPath && 'ring-2 ring-primary')}>
-      <Button type="button" variant="ghost" className="h-auto w-full flex-col items-stretch gap-0 rounded-none p-0 text-left font-normal whitespace-normal disabled:opacity-100" disabled={!previewKind(f)} onClick={() => setPicked(f.relPath)} title={previewKind(f) ? `Preview ${f.name}` : undefined}>
+      <Hint text={`Preview ${f.name}`}>
+      <Button type="button" variant="ghost" className="h-auto w-full flex-col items-stretch gap-0 rounded-none p-0 text-left font-normal whitespace-normal disabled:opacity-100" disabled={!previewKind(f)} onClick={() => setPicked(f.relPath)}>
         <Thumb beadId={beadId} f={f} />
         <div className="truncate px-2 pt-1.5 pb-0.5 font-mono text-xs" title={f.name}>{f.name}</div>
         <div className="px-2 pb-1.5 text-xs text-muted-foreground">{formatSize(f.size)}</div>
       </Button>
-      <div className="flex gap-1 px-2 pb-2">
+      </Hint>
+      <div className="flex justify-end gap-1 px-2 pb-2">
         <Button type="button" variant="outline" size="xs" onClick={() => open(f)}>Open</Button>
       </div>
     </Card>

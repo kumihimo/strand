@@ -29,7 +29,7 @@ main { flex: 1; overflow: auto; padding: 14px 16px; }
 /* Hover-expanded (not pinned): the sidebar opens over the page, which keeps its place. */
 .peek [data-slot="sidebar-gap"] { width: var(--sidebar-width-icon); }
 
-/* header: one line; below 900 px the Sessions button drops its word and keeps the count */
+/* header: one line */
 .appbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; height: var(--header-height); box-sizing: border-box; padding: 0 14px; min-width: 0; }
 .appbar > * { flex: none; }
 .appbar .spacer { flex: 1 1 0; }
@@ -47,7 +47,6 @@ html[data-desktop="win32"] .appbar, html[data-desktop="linux"] .appbar {
 html[data-desktop="darwin"] .appbar { padding-left: 80px; }
 @media (max-width: 900px) {
   .appbar { gap: 6px; padding-left: 8px; }
-  .sessbtn.has .sesslabel { display: none; }
 }
 
 /* board view: the columns scroll, not the page; with no bead open, a line under them says what to do */
@@ -66,18 +65,20 @@ main.boardview.nosel .detail.empty { padding: 6px 14px; }
 /* sort and filter toolbar */
 .vtools { position: relative; z-index: 3; padding: 6px 14px; }
 .vrow { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
-.vtools.compact .vrow { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
-.vtools.compact .vrow > :not(.spacer) { flex: none; }
+/* one line: the text field gives way, and only where that is not enough it wraps */
+.vtools.compact .vrow > input { flex: 1 1 60px; min-width: 60px; max-width: 150px; }
 main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
 
 /* detail */
 .detail { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; }
 .detail.empty { display: flex; align-items: center; justify-content: center; }
-/* The title gives way first, then the bar wraps, so its buttons are never cut off. */
-.panelbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 3px 14px; min-width: 0; }
+/* What the bead is, its buttons, close: always in that order on one line. The title gives way first; then what does
+   not fit beside it goes to a second line of .pbinfo, which its height hides. Last, the buttons wrap among themselves. */
+.panelbar { display: flex; align-items: flex-start; gap: 8px; padding: 3px 14px; min-width: 0; }
 .panelbar > * { flex: none; }
-.panelbar .pbtitle { flex: 1000 1 0; min-width: 60px; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.panelbar .spacer { flex: 1 1 0; }
+.panelbar .pbinfo { flex: 1 1 0; min-width: 80px; display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 0 8px; height: 24px; overflow: hidden; }
+.panelbar .pbtitle { flex: 1 1 60px; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panelbar .pbtools { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 8px; }
 .pbody { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); min-height: 0; min-width: 0; }
 /* The hidden parts stay mounted (the terminal keeps its socket and scrollback). */
 .pbody.pcol { height: 0; overflow: hidden; visibility: hidden; }
@@ -87,7 +88,7 @@ main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
 .pbody.dcol .strip { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 0; min-height: 0; overflow: hidden; }
 .strip .stripid { writing-mode: vertical-rl; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 0; }
 .left { display: flex; flex-direction: column; min-height: 0; }
-/* a narrow drawer (the chat beside it) puts the buttons on a line of their own */
+/* a narrow drawer (the chat beside it) puts the buttons on a line of their own, then the tabs on two */
 .tabbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 0 14px; }
 .dbody { padding: 6px 14px; overflow: auto; flex: 1; min-height: 0; }
 

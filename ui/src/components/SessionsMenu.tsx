@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Ref } from 'react';
-import { cn } from 'cn';
+import { ChevronDownIcon } from 'lucide-react';
 import { endHost, getHost, killHost, type HostState, type TerminalList } from '../api.ts';
 import { chatName } from '../../../src/core/chats.ts';
 import { endPrompt, hostLine, KILL_PROMPT } from '../lib/host.ts';
@@ -115,11 +115,11 @@ export function SessionsMenu({ list, failed, cards, onOpen, onOpenChat, buttonRe
         <Button
           ref={buttonRef}
           variant="outline"
-          className={cn('sessbtn', live.length > 0 && 'has')}
+          className="sessbtn"
           aria-label={live.length > 0 ? `Sessions (${live.length})` : 'Sessions'}
         >
-          <span className="sesslabel">Sessions</span>
-          {live.length > 0 && <span className="sesscount">{` (${live.length})`}</span>}
+          {live.length > 0 ? `Sessions (${live.length})` : 'Sessions'}
+          <ChevronDownIcon aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { cn } from 'cn';
 import { createPortal } from 'react-dom';
 import type { BeadCard, BeadDetail as Detail } from '../../../src/cockpit/model.ts';
@@ -20,13 +20,14 @@ import { RelationChips } from '../components/RelationChips.tsx';
 import { RelationsDialog } from '../components/RelationsDialog.tsx';
 import { SessionLight } from '../components/SessionLight.tsx';
 import { FieldError, FieldLabel } from '../components/form.tsx';
+import { Hint, IconButton } from '../components/IconButton.tsx';
+import { useDiscard } from '../components/useDiscard.tsx';
 import { Markdown } from '../components/Markdown.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { TableCell, TableRow } from '../components/ui/table.tsx';
 import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs.tsx';
 import { Textarea } from '../components/ui/textarea.tsx';
-import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.tsx';
 import {
   DESCRIPTION_LINES,
   DESIGN_LINES,
@@ -43,9 +44,10 @@ import type { Drawer, Drawers } from '../lib/drawer.ts';
 import { firstEnabled, liveBeadIds, liveElsewhere, sessionButtons, terminalsOf } from '../lib/terminal.ts';
 import { dropVerdict } from '../lib/views.ts';
 import { DETAIL_TABS, EDIT_TABS, LEAVE_DRAFT, milestoneHref, tabLeavesDraft, type DetailTab } from '../lib/route.ts';
-import { FlagIcon, XIcon } from 'lucide-react';
+import { ChevronRightIcon, FlagIcon, PlusIcon, XIcon } from 'lucide-react';
 import { closeBead, dropBead, isDeleted, useCurrentRoute } from '../useRoute.ts';
 import { messageOf } from '../lib/errors.ts';
+import { keepFocus } from '../keepFocus.ts';
 import { useApi } from '../useApi.ts';
 import { useStoredSort } from '../useStoredView.ts';
 import { useOnChanged } from '../changes.ts';
@@ -100,6 +102,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
   const panelBtn = useRef<HTMLButtonElement>(null);
   const hideBtn = useRef<HTMLButtonElement>(null);
   const showBtn = useRef<HTMLButtonElement>(null);
+  const section = useRef<HTMLElement>(null);
   const bodyEl = useRef<HTMLDivElement>(null);
   const leftEl = useRef<HTMLDivElement>(null);
   const lastToggle = useRef<Drawer>(undefined);
@@ -137,59 +140,62 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
     if (tabLeavesDraft(dirty, tab, next) && !confirm(LEAVE_DRAFT)) return;
     setTab(next);
   };
+  // Keyed, so it is the same button before and after the bead has loaded, and keeps the focus.
+  const close = <IconButton key="close" icon={XIcon} label="Close the bead" hint="Close. A live session keeps running." onClick={closeBead} />;
   if (!data || data.id !== id) {
-    return failed === id ? (
-      <section tabIndex={-1} className={`detail empty ${frame}`} aria-label={`Bead ${id}`}>
-        <p className="text-destructive" role="alert">
-          Could not load {id}.{' '}
-          <Button type="button" variant="outline" size="xs" onClick={reload}>Retry</Button>{' '}
-          <Button type="button" variant="outline" size="xs" onClick={closeBead}>Close</Button>
-        </p>
-      </section>
-    ) : (
-      <section tabIndex={-1} className={`detail empty ${frame}`} aria-label={`Bead ${id}`} aria-busy="true">
-        <p className="text-xs text-muted-foreground">Loading {id}…</p>
+    return (
+      <section ref={section} tabIndex={-1} className={`detail ${frame}`} aria-label={`Bead ${id}`} aria-busy={failed !== id}>
+        <div className="panelbar border-b bg-card">
+          <div className="pbinfo font-mono text-xs leading-6">{id}</div>
+          {close}
+        </div>
+        <div className="flex items-center justify-center">
+          {failed === id ? (
+            <p className="text-destructive" role="alert">
+              Could not load {id}. <Button type="button" variant="outline" size="xs" onClick={(e) => (keepFocus(e.currentTarget, () => section.current), reload())}>Retry</Button>
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">Loading {id}…</p>
+          )}
+        </div>
       </section>
     );
   }
   const termOpen = liveBeadIds(terminals?.terminals ?? []).has(id);
   return (
-    <section tabIndex={-1} className={`detail ${frame}`} aria-label={`Bead ${id}: ${data.title}`}>
+    <section ref={section} tabIndex={-1} className={`detail ${frame}`} aria-label={`Bead ${id}: ${data.title}`}>
       <div className="panelbar border-b bg-card">
-        <span className="font-mono text-xs">{data.id}</span>
-        <span className="pbtitle text-xs font-medium" title={data.title}>{data.title}</span>
-        <Pill>stage: {stageLabel(data.stage)}</Pill>
-        {termOpen && <SessionLight state="terminal" label="Terminal open" />}
-        <span className="spacer" />
-        {data.pr && <PrButton pr={data.pr} label="Open PR" onError={onError} />}
-        {!drawers.panel && !drawers.details && (
-          <Button ref={hideBtn} type="button" variant="outline" size="xs" aria-expanded aria-controls={leftId} onClick={() => toggleDrawer('details')}>
-            Hide details
-          </Button>
-        )}
-        {/* Hide details gives the session the width. This gives the drawer the height. */}
-        {!drawers.panel && (
-          <Hint text={drawers.wide ? 'Give the page its normal height back' : 'Give this drawer 80% of the view'}>
-            <Button type="button" variant="outline" size="xs" aria-pressed={drawers.wide} onClick={() => toggleDrawer('wide')}>
-              {drawers.wide ? 'Shrink' : 'Expand'}
+        <div className="pbinfo">
+          <span className="font-mono text-xs leading-6">{data.id}</span>
+          {termOpen && <SessionLight state="terminal" label="Terminal open" />}
+          <span className="pbtitle text-xs font-medium" title={data.title}>{data.title}</span>
+          <Pill>stage: {stageLabel(data.stage)}</Pill>
+        </div>
+        <div className="pbtools">
+          {data.pr && <PrButton pr={data.pr} label="Open PR" onError={onError} />}
+          {!drawers.panel && !drawers.details && (
+            <Button ref={hideBtn} type="button" variant="outline" size="xs" aria-expanded aria-controls={leftId} onClick={() => toggleDrawer('details')}>
+              Hide details
             </Button>
-          </Hint>
-        )}
-        <Button ref={panelBtn} type="button" variant="outline" size="xs" aria-expanded={!drawers.panel} aria-controls={bodyId} onClick={() => toggleDrawer('panel')}>
-          {drawers.panel ? 'Expand' : 'Collapse'}
-        </Button>
-        <Button type="button" variant="ghost" size="icon-xs" aria-label="Close the bead" title="Close. A live session keeps running." onClick={closeBead}>
-          <XIcon aria-hidden="true" />
-        </Button>
+          )}
+          {/* Hide details gives the session the width. This gives the drawer the height. */}
+          {!drawers.panel && (
+            <Hint text={drawers.wide ? 'Give the page its normal height back' : 'Give this drawer 80% of the view'}>
+              <Button type="button" variant="outline" size="xs" aria-pressed={drawers.wide} onClick={() => toggleDrawer('wide')}>
+                {drawers.wide ? 'Shrink' : 'Expand'}
+              </Button>
+            </Hint>
+          )}
+          <Button ref={panelBtn} type="button" variant="outline" size="xs" aria-expanded={!drawers.panel} aria-controls={bodyId} onClick={() => toggleDrawer('panel')}>
+            {drawers.panel ? 'Expand' : 'Collapse'}
+          </Button>
+        </div>
+        {close}
       </div>
       <div id={bodyId} ref={bodyEl} className={`pbody${drawers.details ? ' dcol' : ''}${drawers.panel ? ' pcol' : ''}`} inert={drawers.panel}>
         {drawers.details && (
           <div className="strip border-r bg-card max-[900px]:border-r-0 max-[900px]:border-b">
-            <Hint text="Show details" side="right">
-              <Button ref={showBtn} type="button" variant="outline" size="icon-xs" aria-expanded={false} aria-controls={leftId} aria-label="Show details" onClick={() => toggleDrawer('details')}>
-                ›
-              </Button>
-            </Hint>
+            <IconButton ref={showBtn} icon={ChevronRightIcon} variant="outline" label="Show details" side="right" aria-expanded={false} aria-controls={leftId} onClick={() => toggleDrawer('details')} />
             <span className="stripid font-mono text-xs text-muted-foreground">{data.id}</span>
             {unsaved && <SessionLight state="dirty" label="Unsaved edits" />}
           </div>
@@ -223,13 +229,14 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
         <RelationChips relations={data.relations} cards={cards} />
         <Tabs value={tab} onValueChange={(v) => switchTab(v as DetailTab)} className="min-h-0 flex-1 gap-0">
           <div className="tabbar border-b">
-            <TabsList variant="line" aria-label="Bead">
+            <TabsList variant="line" aria-label="Bead" className="max-w-full flex-wrap justify-start py-0 group-data-horizontal/tabs:h-auto">
               {DETAIL_TABS.map(([k, label]) => (
-                <TabsTrigger key={k} value={k} className="h-8 px-2 text-xs">{label}</TabsTrigger>
+                <TabsTrigger key={k} value={k} className="h-8 flex-none px-2 text-xs">{label}</TabsTrigger>
               ))}
             </TabsList>
-            <span className="spacer" />
-            <span className="flex flex-none flex-wrap items-center gap-1.5">
+            <span className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+              {/* Story, Criteria and Spec put their Edit button here (a portal). First, so the others stay where they are on a tab without it. */}
+              <span ref={setSlot} className="flex-none empty:hidden" />
               <RelationsDialog d={data} cards={cards} onChanged={onChanged} />
               <BeadActions
                 d={data}
@@ -240,8 +247,6 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
                   onChanged();
                 }}
               />
-              {/* Story, Criteria and Spec put their Edit button here (a portal), at the right end of the tab row. */}
-              <span ref={setSlot} className="flex-none" />
             </span>
           </div>
           {/* One BeadText for the three tabs, so the edit form and the save messages stay while moving among them. */}
@@ -267,16 +272,6 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
       />
       </div>
     </section>
-  );
-}
-
-/** A hover and focus hint on a control (replaces a `title`). */
-function Hint({ text, side, children }: { text: string; side?: 'top' | 'right' | 'bottom' | 'left'; children: ReactNode }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side={side}>{text}</TooltipContent>
-    </Tooltip>
   );
 }
 
@@ -436,10 +431,10 @@ function BeadText({ d, tab, slot, onApproved, onError, onDirty }: { d: Detail; t
               <div className={actions}>
                 <Button
                   type="button"
-            
                   disabled={busy || approval.disabled}
                   aria-describedby={approval.reasons.length ? 'approve-why' : undefined}
-                  onClick={doApprove}
+                  // Approved, the buttons go: back to the tab.
+                  onClick={(e) => (keepFocus(e.currentTarget, () => document.querySelector<HTMLElement>('.detail [role="tab"][data-state="active"]')), doApprove())}
                 >
                   Approve spec
                 </Button>
@@ -490,6 +485,7 @@ function RequestChanges({ id, note, onNote, onDone, onCancel }: { id: string; no
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const field = useId();
+  const discard = useDiscard(note.trim() !== '', onCancel);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const problem = requestChangesProblem(note);
@@ -501,7 +497,7 @@ function RequestChanges({ id, note, onNote, onDone, onCancel }: { id: string; no
     });
   };
   return (
-    <form onSubmit={submit} noValidate aria-busy={busy}>
+    <form onSubmit={submit} onFocus={discard.onFocus} noValidate aria-busy={busy}>
       <FieldLabel htmlFor={field}>Change request note</FieldLabel>
       <Textarea
         className="mb-1 field-sizing-fixed resize-y"
@@ -515,9 +511,10 @@ function RequestChanges({ id, note, onNote, onDone, onCancel }: { id: string; no
         autoFocus
       />
       {error && <FieldError alert>{error}</FieldError>}
+      {discard.prompt}
       <div className={actions}>
         <Button type="submit"  disabled={busy}>{busy ? 'Sending…' : 'Submit'}</Button>
-        <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
+        <Button type="button" variant="outline" onClick={discard.leave} disabled={busy}>Cancel</Button>
       </div>
     </form>
   );
@@ -558,12 +555,14 @@ function SessionTable({ sessions }: { sessions: Detail['sessions'] }) {
 function AddComment({ id, text, onText, onAdded }: { id: string; text: string; onText: (text: string) => void; onAdded: () => void }) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const addBtn = useRef<HTMLButtonElement>(null);
   const field = useId();
   const errId = useId();
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const bad = commentProblem(text);
     if (bad) return setError(bad);
+    if (addBtn.current) keepFocus(addBtn.current, () => undefined);
     setBusy(true);
     addComment(id, text)
       .then(
@@ -589,7 +588,10 @@ function AddComment({ id, text, onText, onAdded }: { id: string; text: string; o
         aria-describedby={error ? errId : undefined}
       />
       {error && <FieldError id={errId} alert>{error}</FieldError>}
-      <Button type="submit" variant="outline" size="xs" disabled={busy}>{busy ? 'Adding…' : 'Add comment'}</Button>
+      <Button ref={addBtn} type="submit" disabled={busy}>
+        <PlusIcon aria-hidden="true" />
+        {busy ? 'Adding…' : 'Add comment'}
+      </Button>
     </form>
   );
 }
@@ -681,6 +683,8 @@ function SessionPane({
       )
       .finally(() => setBusy(false));
   };
+  /** What takes the place of Stop and Release: the first button of the row, else Resume. */
+  const nextAction = () => aside.current?.querySelector<HTMLElement>('[data-actions] button:not(:disabled)');
   /** Ctrl+Shift+F6 in the terminal: focus goes to the tab list, else Stop, else the first control of the pane. Disabled ones are skipped. */
   const leaveTerminal = () => {
     firstEnabled<HTMLButtonElement | HTMLSelectElement>([
@@ -694,47 +698,47 @@ function SessionPane({
     <aside ref={aside} className="session bg-muted text-sm">
       <h4 className={sectionHead}>Session</h4>
       {(!known || buttons.fallback !== undefined) && <CopyCommand command={d.command} reason={known ? buttons.fallback : undefined} />}
-      {d.stage === 'specify' && (
-        <div className={actions}>
-          <Button type="button" variant="outline" disabled={busy || releasing || !known || !releaseVerdict.ok} onClick={doRelease}>
-            {releasing ? 'Releasing…' : 'Release'}
-          </Button>
-          {!known ? <span className="text-muted-foreground">Checking…</span> : !releaseVerdict.ok && releaseVerdict.reason && <span className="text-muted-foreground">{releaseVerdict.reason}</span>}
+      {known && liveElsewhere(d, list.terminals, d.id) && <p className="text-muted-foreground text-xs">The tracker lists a live session for this bead that is not in this cockpit.</p>}
+      {(d.stage === 'specify' || (known && available)) && (
+        <div className={actions} data-actions>
+          {buttons.specify && (
+            <Button type="button" disabled={busy} onClick={() => begin({ mode: 'specify' })}>Start specifying</Button>
+          )}
+          {buttons.start && (
+            <Button type="button" variant={buttons.specify ? 'outline' : 'default'} disabled={busy} onClick={() => begin({ mode: 'work' })}>
+              Start session
+            </Button>
+          )}
+          {buttons.stop && (
+            <Button ref={stopBtn} type="button" variant="outline" disabled={stopper.busy} onClick={(e) => (keepFocus(e.currentTarget, nextAction), stopper.stop(buttons.stop!))}>
+              {stopper.busy ? 'Stopping…' : 'Stop'}
+            </Button>
+          )}
+          {d.stage === 'specify' && (
+            <Button type="button" variant="outline" disabled={busy || releasing || !known || !releaseVerdict.ok} onClick={(e) => (keepFocus(e.currentTarget, nextAction), doRelease())}>
+              {releasing ? 'Releasing…' : 'Release'}
+            </Button>
+          )}
+          {preparing && (
+            <span className="text-muted-foreground" role="status">
+              Preparing sessions…
+            </span>
+          )}
+          {stopper.note && (
+            <span className="text-warning" role="status">
+              {stopper.note}
+            </span>
+          )}
+          {d.stage === 'specify' && (!known ? <span className="text-muted-foreground">Checking…</span> : !releaseVerdict.ok && releaseVerdict.reason && <span className="text-muted-foreground">{releaseVerdict.reason}</span>)}
           {releaseError && <span className="text-destructive" role="alert">{releaseError}</span>}
         </div>
       )}
-      {/* Outside the Specify block: after a release the bead is in Backlog and the block is gone. */}
+      {/* Outside the row: after a release the bead is in Backlog. */}
       {releaseWarn && <p className="text-warning" role="status">{releaseWarn}</p>}
-      {known && liveElsewhere(d, list.terminals, d.id) && <p className="text-muted-foreground text-xs">The tracker lists a live session for this bead that is not in this cockpit.</p>}
       {known && available && (
         <>
-          <div className={actions}>
-            {buttons.specify && (
-              <Button type="button" disabled={busy} onClick={() => begin({ mode: 'specify' })}>Start specifying</Button>
-            )}
-            {buttons.start && (
-              <Button type="button" variant={buttons.specify ? 'outline' : 'default'} disabled={busy} onClick={() => begin({ mode: 'work' })}>
-                Start session
-              </Button>
-            )}
-            {buttons.stop && (
-              <Button ref={stopBtn} type="button" variant="outline" disabled={stopper.busy} onClick={() => stopper.stop(buttons.stop!)}>
-                {stopper.busy ? 'Stopping…' : 'Stop'}
-              </Button>
-            )}
-            {preparing && (
-              <span className="text-muted-foreground" role="status">
-                Preparing sessions…
-              </span>
-            )}
-            {stopper.note && (
-              <span className="text-warning" role="status">
-                {stopper.note}
-              </span>
-            )}
-          </div>
           {buttons.resume.length > 0 && resumeValue && (
-            <div className={actions}>
+            <div className={actions} data-actions>
               <FieldLabel className="m-0" htmlFor={resumeField}>Resume</FieldLabel>
               <NativeSelect className="min-w-0 max-w-full" id={resumeField} value={resumeValue} onChange={(e) => setResumeId(e.target.value)}>
                 {buttons.resume.map((r) => (

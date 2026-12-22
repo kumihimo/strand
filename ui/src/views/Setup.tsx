@@ -136,8 +136,9 @@ export function SetupView({ onError }: { onError: (e: unknown) => void }) {
             </Card>
           )}
           <div className="mt-3 flex items-center gap-3">
+            {setup.ready && <Button type="button" onClick={skip}>Go to the Brief</Button>}
             <Button type="button" variant="outline" disabled={checking || running} onClick={refresh}>{checking ? 'Checking…' : 'Check again'}</Button>
-            <Button type="button" variant={setup.ready ? 'default' : 'ghost'} onClick={skip}>{setup.ready ? 'Go to the Brief' : 'Skip for now'}</Button>
+            {!setup.ready && <Button type="button" variant="outline" onClick={skip}>Skip for now</Button>}
           </div>
         </>
       )}

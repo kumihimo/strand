@@ -27,6 +27,7 @@ test('AT-4 the other shortcuts act everywhere, a terminal included', () => {
     assert.equal(menuKey(ctrl('Digit2'), o), 'go:board');
     assert.equal(menuKey(ctrl('Digit3'), o), 'go:epics');
     assert.equal(menuKey(ctrl('Digit4'), o), 'go:review');
+    assert.equal(menuKey(ctrl('Digit5'), o), 'go:milestones');
     assert.equal(menuKey(ctrl('Comma'), o), 'settings');
     assert.equal(menuKey(ctrl('KeyE', { shiftKey: true }), o), 'sessions');
     assert.equal(menuKey(ctrl('Digit0'), o), 'zoom-reset');

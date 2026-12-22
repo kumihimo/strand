@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { cn } from 'cn';
-import { ChevronDownIcon } from 'lucide-react';
+import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon } from 'lucide-react';
 import {
   activeCount,
   DEFAULT_VIEW,
@@ -99,6 +99,7 @@ export function ViewControls({ view, options, onChange, onClear, sortKeys = SORT
   const set = (patch: Partial<ViewState>) => onChange({ ...view, ...patch });
   const toggle = (k: ListKey) => (value: string) =>
     set({ [k]: view[k].includes(value) ? view[k].filter((x) => x !== value) : [...view[k], value] } as Partial<ViewState>);
+  const Arrow = view.dir === 'asc' ? ArrowUpIcon : ArrowDownIcon;
   const pristine = JSON.stringify(view) === JSON.stringify(DEFAULT_VIEW);
 
   const group = (label: string, k: ListKey, choices: { value: string; text: string }[]) => (
@@ -160,7 +161,7 @@ export function ViewControls({ view, options, onChange, onClear, sortKeys = SORT
   );
 
   return (
-    <div className={cn('vtools border-b bg-card text-xs [main>section>&]:rounded-lg [main>section>&]:border', compact && 'compact')} role="group" aria-label="Sort and filter">
+    <div className={cn('vtools @container border-b bg-card text-xs [main>section>&]:rounded-lg [main>section>&]:border', compact && 'compact')} role="group" aria-label="Sort and filter">
       <div className="vrow">
         <label className={fieldLabel} htmlFor={`${id}-sort`}>
           Sort
@@ -177,7 +178,8 @@ export function ViewControls({ view, options, onChange, onClear, sortKeys = SORT
           onClick={() => set({ dir: view.dir === 'asc' ? 'desc' : 'asc' })}
           aria-label={`Sort direction: ${view.dir === 'asc' ? 'ascending' : 'descending'}. Activate to reverse.`}
         >
-          {view.dir === 'asc' ? '↑ Asc' : '↓ Desc'}
+          <Arrow aria-hidden="true" />
+          {view.dir === 'asc' ? 'Asc' : 'Desc'}
         </Button>
         <Input
           type="search"
@@ -192,6 +194,7 @@ export function ViewControls({ view, options, onChange, onClear, sortKeys = SORT
             <PopoverTrigger asChild>
               <Button type="button" variant={n > 0 ? 'secondary' : 'outline'} size="xs" className={cn(n > 0 && 'font-semibold')}>
                 {n === 0 ? 'Filters' : n === 1 ? '1 filter' : `${n} filters`}
+                <ChevronDownIcon aria-hidden="true" />
               </Button>
             </PopoverTrigger>
             <PopoverContent align="start" className="w-auto max-w-[calc(100vw-28px)] flex-row flex-wrap items-center gap-x-2 gap-y-1.5 text-xs" aria-label="Filters">
@@ -201,23 +204,25 @@ export function ViewControls({ view, options, onChange, onClear, sortKeys = SORT
         ) : (
           rest
         )}
-        <span className="spacer" />
-        <span className={compact ? 'sr-only' : 'whitespace-nowrap text-muted-foreground'} aria-live="polite">
-          {n === 0 ? 'No filters' : n === 1 ? '1 filter active' : `${n} filters active`}
+        {/* One group, so it is at the right end also when it wraps. */}
+        <span className="ml-auto flex items-center gap-2">
+          <span className={compact ? 'sr-only' : 'whitespace-nowrap text-muted-foreground'} aria-live="polite">
+            {n === 0 ? 'No filters' : n === 1 ? '1 filter active' : `${n} filters active`}
+          </span>
+          {trailing}
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            className="aria-disabled:opacity-45"
+            aria-disabled={pristine ? 'true' : undefined}
+            onClick={() => {
+              if (!pristine) onClear(); // stays focusable when there is nothing to clear
+            }}
+          >
+            Clear
+          </Button>
         </span>
-        {trailing}
-        <Button
-          type="button"
-          variant="outline"
-          size="xs"
-          className="aria-disabled:opacity-45"
-          aria-disabled={pristine ? 'true' : undefined}
-          onClick={() => {
-            if (!pristine) onClear(); // stays focusable when there is nothing to clear
-          }}
-        >
-          Clear
-        </Button>
       </div>
     </div>
   );

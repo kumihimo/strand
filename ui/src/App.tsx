@@ -7,6 +7,7 @@ import { ApiError, getBoard, getSetup, getTerminals, type TerminalList } from '.
 import { notifyChanged, useOnChanged } from './changes.ts';
 import { ChatPanel } from './components/ChatPanel.tsx';
 import { NewBead } from './components/NewBead.tsx';
+import { PlusIcon } from 'lucide-react';
 import { Alert, AlertAction, AlertDescription } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
 import { TooltipProvider } from './components/ui/tooltip.tsx';
@@ -106,6 +107,7 @@ export function App() {
   // The chat and the drawer under each other (900 px and narrower) leave the page no room. The one opened or used last
   // is shown; the other is only its bar.
   const [chat, setChat] = useState<OpenChat>();
+  const [chatAsked, setChatAsked] = useState(0);
   const [front, setFront] = useState<'drawer' | 'chat'>('drawer');
   const stacked = useNarrow() && chat !== undefined && route.beadId !== undefined;
   const drawerBar = stacked && front === 'chat';
@@ -151,6 +153,7 @@ export function App() {
     stopFocus.current?.();
     if (!document.activeElement?.closest('.chatpane')) chatOpener.current = document.activeElement;
     setChat(c);
+    setChatAsked((n) => n + 1);
     setFront('chat');
   }, []);
   const closeChat = useCallback(() => {
@@ -227,13 +230,15 @@ export function App() {
     setPeek(next.peek);
     setSidebarOpen(next.pinned);
   }, [sidebarOpen, peek, setSidebarOpen]);
+  /** In a narrow window the sidebar is a sheet, which it opens and closes itself. */
+  const sidebarSheet = useRef<() => void>(undefined);
   const sidebarRef = useRef(sidebarOpen);
   sidebarRef.current = sidebarOpen;
   const theme = useTheme();
   const menu = useMenu({
     newBead: () => !dialogOpen.current && openRef.current(),
     sessions: () => setSessionsRequest((n) => n + 1),
-    toggleSidebar: () => setSidebarOpen(!sidebarRef.current),
+    toggleSidebar: () => (sidebarSheet.current ? sidebarSheet.current() : setSidebarOpen(!sidebarRef.current)),
     theme: theme.choose,
   });
 
@@ -247,16 +252,19 @@ export function App() {
           <AppMenubar menus={menu.menus} open={menu.open} onOpenChange={menu.setOpen} onAction={menu.run} selected={`theme:${theme.theme}`} />
           <span className="spacer" />
           <SessionsMenu list={terminals} failed={terminalsFailed} cards={cards} onOpen={openSession} onOpenChat={(scope, title) => openChat({ scope, title })} buttonRef={sessionsBtn} openRequest={sessionsRequest} />
-          <Button ref={newBtn} type="button" onClick={open} aria-haspopup="dialog">+ New bead</Button>
+          <Button ref={newBtn} type="button" onClick={open} aria-haspopup="dialog" aria-label="+ New bead">
+            <PlusIcon aria-hidden="true" />
+            New bead
+          </Button>
         </header>
         <div className="appbody">
-          <AppSidebar current={route.view} counts={counts} onPeek={setPeek} pinned={sidebarOpen} onTogglePin={togglePin} chatLive={chatsLive.has('workspace')} onOpenChat={() => openChat({ kind: 'workspace', scope: 'workspace' })} />
+          <AppSidebar current={route.view} counts={counts} onPeek={setPeek} pinned={sidebarOpen} onTogglePin={togglePin} sheetToggle={sidebarSheet} chatLive={chatsLive.has('workspace')} onOpenChat={() => openChat({ kind: 'workspace', scope: 'workspace' })} />
           <div className="appcol">
             {error && (
               <Alert variant="destructive" className="rounded-none border-x-0 border-t-0 px-3.5">
                 <AlertDescription className="text-destructive">{error}</AlertDescription>
                 <AlertAction className="top-1">
-                  <Button variant="outline" size="sm" type="button" onClick={() => setError(undefined)}>Dismiss</Button>
+                  <Button variant="outline" size="xs" type="button" onClick={() => setError(undefined)}>Dismiss</Button>
                 </AlertAction>
               </Alert>
             )}
@@ -304,6 +312,7 @@ export function App() {
                   collapsed={stacked && front === 'drawer'}
                   onExpand={() => flushSync(() => setFront('chat'))}
                   onClose={closeChat}
+                  asked={chatAsked}
                   onError={onError}
                 />
               )}

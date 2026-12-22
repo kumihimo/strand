@@ -1,15 +1,17 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { FlagIcon } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import { ArrowDownIcon, ArrowUpIcon, FlagIcon } from 'lucide-react';
 import type { TerminalInfo } from '../../../src/host/terminal-api.ts';
 import { move } from '../../../src/core/queue.ts';
 import { ApiError, addToQueue, getBoard, getQueue, releaseBead, removeFromQueue, setQueueOrder, startSession, type TerminalList } from '../api.ts';
 import { cn } from 'cn';
 import { Card } from '../components/Card.tsx';
+import { IconButton } from '../components/IconButton.tsx';
 import { Dot } from '../components/SessionLight.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.tsx';
 import { COLUMNS } from '../lib/detail.ts';
 import { SESSION_LEGEND, wipState, type ColumnKey } from '../lib/format.ts';
+import { keepFocus } from '../keepFocus.ts';
 import { moveBy } from '../lib/queue.ts';
 import { boardColumns, optionsFrom, pruneView } from '../lib/filter.ts';
 import { milestoneLanes } from '../lib/lanes.ts';
@@ -284,21 +286,32 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
       );
       if (stage !== 'queued') return card;
       const at = queue.indexOf(c.id);
+      const next = queue[at + 1] ?? queue[at - 1];
+      const inQueue = (id: string | undefined, which: string) => id && document.querySelector<HTMLElement>(`[aria-label="${CSS.escape(`Queue controls for ${id}`)}"] ${which}`);
+      /** At the end of the queue the arrow pressed is off: the other one takes the focus. */
+      const place = (by: 1 | -1) => (e: MouseEvent<HTMLElement>) => {
+        keepFocus(e.currentTarget, () => inQueue(c.id, 'button:not(:disabled)') || undefined);
+        editQueue(() => setQueueOrder(moveBy(queue, c.id, by)));
+      };
       return (
         <div key={c.id}>
           {card}
           <div className="-mt-1 mb-2 flex items-center gap-1 text-xs text-muted-foreground" aria-label={`Queue controls for ${c.id}`}>
             <span className="mr-auto font-mono" title="Place in the queue">#{at + 1}</span>
-            <Button type="button" variant="outline" size="icon-xs" aria-label={`Move ${c.id} up`} disabled={busy || at <= 0} onClick={() => editQueue(() => setQueueOrder(moveBy(queue, c.id, -1)))}>↑</Button>
-            <Button type="button" variant="outline" size="icon-xs" aria-label={`Move ${c.id} down`} disabled={busy || at >= queue.length - 1} onClick={() => editQueue(() => setQueueOrder(moveBy(queue, c.id, 1)))}>↓</Button>
-            <Button type="button" variant="outline" size="xs" className="h-6" aria-label={`Remove ${c.id} from the queue`} disabled={busy} onClick={() => editQueue(() => removeFromQueue(c.id))}>Remove</Button>
+            <IconButton icon={ArrowUpIcon} variant="outline" label={`Move ${c.id} up`} disabled={busy || at <= 0} onClick={place(-1)} />
+            <IconButton icon={ArrowDownIcon} variant="outline" label={`Move ${c.id} down`} disabled={busy || at >= queue.length - 1} onClick={place(1)} />
+            <Button type="button" variant="outline" size="xs" aria-label={`Remove ${c.id} from the queue`} disabled={busy} onClick={(e) => {
+              keepFocus(e.currentTarget, () => inQueue(next, 'button:last-child:not(:disabled)') || (next ? undefined : document.querySelector<HTMLElement>(`.board [data-bead-id="${CSS.escape(c.id)}"]`)));
+              editQueue(() => removeFromQueue(c.id));
+            }}>Remove</Button>
           </div>
         </div>
       );
     });
 
   const legend = (
-    <span className="inline-flex items-center gap-2.5 whitespace-nowrap text-xs text-muted-foreground" aria-label="Card light legend">
+    // On the one-line toolbar of a narrow page it would push Clear out of view. Each light says what it is on hover.
+    <span className={cn('inline-flex items-center gap-2.5 whitespace-nowrap text-xs text-muted-foreground', selected && '@max-3xl:hidden')} aria-label="Card light legend">
       {SESSION_LEGEND.map((l) => (
         <span key={l.state} className="inline-flex items-center gap-1">
           <Dot state={l.state} />

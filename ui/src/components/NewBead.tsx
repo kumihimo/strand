@@ -29,10 +29,11 @@ import { MilestonePicker } from './MilestonePicker.tsx';
 import { Pill } from './Pill.tsx';
 import { Button } from './ui/button.tsx';
 import { Checkbox } from './ui/checkbox.tsx';
-import { Dialog, DialogContent, DialogTitle } from './ui/dialog.tsx';
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from './ui/dialog.tsx';
 import { Input } from './ui/input.tsx';
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from './ui/native-select.tsx';
 import { Textarea } from './ui/textarea.tsx';
+import { useDiscard } from './useDiscard.tsx';
 
 type P = { onClose: () => void; onCreated: (id: string) => void };
 
@@ -87,7 +88,8 @@ export function RepoPicker({ id, value, onChange, error }: { id: string; value: 
           placeholder="Filter repos"
           aria-label="Filter repos"
         />
-        <Button type="button" variant="outline" size="xs" disabled={busy} onClick={refresh} title="Read the workspace folders again">
+        {/* No tooltip: in a dialog an open one takes the first Esc. */}
+        <Button type="button" variant="outline" size="xs" disabled={busy} onClick={refresh}>
           {busy ? 'Reading…' : 'Refresh'}
         </Button>
       </div>
@@ -122,7 +124,8 @@ export function RepoPicker({ id, value, onChange, error }: { id: string; value: 
 }
 
 /**
- * The New bead dialog: focus starts on the title and is kept inside (Radix); Esc closes; Enter submits.
+ * The New bead dialog: focus starts on the title and is kept inside (Radix); Enter submits;
+ * Esc, Cancel and the X close it, and ask first once a field was changed.
  * The caller restores focus on close.
  */
 export function NewBead({ onClose, onCreated }: P) {
@@ -183,10 +186,12 @@ export function NewBead({ onClose, onCreated }: P) {
     }
   };
 
+  const discard = useDiscard(formTouched(form), onClose);
+
   const err = (k: keyof NewBeadErrors, id: string) => (errors[k] ? <FieldError id={id}>{errors[k]}</FieldError> : null);
 
   return (
-    <Dialog open onOpenChange={(o) => !o && !busyRef.current && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && !busyRef.current && discard.leave()}>
       <DialogContent
         className="max-h-[94vh] overflow-auto sm:max-w-[600px]"
         aria-describedby={undefined}
@@ -195,11 +200,14 @@ export function NewBead({ onClose, onCreated }: P) {
           titleRef.current?.focus();
         }}
         // While a create is in flight the dialog cannot be dismissed: the bead is being made either way.
-        onEscapeKeyDown={(e) => busyRef.current && e.preventDefault()}
+        onEscapeKeyDown={(e) => {
+          e.preventDefault();
+          if (!busyRef.current) discard.escape();
+        }}
         // A click outside closes only an untouched form.
         onInteractOutside={(e) => (busyRef.current || formTouched(form)) && e.preventDefault()}
       >
-        <form aria-busy={busy} onSubmit={submit} onKeyDown={onKey} noValidate>
+        <form aria-busy={busy} onSubmit={submit} onKeyDown={onKey} onFocus={discard.onFocus} noValidate>
           <DialogTitle className="mb-2.5">
             New bead <span className="font-mono text-xs font-normal text-muted-foreground">bd create</span>
           </DialogTitle>
@@ -300,10 +308,11 @@ export function NewBead({ onClose, onCreated }: P) {
 
           {serverError && <FieldError alert>{serverError}</FieldError>}
 
-          <div className="flex justify-end gap-2 pt-1">
-            <Button type="button" variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+          {discard.prompt}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={discard.leave} disabled={busy}>Cancel</Button>
             <Button type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create'}</Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

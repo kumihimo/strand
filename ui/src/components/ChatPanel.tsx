@@ -7,6 +7,7 @@ import { getChat, releaseChat, startChat, type ChatBody, type TerminalList } fro
 import { useOnChanged } from '../changes.ts';
 import { chatTerminal, releaseQuestion, resumeOptions, type OpenChat } from '../lib/chat.ts';
 import { messageOf } from '../lib/errors.ts';
+import { keepFocus } from '../keepFocus.ts';
 import { firstEnabled } from '../lib/terminal.ts';
 import { useApi } from '../useApi.ts';
 import { usePoll } from '../usePoll.ts';
@@ -14,6 +15,7 @@ import { usePreparing } from '../usePreparing.ts';
 import { useStopTerminal } from '../useStopTerminal.ts';
 import { CopyCommand } from './CopyCommand.tsx';
 import { FieldLabel } from './form.tsx';
+import { IconButton } from './IconButton.tsx';
 import { TerminalBoundary } from './TerminalBoundary.tsx';
 import { Button } from './ui/button.tsx';
 import { NativeSelect, NativeSelectOption } from './ui/native-select.tsx';
@@ -37,6 +39,8 @@ type P = {
   collapsed: boolean;
   onExpand: () => void;
   onClose: () => void;
+  /** A new number each time the chat is asked for: focus comes here, also when it was open. */
+  asked: number;
   onError: (e: unknown) => void;
 };
 
@@ -44,7 +48,7 @@ type P = {
  * A manager chat beside the page: Start chat, Stop, Resume, Release and the terminal. Closing it leaves the chat
  * running. App gives it a key per chat, so nothing of one chat shows on another.
  */
-export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, collapsed, onExpand, onClose, onError }: P) {
+export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, collapsed, onExpand, onClose, asked, onError }: P) {
   const { scope } = chat;
   const name = chatName(scope, chat.title);
   const terminals = list?.terminals ?? [];
@@ -71,8 +75,8 @@ export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, c
   const resumeField = useId();
   const aside = useRef<HTMLElement>(null);
   const stopBtn = useRef<HTMLButtonElement>(null);
-  // Opened: focus comes here. A live chat's terminal takes it from there.
-  useEffect(() => aside.current?.focus(), []);
+  // Opened: focus comes here. A live chat's terminal takes it from there as it loads; one on screen gets it at once.
+  useEffect(() => (aside.current?.querySelector<HTMLElement>('.xterm textarea') ?? aside.current)?.focus(), [asked]);
 
   const resume = live ? [] : resumeOptions(data?.sessions ?? []);
   const resumeValue = resume.find((r) => r.sessionId === resumeId)?.sessionId ?? resume[0]?.sessionId;
@@ -109,6 +113,7 @@ export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, c
       .then(changed)
       .finally(() => setReleasing(false));
   };
+  const nextAction = () => aside.current?.querySelector<HTMLElement>('[data-actions] button:not(:disabled)');
   /** Ctrl+Shift+F6 in the terminal: focus goes to Stop, else the first control of the panel. */
   const leaveTerminal = () => firstEnabled<HTMLButtonElement>([stopBtn.current, aside.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')])?.focus();
 
@@ -133,24 +138,22 @@ export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, c
             Expand
           </Button>
         )}
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="Close the chat panel" title="Close. A live chat keeps running." onClick={onClose}>
-          <XIcon aria-hidden="true" />
-        </Button>
+        <IconButton icon={XIcon} label="Close the chat panel" hint="Close. A live chat keeps running." onClick={onClose} />
       </div>
       <div className="chatbody">
       {!list && <p className="text-muted-foreground">Checking…</p>}
       {list && !list.available && (command ? <CopyCommand command={command} what="this chat" reason={list.reason} /> : <p className="text-muted-foreground">Terminal unavailable: {list.reason}</p>)}
       {list?.available && (
         <>
-          <div className={actions}>
+          <div className={actions} data-actions>
             {!live && <Button type="button" disabled={!idle} onClick={() => begin({ mode: 'start' })}>Start chat</Button>}
             {live && (
-              <Button ref={stopBtn} type="button" variant="outline" disabled={stopper.busy} onClick={() => stopper.stop(live.id)}>
+              <Button ref={stopBtn} type="button" variant="outline" disabled={stopper.busy} onClick={(e) => (keepFocus(e.currentTarget, nextAction), stopper.stop(live.id))}>
                 {stopper.busy ? 'Stopping…' : 'Stop'}
               </Button>
             )}
             {resume.length > 0 && (
-              <Button type="button" variant="outline" disabled={!idle} onClick={release}>{releasing ? 'Releasing…' : 'Release'}</Button>
+              <Button type="button" variant="outline" disabled={!idle} onClick={(e) => (keepFocus(e.currentTarget, nextAction), release())}>{releasing ? 'Releasing…' : 'Release'}</Button>
             )}
             {preparing && <span className="text-muted-foreground" role="status">Preparing sessions…</span>}
             {stopper.note && <span className="text-warning" role="status">{stopper.note}</span>}

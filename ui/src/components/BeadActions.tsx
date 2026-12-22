@@ -10,6 +10,7 @@ import { Button } from './ui/button.tsx';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu.tsx';
 import { Textarea } from './ui/textarea.tsx';
+import { useDiscard } from './useDiscard.tsx';
 
 type P = {
   d: BeadDetail;
@@ -51,6 +52,11 @@ export function BeadActions({ d, live, onChanged, onDeleted }: P) {
       .then(() => onChanged(), (e) => setProblem(messageOf(e)))
       .finally(() => setBusy(false));
   };
+  /** The menu item that opened the dialog is gone, so focus goes back to the menu's button. */
+  const focusBack = (e: Event) => {
+    e.preventDefault();
+    trigger.current?.focus();
+  };
   const done = (warning?: string) => {
     setDialog(undefined);
     setNote(warning);
@@ -79,6 +85,7 @@ export function BeadActions({ d, live, onChanged, onDeleted }: P) {
       {dialog === 'close' && (
         <CloseDialog
           d={d}
+          onFocusBack={focusBack}
           onCancel={() => setDialog(undefined)}
           onClosed={(w) => {
             done(w);
@@ -89,6 +96,7 @@ export function BeadActions({ d, live, onChanged, onDeleted }: P) {
       {dialog === 'delete' && (
         <DeleteDialog
           d={d}
+          onFocusBack={focusBack}
           onCancel={() => setDialog(undefined)}
           onDeleted={() => {
             done();
@@ -100,12 +108,13 @@ export function BeadActions({ d, live, onChanged, onDeleted }: P) {
   );
 }
 
-function CloseDialog({ d, onCancel, onClosed }: { d: BeadDetail; onCancel: () => void; onClosed: (warning?: string) => void }) {
+function CloseDialog({ d, onFocusBack, onCancel, onClosed }: { d: BeadDetail; onFocusBack: (e: Event) => void; onCancel: () => void; onClosed: (warning?: string) => void }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const field = useId();
   const errId = useId();
+  const discard = useDiscard(reason.trim() !== '', onCancel);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const bad = closeReasonProblem(reason);
@@ -120,9 +129,9 @@ function CloseDialog({ d, onCancel, onClosed }: { d: BeadDetail; onCancel: () =>
     );
   };
   return (
-    <Dialog open onOpenChange={(o) => !o && !busy && onCancel()}>
-      <DialogContent className="sm:max-w-md">
-        <form onSubmit={submit} noValidate aria-busy={busy} className="grid gap-3">
+    <Dialog open onOpenChange={(o) => !o && !busy && discard.leave()}>
+      <DialogContent className="sm:max-w-md" onCloseAutoFocus={onFocusBack} onEscapeKeyDown={(e) => (e.preventDefault(), !busy && discard.escape())} onInteractOutside={(e) => reason.trim() !== '' && e.preventDefault()}>
+        <form onSubmit={submit} onFocus={discard.onFocus} noValidate aria-busy={busy} className="grid gap-3">
           <DialogHeader>
             <DialogTitle>Close {d.id} as won't do</DialogTitle>
             <DialogDescription>{d.title}</DialogDescription>
@@ -143,8 +152,9 @@ function CloseDialog({ d, onCancel, onClosed }: { d: BeadDetail; onCancel: () =>
             />
             {error && <FieldError id={errId} alert>{error}</FieldError>}
           </div>
+          {discard.prompt}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
+            <Button type="button" variant="outline" onClick={discard.leave} disabled={busy}>Cancel</Button>
             <Button type="submit" disabled={busy}>{busy ? 'Closing…' : 'Close bead'}</Button>
           </DialogFooter>
         </form>
@@ -153,7 +163,7 @@ function CloseDialog({ d, onCancel, onClosed }: { d: BeadDetail; onCancel: () =>
   );
 }
 
-function DeleteDialog({ d, onCancel, onDeleted }: { d: BeadDetail; onCancel: () => void; onDeleted: () => void }) {
+function DeleteDialog({ d, onFocusBack, onCancel, onDeleted }: { d: BeadDetail; onFocusBack: (e: Event) => void; onCancel: () => void; onDeleted: () => void }) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const remove = () => {
@@ -166,7 +176,7 @@ function DeleteDialog({ d, onCancel, onDeleted }: { d: BeadDetail; onCancel: () 
   };
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onCancel()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" onCloseAutoFocus={onFocusBack}>
         <DialogHeader>
           <DialogTitle>Delete {d.id}?</DialogTitle>
           <DialogDescription>

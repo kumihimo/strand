@@ -16,6 +16,7 @@ const ANYWHERE_CTRL: Record<string, MenuAction> = {
   Digit2: 'go:board',
   Digit3: 'go:epics',
   Digit4: 'go:review',
+  Digit5: 'go:milestones',
   Comma: 'settings',
   Digit0: 'zoom-reset',
   Numpad0: 'zoom-reset',

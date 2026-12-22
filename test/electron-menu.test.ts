@@ -34,13 +34,13 @@ test('AT-2 macOS keeps the native Strand, File, Edit, View, Go, Window and Help 
   assert.equal(t.find((m) => m.label === 'Window')?.role, 'windowMenu');
 });
 
-test('AT-3 macOS Go has the views on Cmd+1-4, Sessions, Back and Forward; File has New Bead on Cmd+N', () => {
+test('AT-3 macOS Go has the views on Cmd+1-5, Sessions, Back and Forward; File has New Bead on Cmd+N', () => {
   const t = build();
   const go = menu(t, 'Go');
-  assert.deepEqual(labels(go), ['Brief', 'Board', 'Epics', 'Review Queue', 'Sessions…', 'Back', 'Forward']);
+  assert.deepEqual(labels(go), ['Brief', 'Board', 'Epics', 'Milestones', 'Review Queue', 'Sessions…', 'Back', 'Forward']);
   assert.deepEqual(
-    go.slice(0, 4).map((i) => [i.command, i.accelerator]),
-    [['go:brief', 'Cmd+1'], ['go:board', 'Cmd+2'], ['go:epics', 'Cmd+3'], ['go:review', 'Cmd+4']],
+    go.slice(0, 5).map((i) => [i.command, i.accelerator]),
+    [['go:brief', 'Cmd+1'], ['go:board', 'Cmd+2'], ['go:epics', 'Cmd+3'], ['go:milestones', 'Cmd+5'], ['go:review', 'Cmd+4']],
   );
   assert.equal(find(t, 'Sessions…')?.accelerator, 'Cmd+Shift+E');
   assert.equal(find(t, 'Back')?.accelerator, 'Cmd+[');

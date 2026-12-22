@@ -35,6 +35,7 @@ export type PageAction =
   | 'go:brief'
   | 'go:board'
   | 'go:epics'
+  | 'go:milestones'
   | 'go:review'
   | 'sessions'
   | 'back'
@@ -100,6 +101,7 @@ export function appMenus(o: { platform: Platform; desktop: boolean; devBuild: bo
     item('Brief', 'go:brief', 'Ctrl+1'),
     item('Board', 'go:board', 'Ctrl+2'),
     item('Epics', 'go:epics', 'Ctrl+3'),
+    item('Milestones', 'go:milestones', 'Ctrl+5'),
     item('Review Queue', 'go:review', 'Ctrl+4'),
     'separator',
     item('Sessions…', 'sessions', 'Ctrl+Shift+E'),

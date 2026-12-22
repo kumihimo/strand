@@ -243,6 +243,7 @@ async function checkDetails(c: Ctx): Promise<void> {
     await page.getByRole('tab', { name: 'Criteria' }).click();
     if ((await note.inputValue()) !== 'Please split it' || dialogs.length) fail('a look at the spec lost the note, or asked');
     await page.locator('form', { has: note }).getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Discard' }).click(); // Cancel asks too, in the form
     await page.getByRole('tab', { name: 'Activity' }).click();
     const comment = page.getByLabel('Comment', { exact: true });
     await comment.fill('Half a thought');

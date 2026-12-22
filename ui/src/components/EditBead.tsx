@@ -30,7 +30,9 @@ import { FieldError, FieldLabel, fieldGap } from './form.tsx';
 import { MilestonePicker } from './MilestonePicker.tsx';
 import { RepoPicker } from './NewBead.tsx';
 import { Button } from './ui/button.tsx';
+import { useDiscard } from './useDiscard.tsx';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible.tsx';
+import { DialogFooter } from './ui/dialog.tsx';
 import { Input } from './ui/input.tsx';
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from './ui/native-select.tsx';
 import { Sheet, SheetContent, SheetTitle } from './ui/sheet.tsx';
@@ -96,7 +98,6 @@ export function EditBead({ d, onClose, onDirty }: P) {
   const [conflicts, setConflicts] = useState<ConflictField[]>([]);
   const [notice, setNotice] = useState<{ taken: DraftField[] }>();
   const [newest, setNewest] = useState<BeadDetail>();
-  const [confirming, setConfirming] = useState(false);
   const [busy, setBusyState] = useState(false);
   const busyRef = useRef(false);
   const setBusy = (b: boolean) => {
@@ -105,7 +106,6 @@ export function EditBead({ d, onClose, onDirty }: P) {
   };
   const [epics, setEpics] = useState<Epic[]>();
   const titleRef = useRef<HTMLInputElement>(null);
-  const keepRef = useRef<HTMLButtonElement>(null);
   // The newest state, for callbacks that outlive a render (a request that comes back later).
   const latest = useRef({ base, draft, conflicts, version });
   latest.current = { base, draft, conflicts, version };
@@ -114,8 +114,6 @@ export function EditBead({ d, onClose, onDirty }: P) {
   // One counter numbers every fetch whose result may be applied: poll refetch, freshness check, a 409.
   const seqCounter = useRef(0);
   const appliedSeq = useRef(0);
-  // The field that had focus before Cancel or Esc, for "Keep editing" in the discard prompt.
-  const lastField = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -125,10 +123,6 @@ export function EditBead({ d, onClose, onDirty }: P) {
       live = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (confirming) keepRef.current?.focus();
-  }, [confirming]);
 
   /** A newer bead arrived (a 409, a fresh fetch, or a background refresh): carry the draft over to it. */
   const applyNewer = (current: BeadDetail, seq: number): boolean => {
@@ -279,21 +273,8 @@ export function EditBead({ d, onClose, onDirty }: P) {
     submit(false);
   };
 
-  /** Cancel and Esc: ask once when there is something to lose. */
-  const requestClose = () => (dirty ? setConfirming(true) : onClose());
-
-  /** Esc in the sheet: never closes it outright. It closes the discard prompt, or asks for one when there is a draft. */
-  const onEscape = () => {
-    if (busyRef.current) return;
-    if (confirming) keepEditing();
-    else requestClose();
-  };
-
-  /** Close the discard prompt and put focus back on the field that had it, else the first field. */
-  const keepEditing = () => {
-    setConfirming(false);
-    requestAnimationFrame(() => (lastField.current?.isConnected ? lastField.current : titleRef.current)?.focus());
-  };
+  // While a save is in flight the sheet stays: its outcome shows here.
+  const discard = useDiscard(dirty, onClose);
 
   const loadNewer = () => {
     if (!newest) return;
@@ -323,10 +304,9 @@ export function EditBead({ d, onClose, onDirty }: P) {
   const hasParentOption = !currentParent || parents.some((e) => e.id === currentParent);
 
   return (
-    <Sheet open onOpenChange={(o) => !o && onEscape()}>
+    <Sheet open onOpenChange={(o) => !o && !busyRef.current && discard.leave()}>
       <SheetContent
         side="right"
-        showCloseButton={false}
         className="w-full gap-0 overflow-auto p-4 sm:max-w-[640px] data-[side=right]:sm:max-w-[640px]"
         aria-describedby={undefined}
         onOpenAutoFocus={(e) => {
@@ -335,18 +315,15 @@ export function EditBead({ d, onClose, onDirty }: P) {
         }}
         onEscapeKeyDown={(e) => {
           e.preventDefault();
-          onEscape();
+          if (!busyRef.current) discard.escape();
         }}
-        // The draft is not lost to a stray click: only Cancel, Esc and the buttons close the sheet.
+        // The draft is not lost to a stray click: only the X, Cancel, Esc and the buttons close the sheet.
         onInteractOutside={(e) => e.preventDefault()}
       >
     <SheetTitle className="mb-3 text-base">Edit <span className="font-mono">{base.id}</span></SheetTitle>
     <form
       onSubmit={onSubmit}
-      onFocus={(e) => {
-        const t = e.target;
-        if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) lastField.current = t;
-      }}
+      onFocus={discard.onFocus}
       noValidate aria-busy={busy} aria-label={`Edit ${base.id}`}>
       {(notice || conflicts.length > 0) && (
         <div className="mb-2.5 rounded-lg border border-warning px-2.5 py-2" role="alert">
@@ -469,34 +446,27 @@ export function EditBead({ d, onClose, onDirty }: P) {
 
       {formError && <FieldError alert>{formError}</FieldError>}
 
-      {confirming && (
-        <div className="mb-2.5 rounded-lg border border-warning px-2.5 py-2" role="alert">
-          <p className="mb-1">Discard your changes?</p>
-          <div className={actions}>
-            <Button ref={keepRef} type="button" onClick={keepEditing}>Keep editing</Button>
-            <Button type="button" variant="outline" onClick={() => onClose()}>Discard</Button>
-          </div>
-        </div>
-      )}
+      {discard.prompt}
 
-      <div className={actions}>
-        <Button type="submit" disabled={busy || !!blocked} aria-describedby={blocked ? 'eb-blocked' : undefined}>
-          {busy ? 'Saving…' : 'Save'}
-        </Button>
+      {blocked && <p id="eb-blocked" className="text-warning">{blocked}</p>}
+      {!blocked && approve.reason && base.stage === 'specify' && <p id="eb-approve-why" className="text-muted-foreground">{approve.reason}</p>}
+      {/* From the bead as the page has it now, not as the form opened. */}
+      {approve.enabled && d.wipWarning && <p className="text-warning" role="status">{d.wipWarning}</p>}
+      <DialogFooter className="mt-3 rounded-none">
+        <Button type="button" variant="outline" disabled={busy} onClick={discard.leave}>Cancel</Button>
         <Button
           type="button"
+          variant="outline"
           disabled={busy || !approve.enabled || !!blocked}
           aria-describedby={blocked ? 'eb-blocked' : approve.reason ? 'eb-approve-why' : undefined}
           onClick={() => submit(true)}
         >
           Save and approve
         </Button>
-        <Button type="button" variant="outline" disabled={busy} onClick={requestClose}>Cancel</Button>
-        {blocked && <span id="eb-blocked" className="text-warning">{blocked}</span>}
-        {!blocked && approve.reason && base.stage === 'specify' && <span id="eb-approve-why" className="text-muted-foreground">{approve.reason}</span>}
-        {/* From the bead as the page has it now, not as the form opened. */}
-        {approve.enabled && d.wipWarning && <span className="text-warning" role="status">{d.wipWarning}</span>}
-      </div>
+        <Button type="submit" disabled={busy || !!blocked} aria-describedby={blocked ? 'eb-blocked' : undefined}>
+          {busy ? 'Saving…' : 'Save'}
+        </Button>
+      </DialogFooter>
     </form>
       </SheetContent>
     </Sheet>

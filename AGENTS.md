@@ -61,10 +61,10 @@ electron/        the desktop app's main process: main.ts (runs the cockpit serve
                  (fixed-name bridge both ways, ADR 0030) + icon.png + licences.ts (pure, unit-tested: Help >
                  Licences page and its navigation rules, ADR 0031)
 ui/src/          React app: views/, components/ (AppMenubar, AppSidebar, ChatPanel, TerminalPane, TerminalBoundary, EditBead, ViewControls,
-                 DataTable (every table: its headings sort), DiffTab, DiffCode (the lazy @pierre/diffs renderer), ...),
+                 DataTable (every table: its headings sort), IconButton (every button with only an icon, and Hint, the tooltip), useDiscard (a form asks before its unsaved text is lost), DiffTab, DiffCode (the lazy @pierre/diffs renderer), ...),
                  components/ui/ (shadcn/ui, from ui/components.json), hooks/ (shadcn hooks), index.css (theme), layout.css,
                  lib/ (pure, unit-tested: filter, sort (a comparator per kind of value), tables (each table's columns and how they sort), terminal, chat, detail, diff, drawer, views, ...), useStoredView, useDrawers,
-                 useUnloadGuard, usePanes (F6 between page, drawer and chat), useNarrow, useRoute (the address, and the one way code opens or closes a bead), api.ts
+                 useUnloadGuard, usePanes (F6 between page, drawer and chat), useNarrow, keepFocus (focus after a press that disables or removes its button), useRoute (the address, and the one way code opens or closes a bead), api.ts
 commands/, skills/strand-work/, hooks/hooks.json, .claude-plugin/   the Claude Code plugin
 installer/       setup.ts (+ install.ps1 / install.sh wrappers)
 scripts/seed-demo.ts   demo workspace for trying the cockpit; scripts/demo.ts (npm run app:demo) seeds it into .demo/ and opens the app
@@ -89,6 +89,7 @@ npm run test:browser  # build the UI, then scripts/e2e/detail.ts: the bead detai
 npm run test:drawer  # build the UI, then scripts/e2e/drawer.ts: the bead drawer on every page in the desktop app (Linux, needs a display)
 npm run test:sort   # build the UI, then scripts/e2e/sort.ts: sorting every table by its headings in the desktop app (Linux, needs a display)
 npm run test:progress  # build the UI, then scripts/e2e/progress.ts: the percent on epics and milestones in the desktop app (Linux, needs a display)
+npm run test:placement  # build the UI, then scripts/e2e/placement.ts: where icons and controls sit in every view of the desktop app (Linux, needs a display)
 npm run test:worktree  # build the UI, then scripts/e2e/worktree.ts: git worktree mode in the desktop app (Linux, needs a display)
 npm run test:chats  # build the UI, then scripts/e2e/chats.ts: manager chats in the desktop app (Linux, needs a display)
 npm run build:ui    # ui -> dist/ui
@@ -119,6 +120,7 @@ On a PC where `BEADS_DIR` is set globally, run tests as `env -u BEADS_DIR -u BEA
 
 ## How changes are made here
 
+- **Icons and controls:** the placement guide in the docs repo (`design/placement.md`) says where they go; `test/ui-placement.test.ts` and `npm run test:placement` check it.
 - **Docs-as-code:** a significant change starts with an RFC, and each architecturally significant decision gets a short ADR. Both live in the docs repo, whose `AGENTS.md` has the rules.
 - **Keep the README fresh and lean.** `README.md` is the product page: what Strand is, its features, screenshots and where to download it. A change that makes one of those untrue (a listed feature, a supported platform or package, a tool Strand drives, a screen in a screenshot) updates the README in the same change. It is not a manual: no install walkthroughs, getting-started steps or reference sections, and no other documentation files in this repo. Longer user and design docs belong in the docs repo.
 - **Git:** small logical commits; stage files explicitly (never `git add -A`); commit messages explain what and why. No bead id in a branch name, commit message, PR title or PR body.
