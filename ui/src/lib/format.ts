@@ -1,4 +1,5 @@
 import type { BeadCard } from '../../../src/cockpit/model.ts';
+import { byPriorityThenId } from '../../../src/core/order.ts';
 import type { Stage } from '../../../src/core/stage.ts';
 
 /** A board column: one per stage, plus Queued, which holds queued Backlog beads (ADR 0023). */
@@ -15,8 +16,6 @@ const LABELS: Record<Stage, string> = {
 
 export const stageLabel = (s: Stage): string => LABELS[s];
 
-const byPriority = (a: BeadCard, b: BeadCard) => a.priority - b.priority || a.id.localeCompare(b.id);
-
 /**
  * Group cards into the board columns, one per stage, sorted by priority then id. A Backlog card whose id is in
  * `queue` goes to Queued instead, in queue order. A queued id in another stage stays there: the server drops it.
@@ -24,7 +23,7 @@ const byPriority = (a: BeadCard, b: BeadCard) => a.priority - b.priority || a.id
 export function columnsFor(cards: BeadCard[], queue: readonly string[] = []): Record<ColumnKey, BeadCard[]> {
   const cols: Record<ColumnKey, BeadCard[]> = { backlog: [], queued: [], specify: [], build: [], verify: [], review: [], done: [] };
   const at = new Map(queue.map((id, i) => [id, i]));
-  for (const c of [...cards].sort(byPriority)) cols[c.stage === 'backlog' && at.has(c.id) ? 'queued' : c.stage].push(c);
+  for (const c of [...cards].sort(byPriorityThenId)) cols[c.stage === 'backlog' && at.has(c.id) ? 'queued' : c.stage].push(c);
   cols.queued.sort((a, b) => at.get(a.id)! - at.get(b.id)!);
   return cols;
 }

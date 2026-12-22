@@ -7,6 +7,7 @@ import { ApiError, StaleBeadError, addComment, approveSpec, getBead, releaseBead
 import { COMMENT_MAX, commentProblem } from '../../../src/core/bead-rules.ts';
 import { Artefacts } from '../components/Artefacts.tsx';
 import { BeadActions } from '../components/BeadActions.tsx';
+import { DataTable } from '../components/DataTable.tsx';
 import { DiffTab } from '../components/DiffTab.tsx';
 import { CopyCommand } from '../components/CopyCommand.tsx';
 import { usePreparing } from '../usePreparing.ts';
@@ -21,7 +22,7 @@ import { SessionLight } from '../components/SessionLight.tsx';
 import { FieldError, FieldLabel } from '../components/form.tsx';
 import { Markdown } from '../components/Markdown.tsx';
 import { Button } from '../components/ui/button.tsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx';
+import { TableCell, TableRow } from '../components/ui/table.tsx';
 import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs.tsx';
 import { Textarea } from '../components/ui/textarea.tsx';
@@ -34,10 +35,10 @@ import {
   clampText,
   criteriaRows,
   hasProseLines,
-  newestFirst,
   requestChangesProblem,
 } from '../lib/detail.ts';
 import { stageLabel } from '../lib/format.ts';
+import { COMMENT_TABLE, SESSION_TABLE, sessionState, sortTable } from '../lib/tables.ts';
 import type { Drawer, Drawers } from '../lib/drawer.ts';
 import { firstEnabled, liveBeadIds, liveElsewhere, sessionButtons, terminalsOf } from '../lib/terminal.ts';
 import { dropVerdict } from '../lib/views.ts';
@@ -46,6 +47,7 @@ import { FlagIcon, XIcon } from 'lucide-react';
 import { closeBead, dropBead, isDeleted, useCurrentRoute } from '../useRoute.ts';
 import { messageOf } from '../lib/errors.ts';
 import { useApi } from '../useApi.ts';
+import { useStoredSort } from '../useStoredView.ts';
 import { useOnChanged } from '../changes.ts';
 import { usePoll } from '../usePoll.ts';
 
@@ -522,7 +524,6 @@ function RequestChanges({ id, note, onNote, onDone, onCancel }: { id: string; no
 }
 
 function ActivityTab({ d, text, onText, onCommented }: { d: Detail; text: string; onText: (text: string) => void; onCommented: () => void }) {
-  const comments = newestFirst(d.comments);
   return (
     <>
       <section className="mb-3" aria-label="Sessions">
@@ -532,7 +533,7 @@ function ActivityTab({ d, text, onText, onCommented }: { d: Detail; text: string
       <section aria-label="Comments">
         <h4 className={sectionHead}>Comments</h4>
         <AddComment key={d.id} id={d.id} text={text} onText={onText} onAdded={onCommented} />
-        {comments.length === 0 ? <p className={none}>No comments yet.</p> : <CommentTable comments={comments} />}
+        {d.comments.length === 0 ? <p className={none}>No comments yet.</p> : <CommentTable comments={d.comments} />}
       </section>
     </>
   );
@@ -540,21 +541,17 @@ function ActivityTab({ d, text, onText, onCommented }: { d: Detail; text: string
 
 /** The Claude Code sessions recorded for the bead. */
 function SessionTable({ sessions }: { sessions: Detail['sessions'] }) {
+  const [sort, setSort] = useStoredSort(SESSION_TABLE);
   return (
-    <Table className="text-xs">
-      <TableHeader>
-        <TableRow><TableHead>Session</TableHead><TableHead>Started</TableHead><TableHead>State</TableHead></TableRow>
-      </TableHeader>
-      <TableBody>
-        {sessions.map((s) => (
-          <TableRow key={s.sessionId}>
-            <TableCell className="max-w-0 w-full truncate font-mono">{s.sessionId}</TableCell>
-            <TableCell className="text-muted-foreground">{s.startedAt.replace('T', ' ').slice(0, 16)}</TableCell>
-            <TableCell className={s.endedAt ? 'text-muted-foreground' : 'text-success'}>{s.endedAt ? (s.archived ? 'archived' : 'ended') : 'live'}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <DataTable table={SESSION_TABLE} sort={sort} onSort={setSort}>
+      {sortTable(SESSION_TABLE, sessions, sort).map((s) => (
+        <TableRow key={s.sessionId}>
+          <TableCell className="max-w-0 w-full truncate font-mono">{s.sessionId}</TableCell>
+          <TableCell className="text-muted-foreground">{s.startedAt.replace('T', ' ').slice(0, 16)}</TableCell>
+          <TableCell className={s.endedAt ? 'text-muted-foreground' : 'text-success'}>{sessionState(s)}</TableCell>
+        </TableRow>
+      ))}
+    </DataTable>
   );
 }
 
@@ -598,21 +595,17 @@ function AddComment({ id, text, onText, onAdded }: { id: string; text: string; o
 }
 
 function CommentTable({ comments }: { comments: Detail['comments'] }) {
+  const [sort, setSort] = useStoredSort(COMMENT_TABLE);
   return (
-    <Table className="text-xs [&_td]:align-top">
-      <TableHeader>
-        <TableRow><TableHead>When</TableHead><TableHead>Who</TableHead><TableHead>Comment</TableHead></TableRow>
-      </TableHeader>
-      <TableBody>
-        {comments.map((c) => (
-          <TableRow key={c.id}>
-            <TableCell className="text-muted-foreground whitespace-nowrap">{c.created_at.replace('T', ' ').slice(0, 16)}</TableCell>
-            <TableCell className="text-muted-foreground">{c.author}</TableCell>
-            <TableCell className="whitespace-pre-wrap [overflow-wrap:anywhere]">{c.text}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <DataTable table={COMMENT_TABLE} sort={sort} onSort={setSort} className="[&_td]:align-top">
+      {sortTable(COMMENT_TABLE, comments, sort).map((c) => (
+        <TableRow key={c.id}>
+          <TableCell className="text-muted-foreground whitespace-nowrap">{c.created_at.replace('T', ' ').slice(0, 16)}</TableCell>
+          <TableCell className="text-muted-foreground">{c.author}</TableCell>
+          <TableCell className="whitespace-pre-wrap [overflow-wrap:anywhere]">{c.text}</TableCell>
+        </TableRow>
+      ))}
+    </DataTable>
   );
 }
 

@@ -1,12 +1,15 @@
 import type { BeadCard, Epic, MilestoneRef } from '../../../src/cockpit/model.ts';
-import type { Stage } from '../../../src/core/stage.ts';
+import { byPriorityThenId } from '../../../src/core/order.ts';
 import { columnsFor, type ColumnKey } from './format.ts';
+import { STAGE_ORDER, STATUS_ORDER, type SortDir } from './sort.ts';
+import { cardOrder, type EPIC_SORT_KEYS } from './tables.ts';
 
-export type SortKey = 'priority' | 'status' | 'stage' | 'type' | 'updated' | 'title';
+/** Epics has every key; the Board has those in SORT_KEYS. */
+export type SortKey = (typeof EPIC_SORT_KEYS)[number];
 
 export type ViewState = {
   sort: SortKey;
-  dir: 'asc' | 'desc';
+  dir: SortDir;
   status: string[];
   stage: string[];
   type: string[];
@@ -46,15 +49,9 @@ export const NO_EPIC = '(none)';
 /** The milestone filter value for cards in no milestone. */
 export const NO_MILESTONE = '(none)';
 
+/** What the Board's Sort select offers. */
 export const SORT_KEYS: readonly SortKey[] = ['priority', 'status', 'stage', 'type', 'updated', 'title'];
-/** Position of each stage on the board. A `Record` over `Stage`, so adding a stage fails to compile until it is placed here. */
-const STAGE_RANK: Record<Stage, number> = { backlog: 0, specify: 1, build: 2, verify: 3, review: 4, done: 5 };
-export const STAGE_ORDER: readonly Stage[] = (Object.keys(STAGE_RANK) as Stage[]).sort((a, b) => STAGE_RANK[a] - STAGE_RANK[b]);
-
-type KnownStatus = 'in_progress' | 'open' | 'blocked' | 'deferred' | 'closed';
-const STATUS_RANK: Record<KnownStatus, number> = { in_progress: 0, open: 1, blocked: 2, deferred: 3, closed: 4 };
-export const STATUS_ORDER: readonly string[] = (Object.keys(STATUS_RANK) as KnownStatus[]).sort((a, b) => STATUS_RANK[a] - STATUS_RANK[b]);
-const statusRank = (s: string): number => (Object.hasOwn(STATUS_RANK, s) ? STATUS_RANK[s as KnownStatus] : STATUS_ORDER.length);
+export { STAGE_ORDER, STATUS_ORDER };
 
 /* ---------- filtering ---------- */
 
@@ -93,34 +90,18 @@ export function matches(card: BeadCard, v: ViewState): boolean {
 
 /* ---------- sorting ---------- */
 
-const byPriorityThenId = (a: BeadCard, b: BeadCard): number => a.priority - b.priority || a.id.localeCompare(b.id);
-
-/** Orders cards by the view's key and direction. Ties fall back to priority, then id, whatever the direction. */
-export function compareCards(v: ViewState): (a: BeadCard, b: BeadCard) => number {
-  const sign = v.dir === 'desc' ? -1 : 1;
-  const key = (a: BeadCard, b: BeadCard): number => {
-    switch (v.sort) {
-      case 'priority': return a.priority - b.priority;
-      case 'status': return statusRank(a.status) - statusRank(b.status);
-      case 'stage': return STAGE_RANK[a.stage] - STAGE_RANK[b.stage];
-      case 'type': return a.type.localeCompare(b.type);
-      case 'title': return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
-      case 'updated': return (a.updatedAt ?? '') < (b.updatedAt ?? '') ? -1 : (a.updatedAt ?? '') > (b.updatedAt ?? '') ? 1 : 0;
-    }
-  };
-  return (a, b) => {
-    if (v.sort === 'updated' && (!a.updatedAt || !b.updatedAt)) {
-      // A missing date goes last in both directions.
-      if (!a.updatedAt && !b.updatedAt) return byPriorityThenId(a, b);
-      return a.updatedAt ? -1 : 1;
-    }
-    return sign * key(a, b) || byPriorityThenId(a, b);
-  };
+/**
+ * Orders cards by the view's key and direction, the same way a table's heading does (tables.ts). Ties fall back to
+ * priority, then id, whatever the direction. `queue` is for a sort by the place in it.
+ */
+export function compareCards(v: ViewState, queue: readonly string[] = []): (a: BeadCard, b: BeadCard) => number {
+  const order = cardOrder(v.sort, queue);
+  return (a, b) => order(a, b, v.dir) || byPriorityThenId(a, b);
 }
 
 /** Filtered, then sorted. Returns a new array. */
-export function applyCards(cards: BeadCard[], v: ViewState): BeadCard[] {
-  return cards.filter((c) => matches(c, v)).sort(compareCards(v));
+export function applyCards(cards: BeadCard[], v: ViewState, queue?: readonly string[]): BeadCard[] {
+  return cards.filter((c) => matches(c, v)).sort(compareCards(v, queue));
 }
 
 /* ---------- board and epics ---------- */
@@ -142,11 +123,11 @@ export function boardColumns(cards: BeadCard[], v: ViewState, queue: readonly st
 }
 
 /** Children filtered and sorted. While filtering, epics with no shown child go, if the view says so. */
-export function applyEpics(epics: Epic[], v: ViewState): Epic[] {
+export function applyEpics(epics: Epic[], v: ViewState, queue?: readonly string[]): Epic[] {
   const hide = v.hideEmptyEpics && isFiltering(v);
   const out: Epic[] = [];
   for (const e of epics) {
-    const children = applyCards(e.children, v);
+    const children = applyCards(e.children, v, queue);
     if (hide && children.length === 0) continue;
     out.push({ ...e, children });
   }
@@ -241,8 +222,15 @@ export function pruneView(v: ViewState, o: ViewOptions): ViewState {
 
 const strings = (x: unknown): string[] => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : []);
 
-/** Reads a stored view. Anything broken becomes the default, field by field. */
-export function parseStoredView(raw: string | null, options?: ViewOptions): ViewState {
+/** What Epics shows of the epics it has now: the stored view without the filter values that are gone, and the epics in it. */
+export function shownEpics(data: Epic[], stored: ViewState, queue: readonly string[]): { options: ViewOptions; view: ViewState; epics: Epic[] } {
+  const options = optionsFrom(data.flatMap((e) => e.children));
+  const view = pruneView(stored, options);
+  return { options, view, epics: applyEpics(data, view, queue) };
+}
+
+/** Reads a stored view. Anything broken becomes the default, field by field; so does a sort not in `sortKeys`. */
+export function parseStoredView(raw: string | null, options?: ViewOptions, sortKeys: readonly SortKey[] = SORT_KEYS): ViewState {
   if (raw === null) return DEFAULT_VIEW;
   let o: unknown;
   try {
@@ -253,7 +241,7 @@ export function parseStoredView(raw: string | null, options?: ViewOptions): View
   if (typeof o !== 'object' || o === null || Array.isArray(o)) return DEFAULT_VIEW;
   const r = o as Record<string, unknown>;
   const v: ViewState = {
-    sort: SORT_KEYS.includes(r.sort as SortKey) ? (r.sort as SortKey) : DEFAULT_VIEW.sort,
+    sort: sortKeys.includes(r.sort as SortKey) ? (r.sort as SortKey) : DEFAULT_VIEW.sort,
     dir: r.dir === 'asc' || r.dir === 'desc' ? r.dir : DEFAULT_VIEW.dir,
     status: strings(r.status),
     stage: strings(r.stage),

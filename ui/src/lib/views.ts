@@ -2,11 +2,9 @@ import type { Brief } from '../../../src/cli/commands/brief.ts';
 import type { BeadCard, Epic } from '../../../src/cockpit/model.ts';
 import { CRITERION_FORM, STORY_FORM, captureProblems } from '../../../src/core/facts.ts';
 import { isRepoLabelName } from '../../../src/core/naming.ts';
+import { byPriorityThenId } from '../../../src/core/order.ts';
 import type { Stage } from '../../../src/core/stage.ts';
 import { wipState, type ColumnKey } from './format.ts';
-
-const byPriority = (a: { priority: number; id: string }, b: { priority: number; id: string }) =>
-  a.priority - b.priority || a.id.localeCompare(b.id);
 
 /* ---------- brief ---------- */
 
@@ -151,7 +149,7 @@ export function selectedEpic(epics: Epic[], id: string | undefined): Epic | unde
 
 /** Beads in stage `review`, by priority then id. */
 export function reviewRows(cards: BeadCard[]): BeadCard[] {
-  return cards.filter((c) => c.stage === 'review').sort(byPriority);
+  return cards.filter((c) => c.stage === 'review').sort(byPriorityThenId);
 }
 
 /* ---------- drag to Specify ---------- */

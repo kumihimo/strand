@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react';
-import { DEFAULT_VIEW, parseStoredView, type ViewState } from './lib/filter.ts';
+import { DEFAULT_VIEW, parseStoredView, type SortKey, type ViewState } from './lib/filter.ts';
+import { parseSort } from './lib/sort.ts';
+import type { Sorting, TableDef } from './lib/tables.ts';
 
 export type ViewStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -8,20 +10,24 @@ export type ViewStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
  * The view then runs on defaults and just forgets on reload. `storage` is injectable for tests.
  */
 
-export function readStoredView(key: string, storage?: ViewStorage): ViewState {
+export function readStoredView(key: string, storage?: ViewStorage, sortKeys?: readonly SortKey[]): ViewState {
   try {
-    return parseStoredView((storage ?? localStorage).getItem(key));
+    return parseStoredView((storage ?? localStorage).getItem(key), undefined, sortKeys);
   } catch {
     return DEFAULT_VIEW;
   }
 }
 
-export function writeStoredView(key: string, view: ViewState, storage?: ViewStorage): void {
+function write(key: string, value: ViewState | Sorting, storage?: ViewStorage): void {
   try {
-    (storage ?? localStorage).setItem(key, JSON.stringify(view));
+    (storage ?? localStorage).setItem(key, JSON.stringify(value));
   } catch {
     // Not remembered, still applied.
   }
+}
+
+export function writeStoredView(key: string, view: ViewState, storage?: ViewStorage): void {
+  write(key, view, storage);
 }
 
 export function removeStoredView(key: string, storage?: ViewStorage): void {
@@ -32,9 +38,9 @@ export function removeStoredView(key: string, storage?: ViewStorage): void {
   }
 }
 
-/** A view's sort and filters, kept in `localStorage` under `key`. */
-export function useStoredView(key: string): [ViewState, (next: ViewState) => void, () => void] {
-  const [view, setView] = useState<ViewState>(() => readStoredView(key));
+/** A view's sort and filters, kept in `localStorage` under `key`. `sortKeys`: what it can sort by, else the Board's keys. */
+export function useStoredView(key: string, sortKeys?: readonly SortKey[]): [ViewState, (next: ViewState) => void, () => void] {
+  const [view, setView] = useState<ViewState>(() => readStoredView(key, undefined, sortKeys));
   const set = useCallback(
     (next: ViewState) => {
       setView(next);
@@ -47,4 +53,29 @@ export function useStoredView(key: string): [ViewState, (next: ViewState) => voi
     removeStoredView(key);
   }, [key]);
   return [view, set, clear];
+}
+
+export function readStoredSort<T>(table: TableDef<T>, storage?: ViewStorage): Sorting {
+  try {
+    return parseSort((storage ?? localStorage).getItem(table.key), table.columns.filter((c) => !c.control).map((c) => c.key), table.sort);
+  } catch {
+    return table.sort;
+  }
+}
+
+export function writeStoredSort<T>(table: TableDef<T>, sort: Sorting, storage?: ViewStorage): void {
+  write(table.key, sort, storage);
+}
+
+/** A table's sort, kept in `localStorage` under the table's key. */
+export function useStoredSort<T>(table: TableDef<T>): [Sorting, (next: Sorting) => void] {
+  const [sort, setSort] = useState<Sorting>(() => readStoredSort(table));
+  const set = useCallback(
+    (next: Sorting) => {
+      setSort(next);
+      writeStoredSort(table, next);
+    },
+    [table],
+  );
+  return [sort, set];
 }

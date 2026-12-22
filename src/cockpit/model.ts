@@ -9,6 +9,7 @@ import { pickForge, type Forge } from '../core/forge.ts';
 import { createGitea } from '../core/gitea.ts';
 import { createGitHub } from '../core/github.ts';
 import { beadBranch, isSafeRepoName } from '../core/naming.ts';
+import { byPriorityThenId } from '../core/order.ts';
 import { getGiteaToken } from '../core/secrets.ts';
 import { assertSafeSegment, liveSessions, sessionsFor, type SessionEntry } from '../core/sessions.ts';
 import { defaultSpecFormat, type SpecFormat } from '../core/spec.ts';
@@ -207,9 +208,6 @@ function push(map: Map<string, string[]>, key: string, value: string): void {
   else if (!list.includes(value)) list.push(value);
 }
 
-const byPriority = (a: { priority: number; id: string }, b: { priority: number; id: string }) =>
-  a.priority - b.priority || a.id.localeCompare(b.id);
-
 const IMAGE = ['.png', '.jpg', '.jpeg', '.gif', '.webp'];
 const VIDEO = ['.mp4', '.webm', '.mov'];
 
@@ -336,12 +334,12 @@ export class Model {
   async epics(): Promise<Epic[]> {
     const s = await this.snapshot();
     const out: Epic[] = [];
-    for (const b of [...s.beads.values()].sort(byPriority)) {
+    for (const b of [...s.beads.values()].sort(byPriorityThenId)) {
       if (b.issue_type !== 'epic' || b.status === 'closed') continue;
       const children = (s.children.get(b.id) ?? [])
         .map((id) => s.cards.get(id)!)
         .filter((c) => !isContainerType(c.type))
-        .sort(byPriority);
+        .sort(byPriorityThenId);
       const counts = { closed: 0, inProgress: 0, ready: 0, blocked: 0 };
       for (const c of children) {
         if (c.status === 'closed') counts.closed++;
@@ -674,7 +672,7 @@ export class Model {
         return card;
       },
     );
-    const cards = new Map(cardList.sort(byPriority).map((c) => [c.id, c]));
+    const cards = new Map(cardList.sort(byPriorityThenId).map((c) => [c.id, c]));
 
     const snap: Snapshot = { at, beads, cards, children, blocks, related, spawned, live };
     // A write invalidated the cache while this refresh ran: hand the data to its callers, do not cache it.

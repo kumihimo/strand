@@ -31,6 +31,8 @@ type P = {
   onClear: () => void;
   /** Shown at the end of the row, before Clear (the board's legend). */
   trailing?: ReactNode;
+  /** What the Sort select offers, else the Board's keys. */
+  sortKeys?: readonly SortKey[];
   /** Board only. */
   showEpic?: boolean;
   /** Board only: the milestone filter and Group by milestone. */
@@ -48,6 +50,9 @@ const SORT_LABELS: Record<SortKey, string> = {
   type: 'Type',
   updated: 'Last updated',
   title: 'Title',
+  id: 'Child',
+  blockedBy: 'Blocked by',
+  queue: 'Queue',
 };
 
 type ListKey = 'status' | 'stage' | 'type' | 'repo' | 'label';
@@ -87,7 +92,7 @@ function Group({ label, values, choices, onToggle }: GroupProps) {
 }
 
 /** The sort and filter toolbar shared by the Board and Epics views. */
-export function ViewControls({ view, options, onChange, onClear, showEpic, showMilestone, showHideEmpty, compact, trailing }: P) {
+export function ViewControls({ view, options, onChange, onClear, sortKeys = SORT_KEYS, showEpic, showMilestone, showHideEmpty, compact, trailing }: P) {
   const id = useId();
   const [more, setMore] = useState(false);
   const n = activeCount(view);
@@ -161,7 +166,7 @@ export function ViewControls({ view, options, onChange, onClear, showEpic, showM
           Sort
         </label>
         <NativeSelect size="sm" id={`${id}-sort`} value={view.sort} onChange={(e) => set({ sort: e.target.value as SortKey })}>
-          {SORT_KEYS.map((k) => (
+          {sortKeys.map((k) => (
             <NativeSelectOption key={k} value={k}>{SORT_LABELS[k]}</NativeSelectOption>
           ))}
         </NativeSelect>

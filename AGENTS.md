@@ -25,7 +25,7 @@ Design authority: RFC 0001 and RFC 0003, plus the ADRs.
 
 ```
 src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tools) + pure logic
-                 (facts, stage, snapshot, wip, naming, spec, criteria-hash) + approve, create-bead,
+                 (facts, stage, order, snapshot, wip, naming, spec, criteria-hash) + approve, create-bead,
                  edit-bead, release, binding, sessions, archive, audit, migrate, migrate-prefix, repos (workspace
                  repo list), folders (folder and repo-name comparison), links (the http(s)-only external link rule),
                  worktree (where a bead's git worktree is and whether it uses one, ADR 0043; files only, for the hooks) + worktree-git
@@ -61,9 +61,9 @@ electron/        the desktop app's main process: main.ts (runs the cockpit serve
                  (fixed-name bridge both ways, ADR 0030) + icon.png + licences.ts (pure, unit-tested: Help >
                  Licences page and its navigation rules, ADR 0031)
 ui/src/          React app: views/, components/ (AppMenubar, AppSidebar, ChatPanel, TerminalPane, TerminalBoundary, EditBead, ViewControls,
-                 DiffTab, DiffCode (the lazy @pierre/diffs renderer), ...),
+                 DataTable (every table: its headings sort), DiffTab, DiffCode (the lazy @pierre/diffs renderer), ...),
                  components/ui/ (shadcn/ui, from ui/components.json), hooks/ (shadcn hooks), index.css (theme), layout.css,
-                 lib/ (pure, unit-tested: filter, terminal, chat, detail, diff, drawer, views, ...), useStoredView, useDrawers,
+                 lib/ (pure, unit-tested: filter, sort (a comparator per kind of value), tables (each table's columns and how they sort), terminal, chat, detail, diff, drawer, views, ...), useStoredView, useDrawers,
                  useUnloadGuard, usePanes (F6 between page, drawer and chat), useNarrow, useRoute (the address, and the one way code opens or closes a bead), api.ts
 commands/, skills/strand-work/, hooks/hooks.json, .claude-plugin/   the Claude Code plugin
 installer/       setup.ts (+ install.ps1 / install.sh wrappers)
@@ -87,6 +87,7 @@ npm test            # node --test --import ./test/setup.ts "test/**/*.test.ts"; 
 npm run typecheck   # tsc --noEmit
 npm run test:browser  # build the UI, then scripts/e2e/detail.ts: the bead detail in the desktop app (Linux, needs a display)
 npm run test:drawer  # build the UI, then scripts/e2e/drawer.ts: the bead drawer on every page in the desktop app (Linux, needs a display)
+npm run test:sort   # build the UI, then scripts/e2e/sort.ts: sorting every table by its headings in the desktop app (Linux, needs a display)
 npm run test:worktree  # build the UI, then scripts/e2e/worktree.ts: git worktree mode in the desktop app (Linux, needs a display)
 npm run test:chats  # build the UI, then scripts/e2e/chats.ts: manager chats in the desktop app (Linux, needs a display)
 npm run build:ui    # ui -> dist/ui

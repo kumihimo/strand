@@ -1,17 +1,18 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { FlagIcon, PlusIcon } from 'lucide-react';
+import { FlagIcon, PlusIcon, XIcon } from 'lucide-react';
 import { cn } from 'cn';
 import type { BeadCard, Milestone } from '../../../src/cockpit/model.ts';
 import { assignMilestone, createMilestone, getBoard, getEpics, getMilestones } from '../api.ts';
 import { notifyChanged, useOnChanged } from '../changes.ts';
 import { ChatButton } from '../components/ChatButton.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
+import { DataTable } from '../components/DataTable.tsx';
 import { FieldError, FieldLabel, fieldGap } from '../components/form.tsx';
 import { Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Card } from '../components/ui/card.tsx';
 import { Checkbox } from '../components/ui/checkbox.tsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx';
+import { TableCell, TableRow } from '../components/ui/table.tsx';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog.tsx';
 import { Input } from '../components/ui/input.tsx';
 import type { ChatProps } from '../lib/chat.ts';
@@ -21,7 +22,9 @@ import { STAGE_ORDER } from '../lib/filter.ts';
 import { epicColour } from '../lib/lanes.ts';
 import { addCandidates, dueText, newMilestoneProblems } from '../lib/milestones.ts';
 import { milestoneHref, parseRoute } from '../lib/route.ts';
+import { MILESTONE_TABLE, sortTable } from '../lib/tables.ts';
 import { useCurrentRoute } from '../useRoute.ts';
+import { useStoredSort } from '../useStoredView.ts';
 import { useApi } from '../useApi.ts';
 import { usePoll } from '../usePoll.ts';
 
@@ -172,8 +175,8 @@ function BeadRow({ c, onRemove, busy }: { c: BeadCard; onRemove: () => void; bus
       <TableCell><StatusPill card={c} /></TableCell>
       <TableCell className="whitespace-nowrap">{stageLabel(c.stage)}</TableCell>
       <TableCell>
-        <Button type="button" variant="outline" size="xs" disabled={busy} onClick={onRemove} aria-label={`Remove ${c.id} from the milestone`}>
-          Remove
+        <Button type="button" variant="ghost" size="icon-xs" className="-my-0.5 text-muted-foreground" disabled={busy} onClick={onRemove} aria-label={`Remove ${c.id} from the milestone`} title="Remove from the milestone">
+          <XIcon aria-hidden="true" />
         </Button>
       </TableCell>
     </TableRow>
@@ -188,6 +191,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { s
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string>();
+  const [sort, setSort] = useStoredSort(MILESTONE_TABLE);
   const m = data?.find((x) => x.id === selected) ?? data?.[0];
   const titles = useMemo(() => {
     const t: Record<string, string> = {};
@@ -259,16 +263,11 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { s
             {m.children.length === 0 ? (
               <p className="text-xs text-muted-foreground">No beads yet. Add some with Add beads, or pick this milestone in New bead or Edit.</p>
             ) : (
-              <Table className="text-xs [&_td]:align-top">
-                <TableHeader>
-                  <TableRow><TableHead><span className="sr-only">Epic</span></TableHead><TableHead>Bead</TableHead><TableHead>Prio</TableHead><TableHead>Title</TableHead><TableHead>Type</TableHead><TableHead>Status</TableHead><TableHead>Stage</TableHead><TableHead><span className="sr-only">Remove</span></TableHead></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {m.children.map((c) => (
-                    <BeadRow key={c.id} c={c} busy={busy} onRemove={() => remove(c.id)} />
-                  ))}
-                </TableBody>
-              </Table>
+              <DataTable table={MILESTONE_TABLE} sort={sort} onSort={setSort} className="[&_td]:align-top">
+                {sortTable(MILESTONE_TABLE, m.children, sort).map((c) => (
+                  <BeadRow key={c.id} c={c} busy={busy} onRemove={() => remove(c.id)} />
+                ))}
+              </DataTable>
             )}
           </Card>
           {adding && <AddBeads m={m} milestoneTitles={titles} onClose={() => setAdding(false)} onError={onError} />}

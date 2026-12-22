@@ -4,11 +4,12 @@ import { addToQueue, getEpics, getQueue } from '../api.ts';
 import { cn } from 'cn';
 import { ChatButton } from '../components/ChatButton.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
+import { DataTable } from '../components/DataTable.tsx';
 import { Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Card } from '../components/ui/card.tsx';
 import { Checkbox } from '../components/ui/checkbox.tsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx';
+import { TableCell, TableRow } from '../components/ui/table.tsx';
 import { notifyChanged, useOnChanged } from '../changes.ts';
 import { canSelectChild, selectionNumber, toggleSelection } from '../lib/queue.ts';
 import type { ChatProps } from '../lib/chat.ts';
@@ -18,7 +19,8 @@ import { useCurrentRoute } from '../useRoute.ts';
 import { epicColour } from '../lib/lanes.ts';
 import { epicSegments, selectedEpic } from '../lib/views.ts';
 import { ViewControls } from '../components/ViewControls.tsx';
-import { applyEpics, isFiltering, optionsFrom, pruneView } from '../lib/filter.ts';
+import { isFiltering, shownEpics, type SortKey } from '../lib/filter.ts';
+import { EPIC_SORT_KEYS, epicTable } from '../lib/tables.ts';
 import { useStoredView } from '../useStoredView.ts';
 import { useApi } from '../useApi.ts';
 import { usePoll } from '../usePoll.ts';
@@ -85,11 +87,12 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: 'status' | 'alert'; text: string }>();
-  const [stored, setView, clearView] = useStoredView('cockpit.epics.view');
-  const options = useMemo(() => optionsFrom((data ?? []).flatMap((e) => e.children)), [data]);
+  const [stored, setView, clearView] = useStoredView('cockpit.epics.view', EPIC_SORT_KEYS);
   // A stored value that no longer exists is ignored here and gone from storage on the next change.
-  const view = useMemo(() => (data ? pruneView(stored, options) : stored), [data, stored, options]);
-  const shown = useMemo(() => (data ? applyEpics(data, view) : undefined), [data, view]);
+  const now = useMemo(() => (data ? shownEpics(data, stored, queue) : undefined), [data, stored, queue]);
+  const view = now?.view ?? stored;
+  const shown = now?.epics;
+  const table = useMemo(() => epicTable(queue), [queue]);
   const whole = useMemo(() => new Map((data ?? []).map((e) => [e.id, e])), [data]);
   const totalOf = (e: Epic) => whole.get(e.id)?.children.length ?? e.children.length;
   const filtering = isFiltering(view);
@@ -122,13 +125,13 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
     <section aria-label="Epics" aria-busy={!data}>
       <h2 className="mb-1 text-lg font-semibold">Epics</h2>
       <p className="mb-3.5 text-muted-foreground">
-        Each epic is a bead of type <span className="font-mono">epic</span>; its children carry the work. Order comes from{' '}
-        <span className="font-mono">blocks</span> edges, so <span className="font-mono">bd ready</span> always shows the next safe step.
+        Each epic is a bead of type <span className="font-mono">epic</span>; its children carry the work, most urgent first until you sort them. A <span className="font-mono">blocks</span> link
+        makes one bead wait for another, and <span className="font-mono">bd ready</span> lists those that wait for nothing.
       </p>
       {!data && <p className="text-xs text-muted-foreground">Loading…</p>}
       {data && data.length === 0 && <p className="text-xs text-muted-foreground">No open epics. Create one with + New bead, type epic.</p>}
-      {data && data.length > 0 && (
-        <ViewControls view={view} options={options} onChange={setView} onClear={clearView} showHideEmpty />
+      {now && data && data.length > 0 && (
+        <ViewControls view={view} options={now.options} onChange={setView} onClear={clearView} sortKeys={EPIC_SORT_KEYS} showHideEmpty />
       )}
       {shown && data && data.length > 0 && shown.length === 0 && <p className="text-xs text-muted-foreground">No epics have children that match the filters.</p>}
       {shown && epic && (
@@ -195,43 +198,38 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
                   {msg.text}
                 </p>
               )}
-              <Table className="text-xs [&_td]:align-top">
-                <TableHeader>
-                  <TableRow><TableHead>Queue</TableHead><TableHead>Child</TableHead><TableHead>Prio</TableHead><TableHead>Title</TableHead><TableHead>Type</TableHead><TableHead>Status</TableHead><TableHead>Stage</TableHead><TableHead>Blocked by</TableHead></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {epic.children.map((c) => (
-                    <TableRow key={c.id} data-state={route.beadId === c.id ? 'selected' : undefined}>
-                      <TableCell className="whitespace-nowrap">
-                        {pickable.has(c.id) ? (
-                          <label className={qpick}>
-                            <Checkbox
-                              aria-label={`Queue ${c.id}`}
-                              checked={sel.includes(c.id)}
-                              disabled={busy}
-                              onCheckedChange={() => setPicked((p) => toggleSelection(p.filter((id) => pickable.has(id)), c.id))}
-                            />
-                            {selectionNumber(sel, c.id) ?? ''}
-                          </label>
-                        ) : queued.has(c.id) && c.stage === 'backlog' ? (
-                          <span className={qpick} title="Place in the queue">queued #{queue.indexOf(c.id) + 1}</span>
-                        ) : null}
-                      </TableCell>
-                      <TableCell><BeadLink id={c.id} row /></TableCell>
-                      <TableCell><PriorityPill priority={c.priority} /></TableCell>
-                      <TableCell className="whitespace-normal">{c.title}</TableCell>
-                      <TableCell><Pill>{c.type}</Pill></TableCell>
-                      <TableCell><StatusPill card={c} /></TableCell>
-                      <TableCell className="whitespace-nowrap">{stageLabel(c.stage)}</TableCell>
-                      <TableCell>
-                        <span className="inline-flex flex-wrap items-center gap-1">
-                          {c.blockedBy.length ? c.blockedBy.map((x) => <BeadLink key={x} id={x} />) : <span className="text-xs text-muted-foreground">—</span>}
-                        </span>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <DataTable table={table} sort={{ by: view.sort, dir: view.dir }} onSort={(n) => setView({ ...view, sort: n.by as SortKey, dir: n.dir })} className="[&_td]:align-top">
+                {epic.children.map((c) => (
+                  <TableRow key={c.id} data-state={route.beadId === c.id ? 'selected' : undefined}>
+                    <TableCell className="whitespace-nowrap">
+                      {pickable.has(c.id) ? (
+                        <label className={qpick}>
+                          <Checkbox
+                            aria-label={`Queue ${c.id}`}
+                            checked={sel.includes(c.id)}
+                            disabled={busy}
+                            onCheckedChange={() => setPicked((p) => toggleSelection(p.filter((id) => pickable.has(id)), c.id))}
+                          />
+                          {selectionNumber(sel, c.id) ?? ''}
+                        </label>
+                      ) : queued.has(c.id) && c.stage === 'backlog' ? (
+                        <span className={qpick} title="Place in the queue"><span className="sr-only">queued </span>#{queue.indexOf(c.id) + 1}</span>
+                      ) : null}
+                    </TableCell>
+                    <TableCell><BeadLink id={c.id} row /></TableCell>
+                    <TableCell><PriorityPill priority={c.priority} /></TableCell>
+                    <TableCell className="whitespace-normal">{c.title}</TableCell>
+                    <TableCell><Pill>{c.type}</Pill></TableCell>
+                    <TableCell><StatusPill card={c} /></TableCell>
+                    <TableCell className="whitespace-nowrap">{stageLabel(c.stage)}</TableCell>
+                    <TableCell>
+                      <span className="inline-flex flex-wrap items-center gap-1">
+                        {c.blockedBy.length ? c.blockedBy.map((x) => <BeadLink key={x} id={x} />) : <span className="text-xs text-muted-foreground">—</span>}
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </DataTable>
               </>
             )}
           </Card>

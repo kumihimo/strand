@@ -1,6 +1,7 @@
 // Milestones in the cockpit: how a due date reads, the New milestone form checks, and what Add beads offers. Pure, unit-tested.
 import type { BeadCard, MilestoneRef } from '../../../src/cockpit/model.ts';
 import { isDueDate } from '../../../src/core/milestones.ts';
+import { byPriorityThenId } from '../../../src/core/order.ts';
 import { TITLE_MAX } from './views.ts';
 
 /** Today's date as `YYYY-MM-DD`, in local time. */
@@ -45,7 +46,7 @@ export function addCandidates(cards: readonly BeadCard[], id: string, query = ''
   const open = cards
     .filter((c) => c.status !== 'closed' && c.stage !== 'done' && c.milestone !== id)
     .filter((c) => !q || c.id.toLowerCase().includes(q) || c.title.toLowerCase().includes(q))
-    .sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id));
+    .sort(byPriorityThenId);
   for (const c of open) {
     const k = c.parent ?? '';
     groups.set(k, [...(groups.get(k) ?? []), c]);
