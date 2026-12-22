@@ -1,3 +1,4 @@
+import type { ChatMode, ChatTarget } from '../core/chats.ts';
 import type { TERMINAL_MODES } from '../core/naming.ts';
 
 /**
@@ -9,11 +10,17 @@ export type TerminalMode = (typeof TERMINAL_MODES)[number];
 
 export type TerminalInfo = {
   id: string;
+  /** The bead, or `chat:<scope>` for a manager chat, which is no bead's id (`chatKey` in core/chats.ts). */
   beadId: string;
-  mode: TerminalMode;
+  /** A manager chat's scope; absent for a bead's terminal. */
+  chat?: string;
+  mode: TerminalMode | ChatMode;
   startedAt: string;
   exited?: { code: number; at: string };
 };
+
+/** What a terminal runs: `strand work` for a bead, or `strand manage` for a manager chat. Nothing else (ADR 0017, ADR 0041). */
+export type TerminalTarget = { beadId: string; mode: TerminalMode; chat?: undefined } | { chat: ChatTarget; mode: ChatMode; beadId?: undefined };
 
 export const MAX_INPUT_BYTES = 64 * 1024;
 
@@ -33,8 +40,8 @@ export class TerminalInputError extends Error {
 }
 
 export class TerminalBusyError extends Error {
-  constructor() {
-    super('this bead already has a live terminal');
+  constructor(what: 'bead' | 'chat' = 'bead') {
+    super(`this ${what} already has a live terminal`);
     this.name = 'TerminalBusyError';
   }
 }

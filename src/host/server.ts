@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type Server, type Socket } from 'node:net';
+import { isChatTarget, type ChatMode, type ChatTarget } from '../core/chats.ts';
 import { validCols, validRows } from '../core/naming.ts';
 import { MessageRefusal, MessageRouter } from './messages.ts';
 import { encodeBinary, encodeJson, FROZEN_OPS, MAX_FRAME, PROTOCOL, serverHandshake, type Frame, type FrameSource, type HostEvent } from './protocol.ts';
@@ -139,11 +140,14 @@ export function createHostServer(o: HostServerOptions): HostServer {
 
   function start(r: Req): Res {
     if (refusing) throw new Refusal('stopping', 'the session host is stopping');
-    shape(r, ['id', 'op', 'beadId', 'mode', 'cwd'], ['sessionId', 'cols', 'rows', 'title']);
-    need(str(r.beadId), 'bead id');
+    // A bead's session, or a manager chat's. A host from before manager chats refuses `chat` as an unknown field.
+    const chat = 'chat' in r;
+    shape(r, ['id', 'op', chat ? 'chat' : 'beadId', 'mode', 'cwd'], ['sessionId', 'cols', 'rows', 'title']);
+    if (chat) need(isChatTarget(r.chat), 'chat');
+    else need(str(r.beadId), 'bead id');
     need(str(r.mode), 'mode');
     need(str(r.cwd), 'folder');
-    // The bead's title, from the cockpit's snapshot: the host shows it beside the bead id on the session's messages
+    // The title of the bead (a chat's epic or milestone), from the cockpit's snapshot: the host shows it beside the bead id on the session's messages
     // and never asks bd for it.
     if (r.title !== undefined) need(str(r.title), 'title');
     if (r.sessionId !== undefined) {
@@ -161,8 +165,7 @@ export function createHostServer(o: HostServerOptions): HostServer {
     }
     const token = randomBytes(32).toString('hex');
     const started = terminals.start({
-      beadId: r.beadId as string,
-      mode: r.mode as TerminalMode,
+      ...(chat ? { chat: r.chat as ChatTarget, mode: r.mode as ChatMode } : { beadId: r.beadId as string, mode: r.mode as TerminalMode }),
       cwd: r.cwd as string,
       sessionId: r.sessionId as string | undefined,
       cols: r.cols as number | undefined,
@@ -192,7 +195,7 @@ export function createHostServer(o: HostServerOptions): HostServer {
     );
     if (!exited) {
       tokens.set(sessionId, { token, terminalId: terminal.id });
-      messages.add(sessionId, terminal.beadId, r.title);
+      messages.add(sessionId, terminal.chat ?? terminal.beadId, r.title, chat);
     }
     log(`started terminal ${terminal.id} for ${terminal.beadId} (${terminal.mode})`);
     changed();

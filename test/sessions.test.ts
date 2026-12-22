@@ -29,7 +29,7 @@ test('recordEnd sets endedAt and transcriptPath; unknown id returns undefined', 
   const e = recordEnd(dir, { sessionId: 's1', transcriptPath: '/x/t.jsonl', branch: 'b' });
   assert.ok(e?.endedAt);
   assert.equal(e?.transcriptPath, '/x/t.jsonl');
-  assert.equal(e?.branch, 'b');
+  assert.equal(e && 'branch' in e && e.branch, 'b');
   assert.equal(recordEnd(dir, { sessionId: 'ghost' }), undefined);
   assert.equal(existsSync(join(dir, '.strand', 'sessions', 'ghost.json')), false);
 });

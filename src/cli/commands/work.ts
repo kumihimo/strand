@@ -3,13 +3,14 @@ import { existsSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { BD_ENV, PLUGIN_ROOT, bundledSessionPath, runTool } from '../../core/vendor.ts';
+import { SCOPE_ENV, SESSION_ENV } from '../../core/chats.ts';
 import { clearBinding, writeBinding } from '../../core/binding.ts';
 import { defaultSpecFormat, type SpecFormat } from '../../core/spec.ts';
 import { contextOf } from '../../core/facts.ts';
 import { sameRepoName } from '../../core/folders.ts';
 import { CLAUDE_DEFAULT, DEFAULT_CLAUDE_EFFORT, DEFAULT_CLAUDE_MODEL, SESSION_ID, beadBranch, isSafeRepoName, repoOf } from '../../core/naming.ts';
 import { parseRemote } from '../../core/gitea.ts';
-import { beadForSession, recordEnd, recordResume, recordStart, sessionsFor } from '../../core/sessions.ts';
+import { entryFor, recordEnd, recordResume, recordStart, sessionsFor } from '../../core/sessions.ts';
 import { loadSnapshot, localStage, wipOf } from '../../core/snapshot.ts';
 import { checkBuild } from '../../core/wip.ts';
 import type { Ctx } from '../ctx.ts';
@@ -99,6 +100,43 @@ function messageBridge(ctx: Pick<Ctx, 'env' | 'err'>, plugin: string): string | 
   return JSON.stringify({ mcpServers: { 'strand-messages': { type: 'stdio', command: process.execPath, args: [bridge] } } });
 }
 
+/** The plugin and, under the host, the message bridge. `--mcp-config` takes several values: another option must follow. */
+export function pluginArgs(ctx: Pick<Ctx, 'env' | 'err' | 'pluginRoot'>): string[] {
+  const plugin = pluginDir(ctx);
+  if (!plugin) return [];
+  const bridge = messageBridge(ctx, plugin);
+  return ['--plugin-dir', plugin, ...(bridge ? ['--mcp-config', bridge] : [])];
+}
+
+/**
+ * Model, effort and permission mode come from the config and the environment only, never from a request or a bead
+ * (ADR 0017). `default` means no flag.
+ */
+export function claudeConfigArgs(config: Ctx['config']): string[] {
+  const out: string[] = [];
+  const model = config.claudeModel ?? DEFAULT_CLAUDE_MODEL;
+  const effort = config.claudeEffort ?? DEFAULT_CLAUDE_EFFORT;
+  if (model !== CLAUDE_DEFAULT) out.push('--model', model);
+  if (effort !== CLAUDE_DEFAULT) out.push('--effort', effort);
+  const permissionMode = config.claudePermissionMode ?? CLAUDE_DEFAULT;
+  if (permissionMode !== CLAUDE_DEFAULT) out.push('--permission-mode', permissionMode);
+  return out;
+}
+
+/** The host that runs this terminal names itself in the environment; anything but 32 lower-case hex is ignored. */
+export function hostIdOf(env: NodeJS.ProcessEnv): string | undefined {
+  const id = env.STRAND_HOST_ID;
+  return id !== undefined && /^[0-9a-f]{32}$/.test(id) ? id : undefined;
+}
+
+/**
+ * The plugin's commands run `node` and the skill runs `bd`: the copies the app carries come first, and bd sends
+ * no usage metrics.
+ */
+export function sessionToolEnv(ctx: Pick<Ctx, 'env' | 'pluginRoot'>): Record<string, string> {
+  return { ...BD_ENV, ...bundledSessionPath(ctx.env, { root: ctx.pluginRoot ?? PLUGIN_ROOT }) };
+}
+
 /** owner/repo of the folder's `origin` remote, or undefined when there is none or it cannot be parsed. */
 export async function originOf(repoDir: string): Promise<{ owner: string; repo: string; host: string } | undefined> {
   try {
@@ -155,13 +193,11 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
     const known = SESSION_ID.test(resume) && sessionsFor(tracker, id).some((s) => s.sessionId === resume);
     if (!known) throw new Error(`session ${resume} is not a session of bead ${id}`);
   }
-  if (given !== undefined && beadForSession(tracker, given) !== undefined) throw new Error(`session ${given} already exists`);
+  if (given !== undefined && entryFor(tracker, given) !== undefined) throw new Error(`session ${given} already exists`);
 
   if (bead.status === 'open') await ctx.beads.claim(id);
   const sessionId = resume ?? given ?? randomUUID();
-  // The host that runs this terminal names itself in the environment; anything but 32 lower-case hex is ignored.
-  const hostEnv = ctx.env.STRAND_HOST_ID;
-  const host = hostEnv !== undefined && /^[0-9a-f]{32}$/.test(hostEnv) ? hostEnv : undefined;
+  const host = hostIdOf(ctx.env);
   if (resume === undefined) recordStart(tracker, { sessionId, beadId: id, branch: beadBranch(bead), host });
   else recordResume(tracker, sessionId, host);
   // lastStage is the stage after the claim, so the first prompt after an approval says the stage changed.
@@ -172,29 +208,17 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   const format = (values.format as SpecFormat | undefined) ?? defaultSpecFormat(bead.issue_type);
   const claude = ctx.config.claudePath ?? 'claude';
   const name = `${id} ${bead.title}`;
-  const claudeArgs = [resume === undefined ? '--session-id' : '--resume', sessionId];
-  // Model, effort and permission mode come from the config and the environment only, never from a request or a bead (ADR 0017).
-  // `default` means no flag.
-  const model = ctx.config.claudeModel ?? DEFAULT_CLAUDE_MODEL;
-  const effort = ctx.config.claudeEffort ?? DEFAULT_CLAUDE_EFFORT;
-  if (model !== CLAUDE_DEFAULT) claudeArgs.push('--model', model);
-  if (effort !== CLAUDE_DEFAULT) claudeArgs.push('--effort', effort);
-  const permissionMode = ctx.config.claudePermissionMode ?? CLAUDE_DEFAULT;
-  if (permissionMode !== CLAUDE_DEFAULT) claudeArgs.push('--permission-mode', permissionMode);
+  const claudeArgs = [resume === undefined ? '--session-id' : '--resume', sessionId, ...claudeConfigArgs(ctx.config)];
   // `--add-dir` takes several values, so it never sits just before the prompt: `--name` (one value) is always
   // the last option.
   for (const dir of contextDirs(ctx, bead)) claudeArgs.push('--add-dir', dir);
-  const plugin = pluginDir(ctx);
-  if (plugin) claudeArgs.push('--plugin-dir', plugin);
-  // Like `--add-dir`, `--mcp-config` takes several values, so it too comes before `--name`.
-  const bridge = plugin && messageBridge(ctx, plugin);
-  if (bridge) claudeArgs.push('--mcp-config', bridge);
+  claudeArgs.push(...pluginArgs(ctx));
   claudeArgs.push('--name', name);
   // Specify starts with the skill and no plan mode: the session saves the spec to the bead and stops for approval.
   if (values.specify) claudeArgs.push(`/strand:work ${id}`);
-  // The plugin's commands run `node` and the skill runs `bd`: the copies the app carries come first, and bd sends
-  // no usage metrics.
-  const env = { STRAND_BEAD_ID: id, STRAND_SPEC_FORMAT: format, ...BD_ENV, ...bundledSessionPath(ctx.env, { root: ctx.pluginRoot ?? PLUGIN_ROOT }) };
+  // A shell inside a manager chat may run this: the bead's session is not that chat.
+  const chat = ctx.env[SCOPE_ENV] ? { [SCOPE_ENV]: '', [SESSION_ENV]: '' } : {};
+  const env = { STRAND_BEAD_ID: id, STRAND_SPEC_FORMAT: format, ...chat, ...sessionToolEnv(ctx) };
 
   if (ctx.env.STRAND_DRY_RUN_CLAUDE === '1') {
     if (values.json) {

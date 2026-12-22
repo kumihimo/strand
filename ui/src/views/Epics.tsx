@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Epic } from '../../../src/cockpit/model.ts';
 import { addToQueue, getEpics, getQueue } from '../api.ts';
 import { cn } from 'cn';
+import { ChatButton } from '../components/ChatButton.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
 import { Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
 import { Button } from '../components/ui/button.tsx';
@@ -10,6 +11,7 @@ import { Checkbox } from '../components/ui/checkbox.tsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx';
 import { notifyChanged, useOnChanged } from '../changes.ts';
 import { canSelectChild, selectionNumber, toggleSelection } from '../lib/queue.ts';
+import type { ChatProps } from '../lib/chat.ts';
 import { stageLabel } from '../lib/format.ts';
 import { epicHref } from '../lib/route.ts';
 import { epicColour } from '../lib/lanes.ts';
@@ -66,7 +68,7 @@ function Summary({ epic }: { epic: Epic }) {
   );
 }
 
-export function EpicsView({ selected, onError }: { selected?: string; onError: (e: unknown) => void }) {
+export function EpicsView({ selected, onError, liveChats, onOpenChat }: { selected?: string; onError: (e: unknown) => void } & ChatProps) {
   const { data, reload: reloadEpics } = useApi(getEpics, 'epics', onError);
   const { data: queueState, reload: reloadQueue } = useApi(getQueue, 'queue', onError);
   const reload = useCallback(() => {
@@ -132,16 +134,20 @@ export function EpicsView({ selected, onError }: { selected?: string; onError: (
           <nav className="elist" aria-label="Epic list">
             {filtering && <p className="text-xs text-muted-foreground">Counts are for the whole epic.</p>}
             {shown.map((e) => (
-              <a key={e.id} className="mb-2 block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={epicHref(e.id)} aria-current={e.id === epic.id ? 'true' : undefined}>
-                <Card size="sm" className={cn('gap-0.5 border-l-4 px-3 py-2.5 hover:ring-foreground/25', e.id === epic.id && 'ring-2 ring-primary hover:ring-primary')} style={{ borderLeftColor: epicColour(e.id) }}>
-                  <div className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
-                    {e.id} · <PriorityPill priority={e.priority} />
-                  </div>
-                  <b>{e.title}</b>
-                  <Progress epic={whole.get(e.id) ?? e} />
-                  <Summary epic={whole.get(e.id) ?? e} />
-                </Card>
-              </a>
+              <div key={e.id} className="cardwrap mb-2">
+                <a className="block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={epicHref(e.id)} aria-current={e.id === epic.id ? 'true' : undefined}>
+                  <Card size="sm" className={cn('gap-0.5 border-l-4 px-3 py-2.5 hover:ring-foreground/25', e.id === epic.id && 'ring-2 ring-primary hover:ring-primary')} style={{ borderLeftColor: epicColour(e.id) }}>
+                    <div className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
+                      {e.id} · <PriorityPill priority={e.priority} />
+                    </div>
+                    <b>{e.title}</b>
+                    <Progress epic={whole.get(e.id) ?? e} />
+                    <Summary epic={whole.get(e.id) ?? e} />
+                  </Card>
+                </a>
+                {/* Beside the link, not in it: a button inside a link is no valid control. */}
+                <ChatButton id={e.id} live={liveChats.has(e.id)} onOpen={() => onOpenChat({ kind: 'epic', scope: e.id, title: e.title })} />
+              </div>
             ))}
           </nav>
           <Card className="min-w-0 gap-0 px-3.5 py-3">

@@ -13,7 +13,7 @@ Commits in this repo use the project identity `The Strand Authors <authors@stran
 An LLM-assisted SDLC system for one engineer, run the engineer's way (RFC 0003):
 
 - **`strand` CLI + Claude Code plugin** (done): every task is a Beads bead, captured with a title, a type and a parent epic; before its spec is approved it gets a user story and acceptance criteria that name their checks. The engineer approves the spec (plan approval, the cockpit, or `/strand:approve`); Claude ticks each criterion with `(verified: ...)` evidence; the bead closes when its PR merges. Branch and PR are linked to the bead by labels, and bead ids never leave the PC. Six Claude Code hooks enforce the workflow and fail open. Stage is derived from facts; WIP limits warn by default; transcripts are archived per bead.
-- **Cockpit** (done): a local web UI over the same data, in the Strand desktop app (Electron, ADR 0022): Brief, Board (six stages, sort, filter, drag to Specify) with bead detail, Criteria panel, Edit and a Claude Code terminal pane, Epics, Review queue, New bead, Approve spec and Request changes, open artefacts. One server per user (RFC 0002, ADRs 0016, 0017 and 0022).
+- **Cockpit** (done): a local web UI over the same data, in the Strand desktop app (Electron, ADR 0022): Brief, Board (six stages, sort, filter, drag to Specify) with bead detail, Criteria panel, Edit and a Claude Code terminal pane, Epics, Review queue, New bead, Approve spec and Request changes, open artefacts, and manager chats beside any view: a Claude session for the workspace, an epic or a milestone that works no bead (ADR 0041). One server per user (RFC 0002, ADRs 0016, 0017 and 0022).
 
 Design authority: RFC 0001 and RFC 0003, plus the ADRs.
 
@@ -30,11 +30,13 @@ src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tool
                  repo list), folders (folder and repo-name comparison), links (the http(s)-only external link rule),
                  vendor (the bundled node, bd and git, else PATH; runTool, ADR 0031), milestones (release targets
                  beside epics: the milestone bead type and its milestone:<id> label),
+                 chats (manager chats, ADR 0041: scope, members and names; pure, also used by the UI),
                  tracker (initBeads: bd init and custom types, shared by setup and cockpit start)
 src/cli/         strand CLI: strand.ts dispatches to commands/<name>.ts -> main(args, ctx)
 src/hooks/       Claude Code hooks: one entry file per event; parse.ts (shell parser), gate.ts (PreToolUse),
                  track.ts (PostToolUse), prompt.ts, session.ts, stop.ts, common.ts, runtime.ts (runHook),
-                 messages.ts (messages from other sessions for UserPromptSubmit and Stop)
+                 messages.ts (messages from other sessions for UserPromptSubmit and Stop),
+                 manager.ts (manager chats: which session is one, its context, what the gate refuses in it)
 src/host/        the session host (RFC 0005): terminals + ring (node-pty sessions and their output ring), terminal-api (what clients
                  share with it, without node-pty), paths (pipe and file names), hostfile + atomic
                  (host.json, user-only atomic writes), protocol + server + client (framing, handshake, the pipe server and the client), launch
@@ -43,16 +45,17 @@ src/host/        the session host (RFC 0005): terminals + ring (node-pty session
                  messages (the message router between sessions, never imports terminals), session-client (one
                  session-role request, for the bridge and hooks), mcp-bridge (the stdio MCP server strand-messages, ADR 0038)
 src/cockpit/     Fastify server, auth, routes, actions (open), read model; app-server.ts (the server as the app runs it: tracker,
-                 host client, work queue, listen and close); terminal-routes.ts (session routes, WebSocket)
+                 host client, work queue, listen and close); terminal-routes.ts (session routes, WebSocket);
+                 chat-routes.ts (manager chats: start, resume, state, release)
 electron/        the desktop app's main process: main.ts (runs the cockpit server in-process via
                  src/cockpit/app-server.ts, sets the cookie, the window, the menu) + handoff.ts (pure, unit-tested:
                  cookie, env, profile folder, navigation rules)
                  + menu.ts (pure, unit-tested: the macOS menu, command lists, unload prompts) + preload.cjs
                  (fixed-name bridge both ways, ADR 0030) + icon.png + licences.ts (pure, unit-tested: Help >
                  Licences page and its navigation rules, ADR 0031)
-ui/src/          React app: views/, components/ (AppMenubar, AppSidebar, TerminalPane, TerminalBoundary, EditBead, ViewControls, ...),
+ui/src/          React app: views/, components/ (AppMenubar, AppSidebar, ChatPanel, TerminalPane, TerminalBoundary, EditBead, ViewControls, ...),
                  components/ui/ (shadcn/ui, from ui/components.json), hooks/ (shadcn hooks), index.css (theme), layout.css,
-                 lib/ (pure, unit-tested: filter, terminal, detail, drawer, views, ...), useStoredView, useDrawers,
+                 lib/ (pure, unit-tested: filter, terminal, chat, detail, drawer, views, ...), useStoredView, useDrawers,
                  useUnloadGuard, api.ts
 commands/, skills/strand-work/, hooks/hooks.json, .claude-plugin/   the Claude Code plugin
 installer/       setup.ts (+ install.ps1 / install.sh wrappers)
@@ -66,7 +69,7 @@ README.md, CONTRIBUTING.md   the product page (what Strand is, features, screens
                  build from source, tests, packaging and the release steps
 ```
 
-CLI commands (`node src/cli/strand.ts help`): `new`, `work` (`--specify`, `--resume <session-id>`, `--session-id <session-id>`), `approve`, `criteria accept`, `pr`, `none`, `audit`, `migrate`, `migrate-prefix` (`<old> <new> [--apply]`), `keep`, `brief`, `archive`. The cockpit runs only inside the desktop app (ADR 0036).
+CLI commands (`node src/cli/strand.ts help`): `new`, `work` (`--specify`, `--resume <session-id>`, `--session-id <session-id>`), `manage` (a manager chat for the workspace, or `--epic <id>` or `--milestone <id>`; `--resume`, `--session-id` as for `work`), `approve`, `criteria accept`, `pr`, `none`, `audit`, `migrate`, `migrate-prefix` (`<old> <new> [--apply]`), `keep`, `brief`, `archive`. The cockpit runs only inside the desktop app (ADR 0036).
 
 ## Commands
 
@@ -75,6 +78,7 @@ npm install
 npm test            # node --test --import ./test/setup.ts "test/**/*.test.ts"; integration tests skip when bd/but are absent
 npm run typecheck   # tsc --noEmit
 npm run test:browser  # build the UI, then scripts/e2e/detail.ts: the bead detail in the desktop app (Linux, needs a display)
+npm run test:chats  # build the UI, then scripts/e2e/chats.ts: manager chats in the desktop app (Linux, needs a display)
 npm run build:ui    # ui -> dist/ui
 npm run app         # the desktop app from this checkout (electron .)
 npm run app:demo    # the desktop app from this checkout on a fresh demo in .demo/ (its own config, tracker, host, profile)
@@ -98,8 +102,8 @@ On a PC where `BEADS_DIR` is set globally, run tests as `env -u BEADS_DIR -u BEA
 4. **The cockpit stores nothing but the work queue** (ADR 0005, ADR 0023: `queue.json` beside the config). Every other view derives from Beads, git, the session index, the artefacts folder and Gitea. Writes go through the same core functions the CLI uses (`approveSpec`, `requestChanges`, `createBead`, ...); never duplicate a rule between CLI, hooks and cockpit.
 5. **Performance rule for Beads:** never call `bd show` per bead in a loop (~80 ms per call). Use one `bd list --all --limit 0 --json` and derive in memory (`src/core/snapshot.ts`). There are no gate calls.
 6. **Security model is load-bearing** (cockpit): localhost only, per-launch key cookie, fail-closed Host/Origin allow-list, anti-framing headers, open-in-default-app via an allowlist only, served HTML/SVG with `CSP: sandbox`, the key kept in the app's memory and never in a file, command line or URL (ADR 0036). Don't weaken any of it without an ADR.
-7. **Hooks deny only by a rule in RFC 0003** (ADR 0014). On an error or a timeout a hook allows the action, writes to stderr and exits 0 (`runHook`). Hooks never call the forge. SessionEnd does no network or git work (1.5 s budget).
-8. **The terminal endpoint runs only `strand work`** (ADR 0017): a validated bead id, mode and session id, in the bead's `repo:` folder. A new session's id is made by the server, never taken from a request. Never let anything else from a request reach a command line.
+7. **Hooks deny only by a rule in RFC 0003 or, in a manager chat, ADR 0041** (ADR 0014). On an error or a timeout a hook allows the action, writes to stderr and exits 0 (`runHook`). Hooks never call the forge. SessionEnd does no network or git work (1.5 s budget).
+8. **The terminal endpoint runs only `strand work` or `strand manage`** (ADR 0017, ADR 0041): a validated bead id, mode and session id, in the bead's `repo:` folder; or a validated chat scope, mode and session id, in the workspace root. A new session's id is made by the server, never taken from a request. Never let anything else from a request reach a command line.
 
 ## How changes are made here
 

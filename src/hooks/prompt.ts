@@ -11,6 +11,7 @@ import { assertSafeSegment, beadForSession, recordStart } from '../core/sessions
 import { appTitleAsk, appTitleStale, bound, describeBead, ensureIndexed, findBead, isBead, logError, sameFolder, stageChangeLine, titleOf } from './common.ts';
 import type { HookDeps, HookResult } from './common.ts';
 import { promptContext } from './messages.ts';
+import { managerReminder, managerScope, noWork } from './manager.ts';
 import { clearWaiting } from './needs-you.ts';
 
 export type PromptInput = { session_id: string; prompt: string; cwd?: string };
@@ -34,6 +35,8 @@ export async function onUserPromptSubmit(input: PromptInput, deps: HookDeps, env
 
 async function route(input: PromptInput, deps: HookDeps, env: NodeJS.ProcessEnv): Promise<HookResult> {
   const m = /^\s*\/(?:strand:|sdlc:)?work(?:\s+(\S+)|\s*$)/.exec(input.prompt ?? '');
+  const chat = managerScope(deps, input.session_id);
+  if (chat !== undefined) return { additionalContext: m ? noWork(chat) : managerReminder(chat) };
   if (!m) return onPrompt(input, deps);
   if (m[1] !== undefined) return work(input, m[1], deps, env);
   const id = bound(readBinding(deps.trackerDir, input.session_id));

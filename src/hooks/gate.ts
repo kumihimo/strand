@@ -9,6 +9,7 @@ import { beadIdsIn, branchesOf, isContainerType, planApprovedAt, prsOf } from '.
 import { findBead } from '../core/snapshot.ts';
 import type { Snapshot } from '../core/snapshot.ts';
 import { GLOBAL_VALUE_FLAGS, UPDATE_VALUE_FLAGS, flagValue, flagValues, parseCommands, positional } from './parse.ts';
+import { NO_EDITS, managerRefusal, managerScope } from './manager.ts';
 import { markWaiting } from './needs-you.ts';
 import type { GateDeps, HookResult } from './runtime.ts';
 
@@ -29,6 +30,7 @@ class Gate {
   deps: GateDeps;
   #binding: Binding | undefined;
   #snapshot: Promise<Snapshot> | undefined;
+  #manager: boolean | undefined;
 
   constructor(input: GateInput, deps: GateDeps) {
     this.input = input;
@@ -47,8 +49,14 @@ class Gate {
     return (this.#snapshot ??= this.deps.snapshot());
   }
 
+  /** This session is a manager chat: it works no bead, whatever its binding says. */
+  manager(): boolean {
+    return (this.#manager ??= managerScope(this.deps, this.input.session_id) !== undefined);
+  }
+
   /** bash `bound`: the bead id, `none`, or empty. */
   bound(): string | undefined {
+    if (this.manager()) return undefined;
     const b = this.binding();
     return b.bead || (b.none ? 'none' : undefined);
   }
@@ -156,6 +164,7 @@ async function gateEdit(g: Gate): Promise<void> {
   const raw = typeof ti.file_path === 'string' ? ti.file_path : typeof ti.notebook_path === 'string' ? ti.notebook_path : '';
   const p = lower(raw);
   if (exempt(g, p)) return;
+  if (g.manager()) deny(NO_EDITS);
   const b = g.binding();
   if (!g.bound()) {
     deny(
@@ -184,6 +193,8 @@ async function eachCommand(g: Gate): Promise<void> {
 
 /** bash `gate_command`, plus `strand approve`. args[0] is the tool name. */
 async function gateCommand(g: Gate, args: string[]): Promise<void> {
+  const refusal = g.manager() ? managerRefusal(args) : undefined;
+  if (refusal !== undefined) deny(refusal);
   const [tool, a1, a2] = args;
   if (tool === 'but' && a1 === 'branch' && a2 === 'new') return gateBranchNew(g, args.slice(3));
   if (tool === 'but' && a1 === 'reword') return gateReword(g, args.slice(2));
@@ -326,6 +337,7 @@ async function gateSwitch(g: Gate, typed: string): Promise<void> {
 
 /** bash `gate_plan`, plus the WIP check for a plan that names a bead. */
 async function gatePlan(g: Gate): Promise<void> {
+  if (g.manager()) return; // a plan in a manager chat claims no bead
   const m = /[Bb]ead:[*_\s]*([A-Za-z0-9._-]+)/.exec(stringsIn(g.input.tool_input).join('\n'));
   if (!m) {
     // No Bead: line in a bound session: the plan is for the bound bead (track does the same).

@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:f
 import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
 import { findTranscript } from '../core/archive.ts';
+import { chatKey, isScope } from '../core/chats.ts';
 import { BEAD_ID } from '../core/create-bead.ts';
 import { run } from '../core/exec.ts';
 import { SESSION_ID } from '../core/naming.ts';
@@ -21,6 +22,8 @@ export type JournalEntry = {
   hostId: string;
   sessionId: string;
   beadId: string;
+  /** A manager chat's scope; `beadId` is then its `chatKey`. */
+  chat?: string;
   startedAt: string;
   trackerDir: string;
   pid: number;
@@ -35,7 +38,7 @@ function valid(v: unknown): v is JournalEntry {
   return (
     typeof e.hostId === 'string' && HOST_ID.test(e.hostId) &&
     typeof e.sessionId === 'string' && SESSION_ID.test(e.sessionId) &&
-    typeof e.beadId === 'string' && BEAD_ID.test(e.beadId) &&
+    typeof e.beadId === 'string' && (e.chat === undefined ? BEAD_ID.test(e.beadId) : isScope(e.chat) && e.beadId === chatKey(e.chat)) &&
     typeof e.startedAt === 'string' &&
     typeof e.trackerDir === 'string' && isAbsolute(e.trackerDir) &&
     Number.isInteger(e.pid) && (e.pid as number) > 0 &&
@@ -69,8 +72,8 @@ export function readJournalFile(file: string): Journal {
   const o = v !== null && typeof v === 'object' ? (v as { entries?: unknown; hosts?: unknown }) : {};
   const entries = Array.isArray(o.entries)
     ? o.entries.filter(valid).map((e) => {
-        const { hostId, sessionId, beadId, startedAt, trackerDir, pid, pgid } = e;
-        return pgid === undefined ? { hostId, sessionId, beadId, startedAt, trackerDir, pid } : { hostId, sessionId, beadId, startedAt, trackerDir, pid, pgid };
+        const { hostId, sessionId, beadId, chat, startedAt, trackerDir, pid, pgid } = e;
+        return { hostId, sessionId, beadId, ...(chat === undefined ? {} : { chat }), startedAt, trackerDir, pid, ...(pgid === undefined ? {} : { pgid }) };
       })
     : [];
   const hosts = Array.isArray(o.hosts) ? o.hosts.filter(validHost).map(({ id, pid }) => ({ id, pid })) : [];

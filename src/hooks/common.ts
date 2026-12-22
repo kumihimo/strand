@@ -26,6 +26,8 @@ export type { HookEvent, HookIO, HookResult } from './runtime.ts';
 
 export type HookDeps = {
   trackerDir: string;
+  /** STRAND_MANAGER_SCOPE: the session `strand manage` started is a manager chat (manager.ts). */
+  managerScope?: string;
   workspaceRoot: string;
   branchPrefix?: string;
   wip: Config['wip'];
@@ -85,6 +87,7 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HookDeps {
     get branchPrefix() {
       return config().branchPrefix;
     },
+    managerScope: gate.managerScope,
     entrypoint: env.CLAUDE_CODE_ENTRYPOINT,
     snapshot: () => gate.snapshot(),
     beads: {

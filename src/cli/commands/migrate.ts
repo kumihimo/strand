@@ -7,7 +7,7 @@ import { applyMigration, formatPlan, MigrationError, planMigration, readOldBindi
 import type { ImportedSession, MigrationPlan, MigrationProgress } from '../../core/migrate.ts';
 import { findTranscript } from '../../core/archive.ts';
 import { readBinding } from '../../core/binding.ts';
-import { beadForSession } from '../../core/sessions.ts';
+import { entryFor } from '../../core/sessions.ts';
 import { loadSnapshot } from '../../core/snapshot.ts';
 import { repoOfUrl } from '../../hooks/runtime.ts';
 import type { Ctx } from '../ctx.ts';
@@ -88,7 +88,7 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
     const now = readBinding(ctx.config.trackerDir, b.sessionId);
     const beadId = now.none ? undefined : (now.bead ?? (b.bead === 'none' ? undefined : b.bead));
     if (!beadId || !snapshot.ids.has(beadId)) continue;
-    if (beadForSession(ctx.config.trackerDir, b.sessionId) !== undefined) continue;
+    if (entryFor(ctx.config.trackerDir, b.sessionId) !== undefined) continue;
     const transcriptPath = findTranscript(ctx.env, b.sessionId);
     if (!transcriptPath) continue;
     let times: { startedAt: string; endedAt: string };

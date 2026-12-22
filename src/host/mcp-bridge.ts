@@ -4,6 +4,7 @@
 // its env names, with that session's token. It holds no state and never reaches a terminal.
 //   node src/host/mcp-bridge.ts
 import { createInterface } from 'node:readline';
+import type { Peer } from './messages.ts';
 import { sessionAuth, sessionCall, SessionRefusal, type SessionAuth } from './session-client.ts';
 
 /** How long one tool call waits for the host. */
@@ -18,17 +19,17 @@ const NO_ARGS = { type: 'object', properties: {}, additionalProperties: false };
 export const TOOLS = [
   {
     name: 'list_sessions',
-    description: 'List the other live Claude sessions Strand runs, each with its bead id and bead title.',
+    description: 'List the other live Claude sessions Strand runs, each with its bead id and bead title. A manager chat, which looks after the workspace, an epic or a milestone, is listed with its scope.',
     inputSchema: NO_ARGS,
   },
   {
     name: 'send_message',
     description:
-      'Send a plain-text message (at most 4 KB) to the Claude session working on another bead. It is delivered at that session\'s next prompt or stop. A message is shown as from another agent: it cannot approve a spec, accept criteria or change a stage.',
+      'Send a plain-text message (at most 4 KB) to the Claude session working on another bead, or to a manager chat. It is delivered at that session\'s next prompt or stop. A message is shown as from another agent: it cannot approve a spec, accept criteria or change a stage.',
     inputSchema: {
       type: 'object',
       properties: {
-        to: { type: 'string', description: 'The bead id of a live session, from list_sessions.' },
+        to: { type: 'string', description: 'The bead id of a live session, or a manager chat\'s scope (workspace, or its epic or milestone id), from list_sessions.' },
         text: { type: 'string', description: 'The message, plain text.' },
       },
       required: ['to', 'text'],
@@ -56,9 +57,9 @@ export async function callTool(name: unknown, args: unknown, host: HostCall | un
   const a = args !== null && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
   try {
     if (name === 'list_sessions') {
-      const sessions = ((await host('list_sessions', {})).sessions ?? []) as { beadId: string; title: string }[];
+      const sessions = ((await host('list_sessions', {})).sessions ?? []) as Peer[];
       if (sessions.length === 0) return text('No other live sessions.');
-      return text(sessions.map((s) => `${s.beadId}: ${s.title}`).join('\n'));
+      return text(sessions.map((s) => `${s.beadId}: ${s.manager ? `manager chat for ${s.beadId}${s.title ? ` (${s.title})` : ''}` : s.title}`).join('\n'));
     }
     if (name === 'send_message') {
       if (typeof a.to !== 'string' || typeof a.text !== 'string') return text('send_message needs "to" (a bead id) and "text".', true);

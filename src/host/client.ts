@@ -1,7 +1,7 @@
 import { createConnection, type Socket } from 'node:net';
 import { ensureHost, findHost, killHungHost } from './launch.ts';
 import { clientHandshake, encodeJson, FROZEN_OPS, HANDSHAKE_MS, HandshakeTimeoutError, PROTOCOL, validRole, type Frame, type FrameSource, type HostEvent } from './protocol.ts';
-import { TerminalBusyError, TerminalLimitError, oneLine, type TerminalInfo, type TerminalMode } from './terminal-api.ts';
+import { TerminalBusyError, TerminalLimitError, oneLine, type TerminalInfo, type TerminalTarget } from './terminal-api.ts';
 
 /** How long a control request waits for its response by default. */
 export const REQUEST_TIMEOUT_MS = 10_000;
@@ -194,7 +194,8 @@ export async function connectHost(pipe: string, auth: HostAuth, role: string, op
  * What starting a terminal through the host takes. `title`: the bead's title from the cockpit's snapshot, which the host
  * shows beside the bead id on the session's messages (RFC 0005 section 8), so the host never asks bd for it.
  */
-export type HostStart = { beadId: string; cwd: string; mode: TerminalMode; sessionId?: string; cols?: number; rows?: number; title?: string };
+/** A bead's session or a manager chat's, and where it runs. */
+export type HostStart = TerminalTarget & { cwd: string; sessionId?: string; cols?: number; rows?: number; title?: string };
 
 /** A terminal attached over a stream connection: what it showed so far, and how to let go. */
 export type HostAttachment = { scrollback: Buffer; detach(): void };
@@ -275,8 +276,8 @@ export class HostNotAnsweringError extends HostUnavailableError {
 }
 
 /** The error a refused request maps to: the manager's own errors for `busy` and `limit`. */
-function refusal(r: HostResponse): Error {
-  if (r.code === 'busy') return new TerminalBusyError();
+function refusal(r: HostResponse, chat = false): Error {
+  if (r.code === 'busy') return new TerminalBusyError(chat ? 'chat' : 'bead');
   if (r.code === 'limit') return new TerminalLimitError(Number(/\((\d+)\)/.exec(r.error ?? '')?.[1] ?? 0));
   return new Error(r.error ?? 'the session host refused the request');
 }
@@ -484,7 +485,7 @@ export class HostTerminals implements CockpitTerminals {
       r = await this.#startOnce(o);
     }
     if (!r.ok && r.code === 'stopping') throw new HostUnavailableError(r.error ?? 'the session host is stopping');
-    if (!r.ok) throw refusal(r);
+    if (!r.ok) throw refusal(r, o.chat !== undefined);
     return r.terminal as TerminalInfo;
   }
 
@@ -501,11 +502,15 @@ export class HostTerminals implements CockpitTerminals {
       throw new HostUnavailableError(oneLine(e));
     }
     if (c && c.protocol !== PROTOCOL) throw new HostSkewError(c.version);
+    let r: HostResponse;
     try {
-      return (await this.#call('start', { ...o }, true))!;
+      r = (await this.#call('start', { ...o }, true))!;
     } catch (e) {
       throw new HostUnavailableError(oneLine(e));
     }
+    // A host from before manager chats speaks this protocol but does not know the field.
+    if (!r.ok && o.chat !== undefined && r.error === 'unknown field') throw new HostSkewError(c?.version ?? 'an older version');
+    return r;
   }
 
   async host(): Promise<HostState> {

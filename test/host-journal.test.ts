@@ -16,7 +16,7 @@ import {
   type JournalEntry,
 } from '../src/host/journal.ts';
 import { journalFile } from '../src/host/paths.ts';
-import { liveSessions, recordStart, sessionsFor } from '../src/core/sessions.ts';
+import { liveSessions, managerFor, recordManagerStart, recordStart, sessionsFor } from '../src/core/sessions.ts';
 import { endTerminalSession } from '../src/core/sessions.ts';
 import { baseEnv, runWith } from './fixtures/env.ts';
 import { tmpDir } from './fixtures/tmp.ts';
@@ -361,4 +361,19 @@ test('sweepDeadHosts with onlyHostId sweeps that dead host and leaves every othe
   recordHost(file, { id: HB.id, pid: dead }, [b], () => {});
   await sweepDeadHosts({ dir, onlyHostId: HA.id, log: () => {}, env: homeEnv() });
   assert.deepEqual(readJournalFile(file), { hosts: [{ id: HB.id, pid: dead }], entries: [b] });
+});
+
+test('a manager chat in the journal keeps its scope, and a sweep ends its session', async () => {
+  const dir = tmpDir('strand-journal-');
+  const tracker = tmpDir('strand-jtrk-');
+  const file = journalFile(dir);
+  const dead = await deadPid();
+  recordManagerStart(tracker, { sessionId: SID, scope: 'workspace' });
+  const chat = entry(tracker, { beadId: 'chat:workspace', chat: 'workspace', pid: dead, pgid: undefined });
+  mkdirSync(join(dir, 'run'), { recursive: true });
+  writeJournal(file, [chat, { ...chat, sessionId: SID2, chat: 'sub-e1' }]);
+  assert.deepEqual(readJournal(file).map((e) => e.chat), ['workspace'], 'a scope that is not the one named is malformed');
+  await sweepDeadHosts({ dir, log: () => {}, env: baseEnv() });
+  assert.ok(managerFor(tracker, SID)!.endedAt);
+  assert.deepEqual(readJournal(file), []);
 });

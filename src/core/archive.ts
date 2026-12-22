@@ -5,8 +5,8 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { homeDir } from './config.ts';
 import { runTool } from './vendor.ts';
-import { assertSafeSegment, pendingArchives, writeEntry } from './sessions.ts';
-import type { SessionEntry } from './sessions.ts';
+import { assertSafeSegment, entryFor, isManager, pendingArchives, transcriptChanged, writeEntry } from './sessions.ts';
+import type { AnyEntry } from './sessions.ts';
 import type { ArtefactsVcs } from './config.ts';
 
 const gzipAsync = promisify(gzip);
@@ -47,10 +47,13 @@ export function findTranscript(env: NodeJS.ProcessEnv, sessionId: string, platfo
 
 /**
  * Gzip one ended session's transcript into the tracker, commit it when the artefacts are under git, and
- * comment `session <id> archived` on the bead. Returns '' when there is nothing to archive.
+ * comment `session <id> archived` on the bead. A session resumed meanwhile, or whose transcript grew meanwhile, is
+ * neither marked nor commented on: its next archive does both. A manager chat's goes under its scope, with no comment. Returns ''
+ * when there is nothing to archive.
  */
-export async function archiveTranscript(trackerDir: string, e: SessionEntry, opts: ArchiveOptions): Promise<string> {
-  assertSafeSegment(e.beadId, 'bead id');
+export async function archiveTranscript(trackerDir: string, e: AnyEntry, opts: ArchiveOptions): Promise<string> {
+  const owner = isManager(e) ? e.scope : e.beadId;
+  assertSafeSegment(owner, 'bead id');
   assertSafeSegment(e.sessionId, 'session id');
   if (!e.transcriptPath) return '';
   // Async reads, gzip and writes: the cockpit runs this on its server's event loop.
@@ -61,7 +64,7 @@ export async function archiveTranscript(trackerDir: string, e: SessionEntry, opt
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return '';
     throw err;
   }
-  const target = join(trackerDir, 'artefacts', e.beadId, 'sessions', `${e.sessionId}.jsonl.gz`);
+  const target = join(trackerDir, 'artefacts', owner, 'sessions', `${e.sessionId}.jsonl.gz`);
   await mkdir(dirname(target), { recursive: true });
   await writeFile(target, await gzipAsync(raw));
   if (opts.vcs !== 'none') {
@@ -69,17 +72,20 @@ export async function archiveTranscript(trackerDir: string, e: SessionEntry, opt
     await git(trackerDir, ['add', '--', rel]);
     const staged = await runTool('git', ['diff', '--cached', '--quiet', '--', rel], { cwd: trackerDir });
     if (staged.code === 1) {
-      await git(trackerDir, ['commit', '-m', `${e.beadId}: archive session ${e.sessionId}`, '--', rel]);
+      await git(trackerDir, ['commit', '-m', `${owner}: archive session ${e.sessionId}`, '--', rel]);
     } else if (staged.code !== 0) {
       throw new Error(`git diff --cached failed: ${staged.stderr.trim()}`);
     }
   }
-  writeEntry(trackerDir, { ...e, archived: true });
-  if (opts.comment) {
+  // The entry may have changed while this ran (a resume, a release, a second record of the same end): keep that.
+  const now = entryFor(trackerDir, e.sessionId) ?? e;
+  if (!now.endedAt || transcriptChanged(now.transcriptPath ?? e.transcriptPath, raw.length)) return target;
+  writeEntry(trackerDir, { ...now, archived: true, archivedSize: raw.length });
+  if (opts.comment && !isManager(e)) {
     try {
-      await opts.comment(e.beadId, `session ${e.sessionId} archived`);
+      await opts.comment(owner, `session ${e.sessionId} archived`);
     } catch (err) {
-      console.error(`strand: comment on ${e.beadId} failed: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(`strand: comment on ${owner} failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   return target;

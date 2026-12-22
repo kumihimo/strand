@@ -4,6 +4,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { applyLegacyEnv, homeDir, loadConfig } from '../core/config.ts';
+import { SCOPE_ENV } from '../core/chats.ts';
 import type { Config } from '../core/config.ts';
 import type { Bead } from '../core/bd.ts';
 import type { Snapshot } from '../core/snapshot.ts';
@@ -96,6 +97,8 @@ export async function runHook<I = any>(
 
 export type GateDeps = {
   trackerDir: string;
+  /** STRAND_MANAGER_SCOPE: the session `strand manage` started is a manager chat (manager.ts). */
+  managerScope?: string;
   workspaceRoot: string;
   home: string;
   tmpDirs: string[];
@@ -149,6 +152,7 @@ export function buildGateDeps(env: NodeJS.ProcessEnv = process.env): GateDeps {
     get wip() {
       return config().wip;
     },
+    managerScope: env[SCOPE_ENV],
     home,
     tmpDirs,
     async snapshot() {

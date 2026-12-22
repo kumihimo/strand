@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { dirname, resolve } from 'node:path';
 import { auditReport, goneHostLines } from '../../core/audit.ts';
 import { configPath, homeDir } from '../../core/config.ts';
-import { liveSessions } from '../../core/sessions.ts';
+import { liveSessions, managerSessions } from '../../core/sessions.ts';
 import { hostDir, hostFile, journalFile } from '../../host/paths.ts';
 import { readHostFile } from '../../host/hostfile.ts';
 import { pidAlive, readJournal } from '../../host/journal.ts';
@@ -15,7 +15,8 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   if (positionals.length > 1) throw new Error('usage: strand audit [<repo>]');
   const repoDir = resolve(ctx.cwd, positionals[0] ?? '.');
   const report = await auditReport(repoDir, await loadSnapshot(ctx.beads), { trackerDir: ctx.config.trackerDir });
-  const lines = goneHostLines(liveSessions(ctx.config.trackerDir), knownHostIds(dirname(configPath(process.platform, ctx.env, homeDir(ctx.env)))));
+  const { trackerDir } = ctx.config;
+  const lines = goneHostLines([...liveSessions(trackerDir), ...managerSessions(trackerDir)], knownHostIds(dirname(configPath(process.platform, ctx.env, homeDir(ctx.env)))));
   const text = [report, ...lines].filter((x) => x !== '').join('\n');
   if (text) ctx.out(text);
   return 0;

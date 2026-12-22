@@ -3,12 +3,13 @@ import { cn } from 'cn';
 import { createPortal } from 'react-dom';
 import type { BeadCard, BeadDetail as Detail } from '../../../src/cockpit/model.ts';
 import type { TerminalInfo } from '../../../src/host/terminal-api.ts';
-import { ApiError, StaleBeadError, addComment, approveSpec, getBead, releaseBead, requestChanges, startSession, stopTerminal, type SessionBody, type TerminalList } from '../api.ts';
+import { ApiError, StaleBeadError, addComment, approveSpec, getBead, releaseBead, requestChanges, startSession, type SessionBody, type TerminalList } from '../api.ts';
 import { COMMENT_MAX, commentProblem } from '../../../src/core/bead-rules.ts';
 import { Artefacts } from '../components/Artefacts.tsx';
 import { BeadActions } from '../components/BeadActions.tsx';
 import { CopyCommand } from '../components/CopyCommand.tsx';
 import { usePreparing } from '../usePreparing.ts';
+import { useStopTerminal } from '../useStopTerminal.ts';
 import { TerminalBoundary } from '../components/TerminalBoundary.tsx';
 import { EditBead, type EditOutcome } from '../components/EditBead.tsx';
 import { ExtraPills, Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
@@ -591,9 +592,6 @@ function CommentTable({ comments }: { comments: Detail['comments'] }) {
 
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-/** After Stop the process can take several seconds to end: past this the button comes back. */
-const STOP_SLOW_MS = 15_000;
-
 function SessionPane({
   d,
   list,
@@ -613,9 +611,6 @@ function SessionPane({
   const [problem, setProblem] = useState<string>();
   const [picked, setPicked] = useState<string>();
   const [focusId, setFocusId] = useState<string>();
-  const [stopping, setStopping] = useState<string>();
-  const [slow, setSlow] = useState(false);
-  const [presses, setPresses] = useState(0);
   const [resumeId, setResumeId] = useState<string>();
   const preparing = usePreparing(busy);
   const resumeField = useId();
@@ -626,6 +621,7 @@ function SessionPane({
   const known = list !== undefined;
   const available = list?.available ?? false;
   const buttons = sessionButtons(d, list?.terminals ?? [], available, list?.reason);
+  const stopper = useStopTerminal(buttons.stop, onChanged, setProblem);
   const mine = terminalsOf(list?.terminals ?? [], d.id);
   const active = mine.find((t) => t.id === picked) ?? mine[0];
   const resumeValue = buttons.resume.find((r) => r.sessionId === resumeId)?.sessionId ?? buttons.resume[0]?.sessionId;
@@ -666,31 +662,6 @@ function SessionPane({
       )
       .finally(() => setBusy(false));
   };
-  const stop = (tid: string) => {
-    setProblem(undefined);
-    setSlow(false);
-    setStopping(tid);
-    // A new press restarts the slow timer, even when `stopping` keeps its value.
-    setPresses((n) => n + 1);
-    stopTerminal(tid).then(onChanged, (e) => {
-      setStopping(undefined);
-      setProblem(messageOf(e));
-    });
-  };
-  // Stop is over once the terminal shows as exited or leaves the list. If it takes long, say so and let Stop be pressed again.
-  const stoppingNow = stopping !== undefined && stopping === buttons.stop;
-  useEffect(() => {
-    if (stopping !== undefined && stopping !== buttons.stop) {
-      setStopping(undefined);
-      setSlow(false);
-      setPresses(0);
-    }
-  }, [stopping, buttons.stop]);
-  useEffect(() => {
-    if (!stoppingNow) return;
-    const timer = setTimeout(() => setSlow(true), STOP_SLOW_MS);
-    return () => clearTimeout(timer);
-  }, [stoppingNow, presses]);
   /** Ctrl+Shift+F6 in the terminal: focus goes to the tab list, else Stop, else the first control of the pane. Disabled ones are skipped. */
   const leaveTerminal = () => {
     firstEnabled<HTMLButtonElement | HTMLSelectElement>([
@@ -728,8 +699,8 @@ function SessionPane({
               </Button>
             )}
             {buttons.stop && (
-              <Button ref={stopBtn} type="button" variant="outline" disabled={stoppingNow && !slow} onClick={() => stop(buttons.stop!)}>
-                {stoppingNow && !slow ? 'Stopping…' : 'Stop'}
+              <Button ref={stopBtn} type="button" variant="outline" disabled={stopper.busy} onClick={() => stopper.stop(buttons.stop!)}>
+                {stopper.busy ? 'Stopping…' : 'Stop'}
               </Button>
             )}
             {preparing && (
@@ -737,9 +708,9 @@ function SessionPane({
                 Preparing sessions…
               </span>
             )}
-            {stoppingNow && slow && (
+            {stopper.note && (
               <span className="text-warning" role="status">
-                {presses > 1 ? 'Still stopping. If it does not end, restart the cockpit.' : 'Still stopping. Press Stop again to end it.'}
+                {stopper.note}
               </span>
             )}
           </div>

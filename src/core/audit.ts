@@ -8,7 +8,7 @@ import { beadIdsIn } from './facts.ts';
 import { localStage } from './snapshot.ts';
 import type { Snapshot } from './snapshot.ts';
 import { titleState } from './stage.ts';
-import type { SessionEntry } from './sessions.ts';
+import type { ManagerEntry, SessionEntry } from './sessions.ts';
 import { stateFile } from './state.ts';
 
 export type StackHead = { stack: number; name: string };
@@ -102,13 +102,21 @@ export async function auditReport(repoDir: string, s: Snapshot, opts: AuditOptio
  * among `knownHostIds` (the running hosts and the hosts of journal entries). Entries without a `host` (made by a
  * terminal outside a host) are never reported. No lines when there is no problem.
  */
-export function goneHostLines(live: readonly Pick<SessionEntry, 'sessionId' | 'beadId' | 'endedAt' | 'host'>[], knownHostIds: Iterable<string>): string[] {
+export function goneHostLines(
+  live: readonly (Pick<SessionEntry, 'sessionId' | 'beadId' | 'endedAt' | 'host'> | Pick<ManagerEntry, 'sessionId' | 'manager' | 'scope' | 'endedAt' | 'host'>)[],
+  knownHostIds: Iterable<string>,
+): string[] {
   const known = new Set(knownHostIds);
   const out: string[] = [];
   for (const e of live) {
     if (e.endedAt || e.host === undefined || known.has(e.host)) continue;
-    out.push(`  ! session ${e.sessionId.slice(0, 8)} of bead ${e.beadId} ran in a session host that is gone (host ${e.host.slice(0, 8)})`);
-    out.push(`    Resume it from the cockpit, or run \`strand work ${e.beadId} --resume ${e.sessionId}\` and end it.`);
+    const of = 'manager' in e ? `the manager chat for ${e.scope}` : `bead ${e.beadId}`;
+    out.push(`  ! session ${e.sessionId.slice(0, 8)} of ${of} ran in a session host that is gone (host ${e.host.slice(0, 8)})`);
+    out.push(
+      'manager' in e
+        ? '    Resume it from the chat in the cockpit, then stop it.'
+        : `    Resume it from the cockpit, or run \`strand work ${e.beadId} --resume ${e.sessionId}\` and end it.`,
+    );
   }
   return out;
 }

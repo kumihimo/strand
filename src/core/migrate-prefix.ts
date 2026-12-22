@@ -92,7 +92,7 @@ export function planPrefixMigration(trackerDir: string, oldPrefix: string, newPr
       if (ids.length > 0) plan.items.push({ kind, path: path.relative(trackerDir, file), ids });
     }
   };
-  state('sessions', () => 'session', ['beadId']);
+  state('sessions', () => 'session', ['beadId', 'scope']);
   state('bindings', (n) => (n.startsWith('handover-') ? 'handover' : 'binding'), ['bead', 'epic']);
   return plan;
 }

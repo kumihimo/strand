@@ -1,10 +1,11 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { appendFileSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { run } from '../src/core/exec.ts';
-import { recordStart, recordEnd, pendingArchives } from '../src/core/sessions.ts';
+import { entryFor, recordStart, recordEnd, recordResume, pendingArchives, writeEntry } from '../src/core/sessions.ts';
 import { archiveTranscript, archivePending, findTranscript } from '../src/core/archive.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
@@ -198,4 +199,62 @@ test('git mode also comments on the bead; a failing comment is logged, not fatal
   assert.deepEqual(pendingArchives(dir), []);
   assert.deepEqual(msgs, ['strand: comment on bd-1 failed: bd down']);
   assert.equal((await git('log', '-1', '--format=%s')).stdout.trim(), 'bd-1: archive session s1');
+});
+
+/** Archives s1, and runs `during` once the transcript has been read and before the entry is marked. */
+async function archiveWhile(file: string, during: () => void): Promise<string[]> {
+  const comments: string[] = [];
+  // Random bytes: gzip takes a few milliseconds, so there is time in between.
+  writeFileSync(file, randomBytes(8_000_000));
+  recordStart(dir, { sessionId: 's1', beadId: 'bd-1' });
+  const e = recordEnd(dir, { sessionId: 's1', transcriptPath: file })!;
+  const p = archiveTranscript(dir, e, { vcs: 'none', comment: async (_id, text) => void comments.push(text) });
+  const folder = join(dir, 'artefacts', 'bd-1', 'sessions');
+  while (!existsSync(folder)) await new Promise((r) => setImmediate(r));
+  assert.equal(entryFor(dir, 's1')!.archived, undefined);
+  during();
+  await p;
+  return comments;
+}
+
+test('an end recorded again while the archive runs still marks it archived, and the next archive does nothing', async () => {
+  const comments = await archiveWhile(join(src, 't.jsonl'), () => {
+    writeEntry(dir, { ...entryFor(dir, 's1')!, endedAt: '2099-01-01T00:00:00.000Z' });
+  });
+  assert.equal(entryFor(dir, 's1')!.archived, true);
+  assert.equal(entryFor(dir, 's1')!.endedAt, '2099-01-01T00:00:00.000Z');
+  assert.deepEqual(comments, ['session s1 archived']);
+  assert.deepEqual(await archivePending(dir, { vcs: 'none' }), []);
+});
+
+test('a session resumed while the archive runs is not marked, nor one resumed and ended with more to archive', async () => {
+  const t = join(src, 't.jsonl');
+  assert.deepEqual(await archiveWhile(t, () => void recordResume(dir, 's1')), [], 'no comment: a later archive makes it');
+  assert.deepEqual([entryFor(dir, 's1')!.archived, entryFor(dir, 's1')!.endedAt], [undefined, undefined]);
+  rmSync(join(dir, 'artefacts'), { recursive: true });
+  const comments = await archiveWhile(t, () => {
+    recordResume(dir, 's1');
+    appendFileSync(t, 'more');
+    recordEnd(dir, { sessionId: 's1', transcriptPath: t });
+  });
+  assert.deepEqual(comments, []);
+  const later: string[] = [];
+  const out = await archivePending(dir, { vcs: 'none', comment: async (_id, text) => void later.push(text) });
+  assert.equal(gunzipSync(readFileSync(out[0]!)).length, 8_000_004);
+  assert.deepEqual(later, ['session s1 archived']);
+});
+
+test('an end recorded after the archive keeps the mark, unless the transcript has grown since', async () => {
+  const t = join(src, 't.jsonl');
+  writeFileSync(t, 'one');
+  recordStart(dir, { sessionId: 's1', beadId: 'bd-1' });
+  await archiveTranscript(dir, recordEnd(dir, { sessionId: 's1', transcriptPath: t })!, { vcs: 'none' });
+  recordEnd(dir, { sessionId: 's1', transcriptPath: t });
+  assert.equal(entryFor(dir, 's1')!.archived, true);
+  assert.deepEqual(await archivePending(dir, { vcs: 'none' }), []);
+  appendFileSync(t, ' two');
+  recordEnd(dir, { sessionId: 's1', transcriptPath: t });
+  const out = await archivePending(dir, { vcs: 'none' });
+  assert.equal(gunzipSync(readFileSync(out[0]!)).toString(), 'one two');
+  assert.deepEqual(await archivePending(dir, { vcs: 'none' }), []);
 });

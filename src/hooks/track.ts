@@ -10,6 +10,7 @@ import type { ListedBead } from '../core/bd.ts';
 import { findBead } from '../core/snapshot.ts';
 import type { approveSpec } from '../core/approve.ts';
 import { GLOBAL_VALUE_FLAGS, UPDATE_VALUE_FLAGS, flagValue, parseCommands, positional } from './parse.ts';
+import { managerScope } from './manager.ts';
 import { clearWaiting } from './needs-you.ts';
 import type { HookResult, TrackDeps } from './runtime.ts';
 import type { GateInput } from './gate.ts';
@@ -144,6 +145,8 @@ async function approve(t: Track, id: string, by: 'plan' | 'claim'): Promise<{ wa
 export async function onPostToolUse(input: TrackInput, deps: TrackDeps): Promise<HookResult> {
   // A tool ran: the engineer answered or allowed it, and work goes on. AskUserQuestion is matched only for this.
   clearWaiting(deps, input.session_id, 'PostToolUse');
+  // A manager chat works no bead: nothing it does binds, claims or approves one, and `strand none` changes nothing.
+  if (managerScope(deps, input.session_id) !== undefined) return {};
   const t = new Track(input, deps);
   switch (input.tool_name) {
     case 'Edit':

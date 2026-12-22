@@ -5,6 +5,7 @@ import type { OfferedTool } from '../../src/core/offered.ts';
 import type { LinkKind } from '../../src/core/bead-rules.ts';
 import { ApiError, errorFromResponse } from './lib/errors.ts';
 import type { Brief } from '../../src/cli/commands/brief.ts';
+import type { ChatState } from '../../src/cockpit/chat-routes.ts';
 import type { TerminalInfo } from '../../src/host/terminal-api.ts';
 import { socketUrl } from './lib/terminal.ts';
 
@@ -141,6 +142,13 @@ export const startSession = (beadId: string, body: SessionBody) =>
   call<{ terminal: TerminalInfo }>(`/api/beads/${enc(beadId)}/session`, { method: 'POST', body });
 /** 200 { stopping: true }: the call returns at once, the process may take a few seconds to end. */
 export const stopTerminal = (tid: string) => call<{ stopping: true }>(`/api/terminals/${enc(tid)}`, { method: 'DELETE' });
+/** A manager chat (`workspace`, or an epic's or milestone's id): its live terminal and the sessions Resume offers. */
+export const getChat = (scope: string) => call<ChatState>(`/api/chats/${enc(scope)}`);
+export type ChatBody = { mode: 'start' } | { mode: 'resume'; sessionId: string };
+/** 201 { terminal }. 404, 409 (closed, limit, live already, a released session) and 503 throw an ApiError with the server's message. */
+export const startChat = (scope: string, body: ChatBody) => call<{ terminal: TerminalInfo }>(`/api/chats/${enc(scope)}/session`, { method: 'POST', body });
+/** Takes the chat's sessions off its Resume list and archives them. A 409 means it is live. */
+export const releaseChat = (scope: string) => call<{ released: true; warning?: string }>(`/api/chats/${enc(scope)}/release`, { method: 'POST', body: {} });
 export const terminalSocketUrl = (tid: string) => socketUrl(location, tid);
 /** The work queue (ADR 0023): queued Backlog bead ids, front first. `available` is false without terminals. */
 export type QueueState = { available: boolean; reason?: string; ids: string[] };

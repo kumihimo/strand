@@ -4,8 +4,9 @@ import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join } from 'node:path';
 import { BEAD_ID } from '../core/create-bead.ts';
 import { SESSION_ID, TERMINAL_MODES, validCols, validRows } from '../core/naming.ts';
+import { CHAT_MODES, chatKey, isChatTarget, manageArgs } from '../core/chats.ts';
 import { Ring } from './ring.ts';
-import { MAX_INPUT_BYTES, TerminalBusyError, TerminalInputError, TerminalLimitError, oneLine, type TerminalInfo, type TerminalMode } from './terminal-api.ts';
+import { MAX_INPUT_BYTES, TerminalBusyError, TerminalInputError, TerminalLimitError, oneLine, type TerminalInfo, type TerminalTarget } from './terminal-api.ts';
 
 export type PtyProcess = {
   /** The child's process id. 0 until it is known: on Windows node-pty starts the process a moment after spawn. */
@@ -202,13 +203,15 @@ type Entry = {
 };
 
 /** What `onEnded` is told about a terminal that ended. */
-export type EndedTerminal = { beadId: string; startedAt: string; sessionId: string };
+export type EndedTerminal = { beadId: string; chat?: string; startedAt: string; sessionId: string };
 
 /** What `start` returns: the terminal and the Claude session it runs. */
 export type StartedTerminal = TerminalInfo & { sessionId: string };
 
 /** A live terminal as the host's journal records it. */
-export type LiveSession = { terminalId: string; sessionId: string; beadId: string; startedAt: string; pid: number };
+export type LiveSession = { terminalId: string; sessionId: string; beadId: string; chat?: string; startedAt: string; pid: number };
+
+const ownerOf = (i: TerminalInfo): { beadId: string; chat?: string } => (i.chat === undefined ? { beadId: i.beadId } : { beadId: i.beadId, chat: i.chat });
 
 /** Whether `dir` is an absolute path, with no `..` part, to an existing folder. */
 function usableFolder(dir: unknown): boolean {
@@ -275,7 +278,7 @@ export class Terminals {
   }
 
   #ended(e: Entry): EndedTerminal {
-    return { beadId: e.info.beadId, startedAt: e.info.startedAt, sessionId: e.sessionId };
+    return { ...ownerOf(e.info), startedAt: e.info.startedAt, sessionId: e.sessionId };
   }
 
   /** Tell `onEnded` about the terminal, once. A throw is reported and does not stop the caller. */
@@ -331,21 +334,29 @@ export class Terminals {
   }
 
   /**
-   * Start `strand work` for a bead in `cwd`, which must be an absolute path to an existing folder.
+   * Start `strand work` for a bead, or `strand manage` for a manager chat, in `cwd`, which must be an absolute path to an existing folder.
    * `env` is merged over the child's environment (the host's per-session variables).
    */
-  start(o: {
-    beadId: string;
+  start(o: TerminalTarget & {
     cwd: string;
-    mode: TerminalMode;
     sessionId?: string;
     cols?: number;
     rows?: number;
     env?: Record<string, string>;
   }): StartedTerminal {
-    if (typeof o.beadId !== 'string' || !BEAD_ID.test(o.beadId)) throw new TerminalInputError('invalid bead id');
-    if (!MODES.includes(o.mode)) throw new TerminalInputError('invalid mode');
-    const args = [this.#o.cliPath, 'work', o.beadId];
+    const args = [this.#o.cliPath];
+    let owner: { beadId: string; chat?: string };
+    if (o.chat !== undefined) {
+      if (!isChatTarget(o.chat)) throw new TerminalInputError('invalid chat');
+      if (!(CHAT_MODES as readonly string[]).includes(o.mode)) throw new TerminalInputError('invalid mode');
+      owner = { beadId: chatKey(o.chat.scope), chat: o.chat.scope };
+      args.push('manage', ...manageArgs(o.chat));
+    } else {
+      if (typeof o.beadId !== 'string' || !BEAD_ID.test(o.beadId)) throw new TerminalInputError('invalid bead id');
+      if (!MODES.includes(o.mode)) throw new TerminalInputError('invalid mode');
+      owner = { beadId: o.beadId };
+      args.push('work', o.beadId);
+    }
     let sessionId: string;
     if (o.mode === 'resume') {
       if (typeof o.sessionId !== 'string' || !SESSION_ID.test(o.sessionId)) throw new TerminalInputError('invalid session id');
@@ -359,7 +370,7 @@ export class Terminals {
     }
     if (!usableFolder(o.cwd)) throw new TerminalInputError('invalid folder');
     const live = this.#liveEntries();
-    if (live.some((e) => e.info.beadId === o.beadId)) throw new TerminalBusyError();
+    if (live.some((e) => e.info.beadId === owner.beadId)) throw new TerminalBusyError(owner.chat === undefined ? 'bead' : 'chat');
     if (live.length >= this.#maxSessions) throw new TerminalLimitError(this.#maxSessions);
 
     const cols = o.cols !== undefined && validCols(o.cols) ? o.cols : DEFAULT_COLS;
@@ -369,7 +380,7 @@ export class Terminals {
     const env = { ...childEnv(this.#o.env), ...o.env, STRAND_SESSION_ID: sessionId };
     const pty = this.#o.spawn(this.#o.nodePath, args, { cwd: o.cwd, env, cols, rows });
     const entry: Entry = {
-      info: { id: randomUUID(), beadId: o.beadId, mode: o.mode, startedAt: new Date(this.#o.now()).toISOString() },
+      info: { id: randomUUID(), ...owner, mode: o.mode, startedAt: new Date(this.#o.now()).toISOString() },
       pty,
       ring: new Ring(this.#o.ringBytes),
       listeners: new Set(),
@@ -377,9 +388,9 @@ export class Terminals {
       sessionId,
       endReported: false,
     };
-    // A new run of this bead replaces its earlier, finished ones.
+    // A new run of this bead or chat replaces its earlier, finished ones.
     for (const [id, e] of this.#entries) {
-      if (e.info.beadId === o.beadId && e.info.exited) this.#entries.delete(id);
+      if (e.info.beadId === owner.beadId && e.info.exited) this.#entries.delete(id);
     }
     this.#entries.set(entry.info.id, entry);
 
@@ -431,7 +442,7 @@ export class Terminals {
     return this.#liveEntries().map((e) => ({
       terminalId: e.info.id,
       sessionId: e.sessionId,
-      beadId: e.info.beadId,
+      ...ownerOf(e.info),
       startedAt: e.info.startedAt,
       pid: e.pty.pid,
     }));
@@ -584,7 +595,7 @@ export class Terminals {
  */
 const SESSION_MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT'];
 
-/** The environment for `strand work`: the cockpit's own, less the session markers. Names compare in any case (Windows). */
+/** The environment for `strand work` and `strand manage`: the cockpit's own, less the session markers. Names compare in any case (Windows). */
 function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(env)) if (!SESSION_MARKERS.includes(k.toUpperCase())) out[k] = v;

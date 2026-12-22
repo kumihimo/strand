@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Terminals, type PtyProcess, type SpawnPty } from '../../src/host/terminals.ts';
 import { createHostServer } from '../../src/host/server.ts';
 import { connectHost, type HostClient } from '../../src/host/client.ts';
+import type { ChatTarget } from '../../src/core/chats.ts';
 import { tmpDir } from './tmp.ts';
 
 export const RIG_KEY = 'a'.repeat(64);
@@ -57,11 +58,17 @@ export async function hostRig(t: TestContext) {
     if (!r.ok) throw new Error(`start refused: ${r.error}`);
     return { beadId, sessionId: r.sessionId as string, env: envs[envs.length - 1]!, pty: ptys[ptys.length - 1]! };
   };
+  /** Start a manager chat as the cockpit does. */
+  const startChat = async (chat: ChatTarget, title?: string): Promise<RigSession> => {
+    const r = await control.request('start', { chat, mode: 'start', cwd, ...(title === undefined ? {} : { title }) });
+    if (!r.ok) throw new Error(`start refused: ${r.error}`);
+    return { beadId: chat.scope, sessionId: r.sessionId as string, env: envs[envs.length - 1]!, pty: ptys[ptys.length - 1]! };
+  };
   /** A session-role connection with the session's own token. */
   const as = async (s: RigSession): Promise<HostClient> => {
     const c = await connectHost(pipe, { token: s.env.STRAND_SESSION_TOKEN!, session: s.sessionId }, 'session');
     t.after(() => c.close());
     return c;
   };
-  return { pipe, cwd, control, start, as, logs, ptys };
+  return { pipe, cwd, control, start, startChat, as, logs, ptys };
 }

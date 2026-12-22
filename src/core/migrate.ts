@@ -5,7 +5,7 @@ import type { Beads } from './bd.ts';
 import { readBinding, writeBinding } from './binding.ts';
 import type { Binding } from './binding.ts';
 import { branchesOf, parseCriteria, planApprovedAt, prsOf, repoOf } from './facts.ts';
-import { assertSafeSegment, beadForSession, writeEntry } from './sessions.ts';
+import { assertSafeSegment, entryFor, writeEntry } from './sessions.ts';
 import type { Snapshot } from './snapshot.ts';
 import { stateDir } from './state.ts';
 
@@ -228,7 +228,7 @@ export async function applyMigration(
     }
     for (const x of p.sessions ?? []) {
       // A session the index already knows keeps its entry.
-      if (beadForSession(d.trackerDir, x.sessionId) === undefined) writeEntry(d.trackerDir, { ...x });
+      if (entryFor(d.trackerDir, x.sessionId) === undefined) writeEntry(d.trackerDir, { ...x });
       progress.sessions.done++;
     }
   } catch (e) {

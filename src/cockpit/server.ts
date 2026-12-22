@@ -10,6 +10,7 @@ import { createRepoCache, type RepoCache } from '../core/repos.ts';
 import type { Model } from './model.ts';
 import { registerActionRoutes, registerReadRoutes } from './routes.ts';
 import { registerBeadActionRoutes } from './bead-routes.ts';
+import { registerChatRoutes } from './chat-routes.ts';
 import { registerTerminalRoutes } from './terminal-routes.ts';
 import { registerQueueRoutes } from './queue-routes.ts';
 import { registerSettingsRoutes } from './settings-routes.ts';
@@ -147,6 +148,7 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
     registerBeadActionRoutes(app, o.model, o.ctx, o.terminals, o.queue);
   }
   registerTerminalRoutes(app, o.ctx, o.terminals);
+  registerChatRoutes(app, o.ctx, o.terminals);
   registerQueueRoutes(app, o.queue);
   registerSettingsRoutes(app, o.ctx);
   registerSetupRoutes(app, o.ctx, o.setup);

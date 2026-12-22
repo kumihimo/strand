@@ -10,12 +10,13 @@ import { branchesOf, parseCriteria, prsOf, unverifiedTicks } from '../core/facts
 import { localStage } from '../core/snapshot.ts';
 import { appTitleAsk, appTitleStale, bound, findBead, isBead, mergeOf, release, titleOf } from './common.ts';
 import type { HookDeps, HookResult } from './common.ts';
+import { managerScope } from './manager.ts';
 import { stopReason } from './messages.ts';
 import { markWaiting } from './needs-you.ts';
 
 export type StopInput = { session_id: string; cwd: string; stop_hook_active?: boolean };
 
-export type StopDeps = Pick<HookDeps, 'trackerDir' | 'entrypoint' | 'snapshot' | 'remoteRepo' | 'mergedPrNumbers' | 'mergedByChangeId' | 'messages'> & {
+export type StopDeps = Pick<HookDeps, 'trackerDir' | 'managerScope' | 'entrypoint' | 'snapshot' | 'remoteRepo' | 'mergedPrNumbers' | 'mergedByChangeId' | 'messages'> & {
   beads: Pick<HookDeps['beads'], 'close'>;
 };
 
@@ -50,7 +51,9 @@ function withMessages(result: HookResult, messages: string[] | undefined): HookR
 async function decide(input: StopInput, deps: StopDeps): Promise<HookResult> {
   if (input.stop_hook_active === true) return {};
   const sid = input.session_id;
-  const b = readBinding(deps.trackerDir, sid);
+  const { trackerDir } = deps;
+  if (managerScope({ trackerDir, managerScope: deps.managerScope }, sid) !== undefined) return {}; // a manager chat works no bead
+  const b = readBinding(trackerDir, sid);
   const id = bound(b);
   if (!isBead(id)) return {};
   const bead = findBead(await deps.snapshot(), id);

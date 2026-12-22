@@ -1,5 +1,6 @@
 // SessionStart (bash `on_start` and `on_sweep`, plus archiving, the /clear handover and the bead context)
 // and SessionEnd (record the end; leave a handover on /clear).
+import { SCOPE_ENV } from '../core/chats.ts';
 import { clearHandover, patchBinding, readBinding, readHandover, writeHandover } from '../core/binding.ts';
 import type { Binding } from '../core/binding.ts';
 import type { ListedBead } from '../core/bd.ts';
@@ -8,6 +9,7 @@ import { assertSafeSegment, beadForSession, recordEnd, recordStart } from '../co
 import type { Snapshot } from '../core/snapshot.ts';
 import { bound, describeBead, ensureIndexed, findBead, isBead, logError, mergeOf, sameFolder, stageChangeLine, titleOf } from './common.ts';
 import type { HookDeps, HookResult } from './common.ts';
+import { managerScope, startManager } from './manager.ts';
 
 export type StartInput = { session_id: string; source: string; cwd: string };
 export type EndInput = { session_id: string; transcript_path?: string; reason: string; cwd: string };
@@ -31,6 +33,9 @@ export async function onSessionStart(
   }
   const sid = input.session_id;
   const cwd = input.cwd || '.';
+  // A manager chat works no bead: no binding, no sweep that closes beads, no drift report.
+  const chat = managerScope({ trackerDir: deps.trackerDir, managerScope: env[SCOPE_ENV] }, sid);
+  if (chat !== undefined) return startManager(sid, chat, deps, env);
   // Record first: a handover binding and the index entry are written before any slow work.
   let b = readBinding(deps.trackerDir, sid);
   if (input.source === 'clear') b = adoptHandover(deps, sid, cwd, b);
@@ -153,8 +158,13 @@ async function sweep(deps: HookDeps, sid: string, cwd: string, s: Snapshot, said
 }
 
 /** Records the end: index writes and one comment. No git, no archiving. On /clear, leaves a handover first. */
-export async function onSessionEnd(input: EndInput, deps: Pick<HookDeps, 'trackerDir' | 'beads' | 'now'>): Promise<void> {
+export async function onSessionEnd(input: EndInput, deps: Pick<HookDeps, 'trackerDir' | 'managerScope' | 'beads' | 'now'>): Promise<void> {
   const sid = input.session_id;
+  if (managerScope(deps, sid) !== undefined) {
+    // The index only: a manager chat has no bead to comment on or hand over.
+    recordEnd(deps.trackerDir, { sessionId: sid, transcriptPath: input.transcript_path });
+    return;
+  }
   const b = readBinding(deps.trackerDir, sid);
   if (input.reason === 'clear' && isBead(b.bead)) {
     writeHandover(deps.trackerDir, { cwd: input.cwd, bead: b.bead, epic: b.epic, at: deps.now().toISOString(), from: sid });

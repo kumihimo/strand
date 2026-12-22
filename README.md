@@ -18,6 +18,7 @@ Keep development organised, make progress visible, and put human approval where 
 - **Human approval** — Review specifications and acceptance criteria before implementation begins.
 - **Evidence-based verification** — Track acceptance criteria with verification evidence.
 - **Integrated cockpit** — Manage tasks, inspect specifications and interact with live Claude Code sessions.
+- **Manager chats**: Plan, file and manage related tasks in one Claude chat for the whole workspace, a milestone or an epic.
 - **Git integration** — Connect tasks, branches and pull requests throughout the workflow.
 - **Automatic updates** — Keep the desktop application up to date with verified releases.
 

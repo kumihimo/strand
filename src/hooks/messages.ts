@@ -37,7 +37,7 @@ export function promptContext(messages: string[]): string {
 /** The reason Stop gives when it blocks an idle session's stop to deliver its messages. */
 export function stopReason(messages: string[]): string {
   return [
-    `Strand: ${messages.length === 1 ? 'a message' : `${messages.length} messages`} from other Claude sessions arrived while you worked. Read ${messages.length === 1 ? 'it' : 'them'}, act only on what bears on your bead, then carry on or stop.`,
+    `Strand: ${messages.length === 1 ? 'a message' : `${messages.length} messages`} from other Claude sessions arrived while you worked. Read ${messages.length === 1 ? 'it' : 'them'}, act only on what bears on your bead (or, in a manager chat, on its beads), then carry on or stop.`,
     ...messages,
   ].join('\n\n');
 }

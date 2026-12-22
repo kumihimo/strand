@@ -1,6 +1,6 @@
 import { archiveTranscript, findTranscript } from '../core/archive.ts';
 import type { ArtefactsVcs } from '../core/config.ts';
-import { endTerminalSession, type SessionEntry } from '../core/sessions.ts';
+import { endTerminalSession, type AnyEntry } from '../core/sessions.ts';
 import type { EndedTerminal } from './terminals.ts';
 
 /** What the end-and-archive rule needs. */
@@ -28,9 +28,9 @@ export function createRecords(o: RecordsOptions): {
 } {
   const pending = new Set<Promise<void>>();
   /** Terminals whose sessions are ended but whose process has not exited yet, by session id, with what to archive. */
-  const waiting = new Map<string, { entries: SessionEntry[]; exited: () => void; done: Promise<void> }>();
+  const waiting = new Map<string, { entries: AnyEntry[]; exited: () => void; done: Promise<void> }>();
   let closed = false;
-  const archive = (e: SessionEntry) => {
+  const archive = (e: AnyEntry) => {
     if (closed || !e.transcriptPath || o.artefactsVcs !== 'none') return;
     const p = new Promise<void>((resolve) => setImmediate(resolve))
       .then(() => archiveTranscript(o.trackerDir, e, { vcs: 'none', comment: o.comment }))

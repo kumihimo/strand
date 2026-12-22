@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TerminalInfo } from '../../src/host/terminal-api.ts';
 import { ApiError, getBoard, getSetup, getTerminals, type TerminalList } from './api.ts';
 import { notifyChanged, useOnChanged } from './changes.ts';
+import { ChatPanel } from './components/ChatPanel.tsx';
 import { NewBead } from './components/NewBead.tsx';
 import { Alert, AlertAction, AlertDescription } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
 import { TooltipProvider } from './components/ui/tooltip.tsx';
 import { boardHref } from './lib/route.ts';
 import { acceptResult } from './lib/detail.ts';
+import { liveChats, type OpenChat } from './lib/chat.ts';
 import { layoutClasses } from './lib/drawer.ts';
 import { withTerminal } from './lib/terminal.ts';
 import { useDrawers } from './useDrawers.ts';
@@ -111,6 +113,22 @@ export function App() {
     [expandForSession],
   );
 
+  // The manager chat beside the page. It stays open across views; closing it leaves the chat running and gives focus
+  // back to what opened it.
+  const [chat, setChat] = useState<OpenChat>();
+  const chatOpener = useRef<Element>(null);
+  const openChat = useCallback((c: OpenChat) => {
+    stopFocus.current?.();
+    if (!document.activeElement?.closest('.chatpane')) chatOpener.current = document.activeElement;
+    setChat(c);
+  }, []);
+  const closeChat = useCallback(() => {
+    setChat(undefined);
+    const el = chatOpener.current;
+    requestAnimationFrame(() => (el instanceof HTMLElement && el.isConnected && el !== document.body ? el : sessionsBtn.current)?.focus());
+  }, []);
+  const chatsLive = useMemo(() => liveChats(terminals?.terminals ?? []), [terminals]);
+
   const refreshCount = useCallback(() => {
     getBoard().then((b) => {
       setCounts(headerCounts(b.cards));
@@ -194,11 +212,11 @@ export function App() {
           <h1 className="sr-only">Strand</h1>
           <AppMenubar menus={menu.menus} open={menu.open} onOpenChange={menu.setOpen} onAction={menu.run} selected={`theme:${theme.theme}`} />
           <span className="spacer" />
-          <SessionsMenu list={terminals} failed={terminalsFailed} cards={cards} onOpen={openSession} buttonRef={sessionsBtn} openRequest={sessionsRequest} />
+          <SessionsMenu list={terminals} failed={terminalsFailed} cards={cards} onOpen={openSession} onOpenChat={(scope, title) => openChat({ scope, title })} buttonRef={sessionsBtn} openRequest={sessionsRequest} />
           <Button ref={newBtn} type="button" onClick={open} aria-haspopup="dialog">+ New bead</Button>
         </header>
         <div className="appbody">
-          <AppSidebar current={route.view} counts={counts} onPeek={setPeek} pinned={sidebarOpen} onTogglePin={togglePin} />
+          <AppSidebar current={route.view} counts={counts} onPeek={setPeek} pinned={sidebarOpen} onTogglePin={togglePin} chatLive={chatsLive.has('workspace')} onOpenChat={() => openChat({ kind: 'workspace', scope: 'workspace' })} />
           <div className="appcol">
             {error && (
               <Alert variant="destructive" className="rounded-none border-x-0 border-t-0 px-3.5">
@@ -208,6 +226,7 @@ export function App() {
                 </AlertAction>
               </Alert>
             )}
+            <div className={chat ? 'approw chatting' : 'approw'}>
             <main className={route.view === 'board' ? ['boardview', ...(route.beadId ? layoutClasses(drawers, true) : ['nosel'])].join(' ') : undefined}>
               {route.view === 'brief' && <BriefView onError={onError} />}
               {route.view === 'board' && (
@@ -223,11 +242,23 @@ export function App() {
                   onEditDirty={setEditDirty}
                 />
               )}
-              {route.view === 'epics' && <EpicsView selected={route.epicId} onError={onError} />}
-              {route.view === 'milestones' && <MilestonesView selected={route.milestoneId} onError={onError} />}
+              {route.view === 'epics' && <EpicsView selected={route.epicId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} />}
+              {route.view === 'milestones' && <MilestonesView selected={route.milestoneId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} />}
               {route.view === 'review' && <ReviewView onError={onError} />}
               {route.view === 'settings' && <SettingsView onError={onError} />}
             </main>
+              {chat && (
+                <ChatPanel
+                  key={chat.scope}
+                  chat={chat}
+                  list={terminals}
+                  onTerminalsChanged={refreshTerminals}
+                  onTerminalStarted={terminalStarted}
+                  onClose={closeChat}
+                  onError={onError}
+                />
+              )}
+            </div>
           </div>
         </div>
       </SidebarProvider>

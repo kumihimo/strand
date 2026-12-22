@@ -4,6 +4,7 @@ import { cn } from 'cn';
 import type { BeadCard, Milestone } from '../../../src/cockpit/model.ts';
 import { assignMilestone, createMilestone, getBoard, getEpics, getMilestones } from '../api.ts';
 import { notifyChanged, useOnChanged } from '../changes.ts';
+import { ChatButton } from '../components/ChatButton.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
 import { FieldError, FieldLabel, fieldGap } from '../components/form.tsx';
 import { Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
@@ -13,6 +14,7 @@ import { Checkbox } from '../components/ui/checkbox.tsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog.tsx';
 import { Input } from '../components/ui/input.tsx';
+import type { ChatProps } from '../lib/chat.ts';
 import { messageOf } from '../lib/errors.ts';
 import { stageLabel } from '../lib/format.ts';
 import { STAGE_ORDER } from '../lib/filter.ts';
@@ -176,7 +178,7 @@ function BeadRow({ c, onRemove, busy }: { c: BeadCard; onRemove: () => void; bus
   );
 }
 
-export function MilestonesView({ selected, onError }: { selected?: string; onError: (e: unknown) => void }) {
+export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { selected?: string; onError: (e: unknown) => void } & ChatProps) {
   const { data, reload } = useApi(getMilestones, 'milestones', onError);
   usePoll(reload, POLL_MS);
   useOnChanged(reload);
@@ -210,18 +212,24 @@ export function MilestonesView({ selected, onError }: { selected?: string; onErr
         <div className="epics">
           <nav className="elist" aria-label="Milestone list">
             {data.map((x) => (
-              <a key={x.id} className="mb-2 block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={milestoneHref(x.id)} aria-current={x.id === m.id ? 'true' : undefined}>
-                <Card size="sm" className={cn('gap-0.5 px-3 py-2.5 hover:ring-foreground/25', x.id === m.id && 'ring-2 ring-primary hover:ring-primary', x.status === 'closed' && 'opacity-70')}>
-                  <div className="flex items-center gap-1 text-xs">
-                    <FlagIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                    <b className="text-sm">{x.title}</b>
-                    {x.status === 'closed' && <Pill>closed</Pill>}
-                  </div>
-                  <div className="text-xs"><Due m={x} /></div>
-                  <Progress m={x} />
-                  <div className="text-xs text-muted-foreground">{x.done}/{x.total} done</div>
-                </Card>
-              </a>
+              <div key={x.id} className="cardwrap mb-2">
+                <a className="block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={milestoneHref(x.id)} aria-current={x.id === m.id ? 'true' : undefined}>
+                  <Card size="sm" className={cn('gap-0.5 px-3 py-2.5 hover:ring-foreground/25', x.id === m.id && 'ring-2 ring-primary hover:ring-primary', x.status === 'closed' && 'opacity-70')}>
+                    <div className="flex items-center gap-1 pr-20 text-xs">
+                      <FlagIcon aria-hidden="true" className="size-3.5 flex-none text-muted-foreground" />
+                      <b className="min-w-0 text-sm">{x.title}</b>
+                      {x.status === 'closed' && <Pill>closed</Pill>}
+                    </div>
+                    <div className="text-xs"><Due m={x} /></div>
+                    <Progress m={x} />
+                    <div className="text-xs text-muted-foreground">{x.done}/{x.total} done</div>
+                  </Card>
+                </a>
+                {/* A closed milestone starts no chat; one still live can be stopped. */}
+                {(x.status !== 'closed' || liveChats.has(x.id)) && (
+                  <ChatButton id={x.id} live={liveChats.has(x.id)} onOpen={() => onOpenChat({ kind: 'milestone', scope: x.id, title: x.title })} />
+                )}
+              </div>
             ))}
           </nav>
           <Card className="min-w-0 gap-0 px-3.5 py-3" aria-label={`Milestone ${m.title}`}>

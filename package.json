@@ -24,6 +24,7 @@
     "build:ui": "vite build ui --outDir ../dist/ui --emptyOutDir",
     "dev:ui": "vite ui",
     "test:browser": "npm run build:ui && node scripts/e2e/detail.ts",
+    "test:chats": "npm run build:ui && node scripts/e2e/chats.ts",
     "test:dev-ui": "node scripts/e2e/dev-ui.ts",
     "app": "electron .",
     "app:demo": "node scripts/demo.ts",

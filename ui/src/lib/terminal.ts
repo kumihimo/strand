@@ -15,6 +15,13 @@ export type SessionButtons = {
   fallback?: string;
 };
 
+/**
+ * A session in a Resume list. No end recorded, and no cockpit terminal for it (Resume is offered only then): the
+ * tracker lists it live somewhere else.
+ */
+export const resumeLabel = (s: { sessionId: string; startedAt: string; endedAt?: string }): string =>
+  `${s.startedAt.replace('T', ' ').slice(0, 16)} · ${s.sessionId.slice(0, 8)}${s.endedAt ? '' : ' (live elsewhere)'}`;
+
 const isLive = (t: TerminalInfo) => t.exited === undefined;
 
 /**
@@ -34,11 +41,7 @@ export function sessionButtons(d: BeadDetail, terminals: TerminalInfo[], availab
         .filter((s) => SESSION_ID.test(s.sessionId))
         .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
         .slice(0, RESUME_MAX)
-        .map((s) => ({
-          sessionId: s.sessionId,
-          // No end recorded and no cockpit terminal for the bead: the tracker lists it live somewhere else.
-          label: `${s.startedAt.replace('T', ' ').slice(0, 16)} · ${s.sessionId.slice(0, 8)}${s.endedAt ? '' : ' (live elsewhere)'}`,
-        }))
+        .map((s) => ({ sessionId: s.sessionId, label: resumeLabel(s) }))
     : [];
   return { start: idle, specify: idle && d.stage === 'backlog', resume, stop: live?.id };
 }
@@ -55,7 +58,8 @@ export function terminalsOf(terminals: TerminalInfo[], beadId: string): Terminal
     .sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || b.startedAt.localeCompare(a.startedAt));
 }
 
-export type SessionRow = { terminalId: string; beadId: string; title?: string; mode: string; since: string; exitCode?: number };
+/** `chat` is a manager chat's scope: the row opens that chat, not a bead. */
+export type SessionRow = { terminalId: string; beadId: string; chat?: string; title?: string; mode: string; since: string; exitCode?: number };
 
 /** "just now" under a minute, then whole minutes, then whole hours. A start in the future counts as now. */
 function relativeSince(startedAt: string, now: number): string {
@@ -71,7 +75,8 @@ export function sessionRows(terminals: TerminalInfo[], cards: { id: string; titl
   const row = (t: TerminalInfo): SessionRow => ({
     terminalId: t.id,
     beadId: t.beadId,
-    title: titles.get(t.beadId),
+    title: titles.get(t.chat ?? t.beadId),
+    ...(t.chat === undefined ? {} : { chat: t.chat }),
     mode: t.mode,
     since: relativeSince(t.startedAt, now),
     ...(t.exited ? { exitCode: t.exited.code } : {}),

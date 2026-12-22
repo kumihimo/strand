@@ -1,0 +1,163 @@
+import { Suspense, lazy, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { XIcon } from 'lucide-react';
+import type { TerminalInfo } from '../../../src/host/terminal-api.ts';
+import { chatName, manageArgs } from '../../../src/core/chats.ts';
+import { getChat, releaseChat, startChat, type ChatBody, type TerminalList } from '../api.ts';
+import { useOnChanged } from '../changes.ts';
+import { chatTerminal, releaseQuestion, resumeOptions, type OpenChat } from '../lib/chat.ts';
+import { messageOf } from '../lib/errors.ts';
+import { firstEnabled } from '../lib/terminal.ts';
+import { useApi } from '../useApi.ts';
+import { usePoll } from '../usePoll.ts';
+import { usePreparing } from '../usePreparing.ts';
+import { useStopTerminal } from '../useStopTerminal.ts';
+import { CopyCommand } from './CopyCommand.tsx';
+import { FieldLabel } from './form.tsx';
+import { TerminalBoundary } from './TerminalBoundary.tsx';
+import { Button } from './ui/button.tsx';
+import { NativeSelect, NativeSelectOption } from './ui/native-select.tsx';
+
+const TerminalPane = lazy(() => import('./TerminalPane.tsx').then((m) => ({ default: m.TerminalPane })));
+
+const POLL_MS = 15_000;
+const actions = 'mb-2 flex flex-wrap items-center gap-2';
+
+/** Ended terminals of released chats: their output is not shown again. The server drops them a few minutes later. */
+const released = new Set<string>();
+
+type P = {
+  chat: OpenChat;
+  /** The cockpit's terminal list (undefined until the first answer). */
+  list: TerminalList | undefined;
+  onTerminalsChanged: () => void;
+  /** A terminal the server just started, to show before the next fetch. */
+  onTerminalStarted: (t: TerminalInfo) => void;
+  onClose: () => void;
+  onError: (e: unknown) => void;
+};
+
+/**
+ * A manager chat beside the page: Start chat, Stop, Resume, Release and the terminal. Closing it leaves the chat
+ * running. App gives it a key per chat, so nothing of one chat shows on another.
+ */
+export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, onClose, onError }: P) {
+  const { scope } = chat;
+  const name = chatName(scope, chat.title);
+  const terminals = list?.terminals ?? [];
+  const shown = chatTerminal(terminals, scope, released);
+  const live = shown && !shown.exited ? shown : undefined;
+
+  // The Resume list changes when a session of the chat starts or ends.
+  const { data, reload } = useApi(() => getChat(scope), live?.id ?? 'idle', onError);
+  usePoll(reload, POLL_MS);
+  useOnChanged(reload);
+  const changed = useCallback(() => {
+    onTerminalsChanged();
+    reload();
+  }, [onTerminalsChanged, reload]);
+
+  const [busy, setBusy] = useState(false);
+  const [releasing, setReleasing] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const [resumeId, setResumeId] = useState<string>();
+  const preparing = usePreparing(busy);
+  const stopper = useStopTerminal(live?.id, changed, setProblem);
+  const heading = useId();
+  const resumeField = useId();
+  const aside = useRef<HTMLElement>(null);
+  const stopBtn = useRef<HTMLButtonElement>(null);
+  // Opened: focus comes here. A live chat's terminal takes it from there.
+  useEffect(() => aside.current?.focus(), []);
+
+  const resume = live ? [] : resumeOptions(data?.sessions ?? []);
+  const resumeValue = resume.find((r) => r.sessionId === resumeId)?.sessionId ?? resume[0]?.sessionId;
+  const idle = !live && !busy && !releasing;
+
+  const begin = (body: ChatBody) => {
+    setBusy(true);
+    setProblem(undefined);
+    setNotice(undefined);
+    startChat(scope, body)
+      .then(
+        ({ terminal }) => {
+          // In the list before `busy` clears, so Start chat does not flash back and invite a 409.
+          onTerminalStarted(terminal);
+          onTerminalsChanged();
+        },
+        (e) => setProblem(messageOf(e)),
+      )
+      .finally(() => setBusy(false));
+  };
+  const release = () => {
+    if (!window.confirm(releaseQuestion(data?.sessions ?? []))) return;
+    setReleasing(true);
+    setProblem(undefined);
+    setNotice(undefined);
+    releaseChat(scope)
+      .then(
+        (r) => {
+          for (const t of terminals) if (t.chat === scope && t.exited) released.add(t.id);
+          setNotice(r.warning ?? 'Released. Start chat begins a new conversation.');
+        },
+        (e) => setProblem(messageOf(e)),
+      )
+      .then(changed)
+      .finally(() => setReleasing(false));
+  };
+  /** Ctrl+Shift+F6 in the terminal: focus goes to Stop, else the first control of the panel. */
+  const leaveTerminal = () => firstEnabled<HTMLButtonElement>([stopBtn.current, aside.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')])?.focus();
+
+  const command = chat.kind && ['strand manage', ...manageArgs({ kind: chat.kind, scope })].join(' ');
+  return (
+    <aside ref={aside} tabIndex={-1} aria-labelledby={heading} className="session chatpane border-l bg-muted text-sm outline-none max-[900px]:border-t max-[900px]:border-l-0">
+      <div className="mb-2 flex items-center gap-2">
+        <h3 id={heading} className="min-w-0 flex-1 truncate font-semibold" title={name}>{name}</h3>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="Close the chat panel" title="Close. A live chat keeps running." onClick={onClose}>
+          <XIcon aria-hidden="true" />
+        </Button>
+      </div>
+      {!list && <p className="text-muted-foreground">Checking…</p>}
+      {list && !list.available && (command ? <CopyCommand command={command} what="this chat" reason={list.reason} /> : <p className="text-muted-foreground">Terminal unavailable: {list.reason}</p>)}
+      {list?.available && (
+        <>
+          <div className={actions}>
+            {!live && <Button type="button" disabled={!idle} onClick={() => begin({ mode: 'start' })}>Start chat</Button>}
+            {live && (
+              <Button ref={stopBtn} type="button" variant="outline" disabled={stopper.busy} onClick={() => stopper.stop(live.id)}>
+                {stopper.busy ? 'Stopping…' : 'Stop'}
+              </Button>
+            )}
+            {resume.length > 0 && (
+              <Button type="button" variant="outline" disabled={!idle} onClick={release}>{releasing ? 'Releasing…' : 'Release'}</Button>
+            )}
+            {preparing && <span className="text-muted-foreground" role="status">Preparing sessions…</span>}
+            {stopper.note && <span className="text-warning" role="status">{stopper.note}</span>}
+          </div>
+          {resumeValue && (
+            <div className={actions}>
+              <FieldLabel className="m-0" htmlFor={resumeField}>Resume</FieldLabel>
+              <NativeSelect className="min-w-0 max-w-full" id={resumeField} value={resumeValue} onChange={(e) => setResumeId(e.target.value)}>
+                {resume.map((r) => (
+                  <NativeSelectOption key={r.sessionId} value={r.sessionId}>{r.label}</NativeSelectOption>
+                ))}
+              </NativeSelect>
+              <Button type="button" variant="outline" disabled={!idle} onClick={() => begin({ mode: 'resume', sessionId: resumeValue })}>Resume</Button>
+            </div>
+          )}
+          {problem && <p className="mb-2 text-destructive" role="alert">{problem}</p>}
+          {notice && <p className="mb-2 text-muted-foreground" role="status">{notice}</p>}
+          {shown ? (
+            <TerminalBoundary command={command}>
+              <Suspense fallback={<p className="text-muted-foreground">Loading terminal…</p>}>
+                <TerminalPane key={shown.id} terminalId={shown.id} label={`Terminal for ${name}`} focus={live !== undefined} onEnded={changed} onLeave={leaveTerminal} />
+              </Suspense>
+            </TerminalBoundary>
+          ) : (
+            <p className="text-muted-foreground">This chat plans, files and edits beads and messages their sessions. It edits no files and approves nothing.</p>
+          )}
+        </>
+      )}
+    </aside>
+  );
+}

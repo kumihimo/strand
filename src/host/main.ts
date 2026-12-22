@@ -303,7 +303,7 @@ export async function main(argv: string[]): Promise<void> {
     maxSessions: config.cockpit.maxSessions,
     env: process.env,
     onEnded: (t) => {
-      log(`ended session ${t.sessionId} of bead ${t.beadId}`);
+      log(`ended session ${t.sessionId} of ${t.chat === undefined ? 'bead ' : ''}${t.beadId}`);
       records.onEnded(t);
     },
     onExited: records.onExited,
@@ -314,7 +314,7 @@ export async function main(argv: string[]): Promise<void> {
   /** This host's live sessions as journal entries. */
   journalEntries = () =>
     host!.liveSessions().map((s) => {
-      const e: JournalEntry = { hostId, sessionId: s.sessionId, beadId: s.beadId, startedAt: s.startedAt, trackerDir: config.trackerDir, pid: s.pid };
+      const e: JournalEntry = { hostId, sessionId: s.sessionId, beadId: s.beadId, ...(s.chat === undefined ? {} : { chat: s.chat }), startedAt: s.startedAt, trackerDir: config.trackerDir, pid: s.pid };
       // node-pty makes the child a session leader on linux and darwin, so its pid is its process group.
       if (platform !== 'win32') e.pgid = s.pid;
       return e;

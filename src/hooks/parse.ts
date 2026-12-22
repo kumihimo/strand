@@ -384,11 +384,27 @@ function dropGlobalFlags(command: string[]): string[] {
   while (i < command.length) {
     const a = command[i];
     const eq = a.startsWith('--') ? a.indexOf('=') : -1;
+    const name = eq > 0 ? a.slice(0, eq) : a;
     if (withValue.includes(a)) i += 2;
-    else if (valueless.includes(a) || (eq > 0 && withValue.includes(a.slice(0, eq)))) i++;
-    else break;
+    else if (valueless.includes(name) || withValue.includes(name)) i++;
+    else {
+      const words = shortFlags(a, withValue, valueless);
+      if (words === 0) break;
+      i += words;
+    }
   }
   return i === 1 ? command : [tool, ...command.slice(i)];
+}
+
+// How many words a run of short global flags takes: 1 for -qv and -C<dir>, 2 for -qC <dir>, 0 when one is unknown.
+function shortFlags(word: string, withValue: string[], valueless: string[]): number {
+  if (!/^-[^-]/.test(word)) return 0;
+  for (let i = 1; i < word.length; i++) {
+    const flag = `-${word[i]}`;
+    if (withValue.includes(flag)) return i === word.length - 1 ? 2 : 1;
+    if (!valueless.includes(flag)) return 0;
+  }
+  return 1;
 }
 
 // The value of the first of the given flags in args. Also reads --flag=value.
@@ -416,13 +432,20 @@ export function flagValues(args: string[], flags: string[]): string[] {
   return values;
 }
 
-// The first argument that is neither a flag nor the value of one of valueFlags.
-export function positional(args: string[], valueFlags: string[]): string | undefined {
+// The arguments that are neither a flag nor the value of one of valueFlags. After `--` every one is.
+export function positionals(args: string[], valueFlags: string[]): string[] {
+  const out: string[] = [];
   let skip = false;
-  for (const a of args) {
+  for (const [i, a] of args.entries()) {
     if (skip) skip = false;
+    else if (a === '--') return [...out, ...args.slice(i + 1)];
     else if (valueFlags.includes(a)) skip = true;
-    else if (!a.startsWith('-')) return a;
+    else if (!a.startsWith('-')) out.push(a);
   }
-  return undefined;
+  return out;
+}
+
+// The first of them.
+export function positional(args: string[], valueFlags: string[]): string | undefined {
+  return positionals(args, valueFlags)[0];
 }

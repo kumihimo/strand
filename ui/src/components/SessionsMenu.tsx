@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { cn } from 'cn';
 import { endHost, getHost, killHost, type HostState, type TerminalList } from '../api.ts';
+import { chatName } from '../../../src/core/chats.ts';
 import { endPrompt, hostLine, KILL_PROMPT } from '../lib/host.ts';
 import { sessionRows, type SessionRow } from '../lib/terminal.ts';
 import { Button } from './ui/button.tsx';
@@ -14,6 +15,8 @@ type P = {
   cards: { id: string; title: string }[];
   /** Open the Board with this bead selected, expand the panel and focus its terminal. */
   onOpen: (beadId: string) => void;
+  /** Open a manager chat's panel. */
+  onOpenChat: (scope: string, title?: string) => void;
   /** So the caller can return focus to the button. */
   buttonRef?: Ref<HTMLButtonElement>;
   /** Opens the menu each time it changes to a new number above 0 (Go > Sessions… in the desktop app). */
@@ -29,7 +32,7 @@ const startedAgo = (since: string) => (since === 'just now' ? 'started just now'
  * over one that does not answer it says so, and End host kills it. Radix gives it the menu
  * keys (arrows, Home, End, type-ahead), Escape and outside click, and puts focus back on the button on close.
  */
-export function SessionsMenu({ list, failed, cards, onOpen, buttonRef, openRequest = 0 }: P) {
+export function SessionsMenu({ list, failed, cards, onOpen, onOpenChat, buttonRef, openRequest = 0 }: P) {
   const [open, setOpen] = useState(false);
   const [host, setHost] = useState<HostState>();
   const [endError, setEndError] = useState<string>();
@@ -71,10 +74,11 @@ export function SessionsMenu({ list, failed, cards, onOpen, buttonRef, openReque
       className="flex-col items-start gap-0"
       onSelect={() => {
         chosen.current = true;
-        onOpen(r.beadId);
+        if (r.chat === undefined) onOpen(r.beadId);
+        else onOpenChat(r.chat, r.title);
       }}
     >
-      <span className="font-semibold">{r.beadId}</span>
+      <span className="font-semibold">{r.chat === undefined ? r.beadId : chatName(r.chat)}</span>
       {r.title && <span className="max-w-full truncate">{r.title}</span>}
       <span className="text-xs text-muted-foreground">
         {r.mode} · {r.exitCode === undefined ? r.since : `Ended (code ${r.exitCode}) · ${startedAgo(r.since)}`}
