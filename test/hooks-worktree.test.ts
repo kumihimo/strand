@@ -1,7 +1,7 @@
 // The hooks for a bead in a git worktree (ADR 0043): real git, a bead list from memory.
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { patchBinding, readBinding, writeBinding, writeHandover } from '../src/core/binding.ts';
 import type { ListedBead } from '../src/core/bd.ts';
@@ -20,6 +20,7 @@ import { buildGateDeps, type TrackDeps } from '../src/hooks/runtime.ts';
 import { onSessionEnd, onSessionStart } from '../src/hooks/session.ts';
 import { onStop } from '../src/hooks/stop.ts';
 import { onPostToolUse } from '../src/hooks/track.ts';
+import { withRealpath } from './fixtures/realpath.ts';
 import { commitFile, git, gitWorkspace, type Workspace } from './fixtures/repo.ts';
 
 const SID = '11111111-1111-4111-8111-111111111111';
@@ -41,6 +42,7 @@ test('parseCalls says in which folder each command of a line runs', () => {
     ['cd "$DIR" && git log; cd /w && git log', ['git log @ ?', 'git log @ /w']],
     ['cd - && git log', ['git log @ ?']],
     ['cd ~/x && git log', ['git log @ ?']],
+    ['cd "C:\\Users\\RUNNER~1\\my app" && git log; git -C C:/PROGRA~1/x status', ['git log @ C:\\Users\\RUNNER~1\\my app', 'git status @ C:/PROGRA~1/x']],
     ['pushd a && git log && popd && git log', ['git log @ a', 'git log @ ?']],
     ['Set-Location -Path C:\\dev\\app; git log', ['git log @ C:\\dev\\app']],
     ['cd /d D:\\x && git log', ['git log @ D:\\x']],
@@ -120,6 +122,20 @@ function deps(beads: ListedBead[], branches: BranchMode = 'worktree'): Deps {
     startArchive: () => {},
     now: () => new Date(),
   }) as Deps;
+}
+
+/** The same for another workspace than the shared one. */
+function depsIn(at: Workspace, beads: ListedBead[], branches?: BranchMode): Deps {
+  return Object.defineProperties(deps(beads, branches), { workspaceRoot: { value: at.ws }, trackerDir: { value: at.tracker } });
+}
+
+/** A workspace whose repo folder is a link to a folder elsewhere. */
+function linkedAway(): { at: Workspace; away: string } {
+  const at = gitWorkspace();
+  const away = join(at.ws, '..', 'away');
+  renameSync(at.repo, away);
+  symlinkSync(away, at.repo);
+  return { at, away: realpathSync(away) };
 }
 
 const bash = (command: string, cwd = own) => ({ session_id: SID, cwd, tool_name: 'Bash', tool_input: { command } });
@@ -279,6 +295,124 @@ test('gate: git checkout of a file that is deleted from disk is no move', async 
   git(own, 'checkout', '-q', '--', 'a.txt');
 });
 
+const WIN = process.platform === 'win32';
+
+test('gate: one folder written in two ways is one folder', { skip: WIN }, async () => {
+  const docs = join(w.ws, 'docs-two');
+  git(w.ws, 'clone', '-q', w.origin, docs);
+  git(docs, 'switch', '-q', '-c', 'me/docs');
+  const link = join(w.ws, '..', 'by-link');
+  symlinkSync(w.ws, link);
+  bind('t-a1b');
+  const d = deps([bead('t-a1b', { labels: ['repo:my app', 'context:docs-two', 'branch:me/open'] })]);
+  assert.equal(await gate(d, 'git commit -m x', docs), undefined);
+  assert.match((await gate(d, `cd "${docs}" && git switch main && cd "${join(link, 'docs-two')}" && git commit -m x`)) ?? 'allowed', /is on main/);
+});
+
+test('gate: a repo folder that is a link to a place outside the workspace is still the repo folder', { skip: WIN }, async () => {
+  const { at: w2, away } = linkedAway();
+  const dir = worktreeDir(w2.ws, 't-a1b');
+  await ensureWorktree(w2.repo, dir, [], assert.fail);
+  writeBinding(w2.tracker, SID, { bead: 't-a1b', approved: true });
+  const d = depsIn(w2, [bead('t-a1b')]);
+  for (const at of [w2.repo, away]) {
+    assert.match((await gate(d, 'git commit -m x', at)) ?? 'allowed', /works in its own git worktree/, at);
+    assert.match((await edit(d, join(at, 'a.txt'))) ?? 'allowed', /works in its own git worktree/, at);
+  }
+  assert.equal(await edit(d, join(dir, 'a.txt')), undefined);
+  // Its merged beads close from the worktree too, whose repo git knows by the other name.
+  commitFile(w2.repo, 'merged.txt', 'm', 'merged (#7)');
+  git(w2.repo, 'push', '-q', 'origin', 'main');
+  const pr = `pr:${w2.origin.replace(/\.git$/, '').split('/').slice(-2).join('/')}#7`;
+  const s = depsIn(w2, [bead('t-b2c', { labels: ['repo:my app', pr] })]);
+  await onSessionStart({ session_id: NEXT, source: 'startup', cwd: dir }, s, {}, { budgetMs: 20_000 });
+  assert.deepEqual(s.calls.filter((c) => c.startsWith('close')).map((c) => c.split(' ')[1]), ['t-b2c']);
+});
+
+test('gate: such a repo folder is closed before the bead has a worktree too, and to a session with no bead', { skip: WIN }, async () => {
+  const { at, away } = linkedAway();
+  const d = depsIn(at, [bead('t-a1b')]);
+  const bindIn = (id?: string) => writeBinding(at.tracker, SID, id ? { bead: id, approved: true } : { none: true });
+  bindIn('t-a1b');
+  for (const dir of [at.repo, away]) {
+    assert.match((await gate(d, 'git commit -m x', dir)) ?? 'allowed', /Run strand worktree t-a1b/, dir);
+    assert.match((await edit(d, join(dir, 'new.txt'))) ?? 'allowed', /Run strand worktree t-a1b/, dir);
+  }
+  const outside = join(at.ws, '..', 'outside');
+  mkdirSync(outside);
+  assert.equal(await gate(d, 'git commit -m x', outside), undefined);
+  assert.equal(await edit(d, join(outside, 'x')), undefined);
+  bindIn();
+  assert.match((await gate(d, 'git commit -m x', at.repo)) ?? 'allowed', /this session has no bead/);
+  assert.match((await gate(d, 'git switch -c me/x', at.repo)) ?? 'allowed', /this session has none/);
+  // GitButler mode refuses nothing here, as before.
+  const butler = depsIn(at, [bead('t-a1b')], 'gitbutler');
+  assert.equal(await gate(butler, 'git commit -m x', at.repo), undefined);
+  bindIn('t-a1b');
+  for (const dir of [at.repo, away]) {
+    assert.equal(await gate(butler, 'git commit -m x', dir), undefined);
+    assert.equal(await edit(butler, join(dir, 'new.txt')), undefined);
+  }
+});
+
+test('gate: the free folders are looked up only for an edit that would be refused, and each once', { skip: WIN }, async () => {
+  const temps = ['/net/one', '/net/two'];
+  const run = (d: Deps) => withRealpath((p, real) => real(p), async () => void (await edit(d, join(w.ws, 'notes.md'))));
+  const d = (branches: BranchMode) => Object.assign(deps([bead('t-a1b')], branches), { tmpDirs: temps, home: '/net/home' });
+  bind('t-a1b');
+  for (const mode of ['worktree', 'gitbutler'] as const) assert.deepEqual((await run(d(mode))).filter((p) => p.startsWith('/net')), [], mode);
+  bind();
+  const asked = await run(d('worktree'));
+  // `/tmp/...` is free by its text, and nothing is looked up then.
+  assert.deepEqual(join(w.ws).startsWith('/tmp/') ? asked : [], []);
+  const other = await withRealpath((p, real) => real(p), async () => assert.match((await edit(d('worktree'), '/srv/none/a.txt')) ?? 'allowed', /No bead/));
+  for (const p of [...temps, '/net/home/.claude', '/srv/none/a.txt']) assert.equal(other.filter((x) => x === p).length, 1, p);
+});
+
+test('gate: a temp folder that is a root or no absolute path frees nothing', async () => {
+  bind();
+  const real = WIN ? [] : ['/proc/self/root'].filter((p) => process.platform === 'linux' && realpathSync(p) === '/');
+  for (const t of ['/', '.', '', 'tmp', '..', 'C:\\', 'c:/', 'C:', ...real]) {
+    const d = Object.assign(deps([]), { tmpDirs: [t] });
+    for (const f of ['/srv/none/a.txt', 'C:\\srv\\a.txt', 'tmp/a.txt', './a.txt']) assert.match((await edit(d, f)) ?? 'allowed', /No bead is bound/, `${t} ${f}`);
+  }
+});
+
+test('SessionStart looks a repo up once, only when its folder is a link, and not after its time is over', { skip: WIN }, async () => {
+  const at = gitWorkspace();
+  const names = Array.from({ length: 12 }, (_, i) => `r${i}`);
+  for (const n of names) {
+    mkdirSync(join(at.ws, '..', 'far', n), { recursive: true });
+    symlinkSync(join(at.ws, '..', 'far', n), join(at.ws, n));
+  }
+  mkdirSync(join(at.ws, 'plain'));
+  const beads = [...names, ...names, 'plain', 'gone'].map((n, i) => bead(`t-x${i}`, { labels: [`repo:${n}`, 'branch:me/none'] }));
+  const asked = async (ms: number, budgetMs: number) => {
+    const slow = (p: string, real: (p: string) => string) => {
+      if (names.some((n) => p === join(at.ws, n))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+      return real(p);
+    };
+    const all = await withRealpath(slow, () => onSessionStart({ session_id: NEXT, source: 'startup', cwd: at.repo }, depsIn(at, beads), {}, { budgetMs }));
+    return all.filter((p) => [...names, 'plain', 'gone'].some((n) => p === join(at.ws, n)));
+  };
+  writeBinding(at.tracker, NEXT, {});
+  assert.deepEqual((await asked(0, 20_000)).sort(), names.map((n) => join(at.ws, n)).sort());
+  assert.ok((await asked(60, 100)).length <= 3);
+});
+
+test('gate: the temp folder and ~/.claude are free to edit under each of their names', { skip: process.platform !== 'linux' }, async () => {
+  const box = realpathSync(join(w.ws, '..'));
+  for (const n of ['scratch', 'dotfiles']) mkdirSync(join(box, n), { recursive: true });
+  symlinkSync(join(box, 'scratch'), join(box, 'SCRATC~1'));
+  symlinkSync(join(box, 'dotfiles'), join(w.ws, '.claude')); // HOME is the workspace here
+  bind();
+  const d = Object.assign(deps([]), { tmpDirs: [join(box, 'SCRATC~1')] });
+  // What starts with /tmp/ is always free. This is another way to write it, which that rule does not see.
+  const named = (...parts: string[]) => join('/proc/self/root', box, ...parts);
+  for (const f of [named('scratch', 'new.txt'), named('dotfiles', 'memory.md')]) assert.equal(await edit(d, f), undefined, f);
+  for (const f of [named('other.txt'), named('scratch2', 'x')]) assert.match((await edit(d, f)) ?? 'allowed', /No bead is bound/, f);
+});
+
 test('gate: a session with no bead makes no branch or commit in the workspace when the setting is worktree', async () => {
   bind();
   const d = deps([]);
@@ -364,11 +498,23 @@ test('/clear: the new session keeps the folder its predecessor began in', async 
   assert.equal((entryFor(w.tracker, b) as { cwd?: string }).cwd, own);
 });
 
+test('/clear: the handover is found when the next session names the folder in another way', { skip: WIN }, async () => {
+  const sid = '99999999-9999-4999-8999-999999999999';
+  const link = join(w.ws, '..', 'own-link');
+  symlinkSync(own, link);
+  writeHandover(w.tracker, { cwd: own, bead: 't-a1b', at: new Date().toISOString() });
+  await onSessionStart({ session_id: sid, source: 'clear', cwd: link }, deps([bead('t-a1b')]), {});
+  assert.equal(readBinding(w.tracker, sid).bead, 't-a1b');
+  assert.ok(sessionsIn(w.tracker, own).includes(sid), 'and the session is known to be in the worktree');
+});
+
 test('SessionStart in a worktree closes the merged beads of its repo, and reports drift without asking but', async () => {
   commitFile(w.repo, 'merged.txt', 'm', 'merged (#7)');
   git(w.repo, 'push', '-q', 'origin', 'main');
-  const url = git(w.repo, 'remote', 'get-url', 'origin');
-  const [owner, repo] = url.replace(/\.git$/, '').split(/[\\/]/).slice(-2);
+  // A URL, as every forge has: a Windows path with backslashes names no owner/repo.
+  const url = `file://${WIN ? '/' : ''}${w.origin.replaceAll('\\', '/')}`;
+  git(w.repo, 'remote', 'set-url', 'origin', url);
+  const [owner, repo] = url.replace(/\.git$/, '').split('/').slice(-2);
   const d = deps([bead('t-b2c', { labels: ['repo:my app', `pr:${owner}/${repo}#7`] }), bead('t-z9z', { labels: ['repo:elsewhere', `pr:${owner}/${repo}#7`] })]);
   patchBinding(w.tracker, SID, { bead: undefined });
   const r = await onSessionStart({ session_id: SID, source: 'startup', cwd: own }, d, {}, { budgetMs: 20_000 });

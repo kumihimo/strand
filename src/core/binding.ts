@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { folderKey } from './folders.ts';
 import { assertSafeSegment } from './sessions.ts';
 import { removeState, stateDir, stateEntries, stateFile } from './state.ts';
 
@@ -155,9 +156,9 @@ export function unbindBead(trackerDir: string, beadId: string): { unbound: numbe
 /** What SessionEnd leaves on `/clear` for the next session in the same folder. */
 export type Handover = { cwd: string; bead: string; epic?: string; at: string; from?: string };
 
-/** One handover per folder: `handover-<first 12 hex of sha256 of the lower-cased, forward-slashed cwd>.json`. */
+/** One handover per folder, however it is written: `handover-<first 12 hex of sha256 of its real path, lower-cased and forward-slashed>.json`. */
 function handoverName(cwd: string): string {
-  const key = createHash('sha256').update(cwd.toLowerCase().replace(/\\/g, '/')).digest('hex').slice(0, 12);
+  const key = createHash('sha256').update(folderKey(cwd).toLowerCase().replace(/\\/g, '/')).digest('hex').slice(0, 12);
   return `${HANDOVER}${key}.json`;
 }
 

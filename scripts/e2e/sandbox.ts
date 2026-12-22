@@ -97,6 +97,24 @@ export function sandbox(extra: NodeJS.ProcessEnv = {}): Sandbox {
   return { box, home, ws, configDir, profile, marker, env };
 }
 
+/** A claude that prints 200 lines, then one line for each key it reads and each new size. Its pid goes to the marker. */
+export function standIn(s: Sandbox): void {
+  const script = path.join(s.box, 'stand-in.mjs');
+  writeFileSync(
+    script,
+    `import { writeFileSync } from 'node:fs';
+if (process.argv.includes('--version')) { console.log('2.0.0 (Claude Code)'); process.exit(0); }
+writeFileSync(${JSON.stringify(s.marker)}, String(process.pid));
+for (let i = 1; i <= 200; i++) console.log('LINE-' + i);
+process.stdin.setRawMode(true);
+process.stdin.on('data', (d) => console.log('KEY-' + d.toString('hex')));
+process.stdout.on('resize', () => console.log('SIZE-' + process.stdout.columns + 'x' + process.stdout.rows));
+`,
+  );
+  writeFileSync(path.join(s.box, 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@"\n`);
+  chmodSync(path.join(s.box, 'claude'), 0o755);
+}
+
 /** Seed the demo workspace and return the id of its bead in Build, which a session can start on. */
 export async function seedBuildBead(s: Sandbox): Promise<string> {
   const seeded = await run(process.execPath, [path.join(ROOT, 'scripts', 'seed-demo.ts'), s.ws], s.env);

@@ -1,6 +1,6 @@
 /**
- * The layout of the bead detail. `details` and `panel`: true = collapsed. `wide`: the drawer takes 80% of
- * the view's height, so the terminal has room. The state applies to every bead.
+ * The layout of the bead detail. `details` and `panel`: true = collapsed. `wide`: the drawer is as
+ * tall as it can be (lib/size.ts), so the terminal has room. The state applies to every bead.
  */
 export type Drawers = { details: boolean; panel: boolean; wide: boolean };
 export type Drawer = keyof Drawers;

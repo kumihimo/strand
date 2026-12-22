@@ -1,15 +1,18 @@
 // SessionStart (bash `on_start` and `on_sweep`, plus archiving, the /clear handover and the bead context)
 // and SessionEnd (record the end; leave a handover on /clear).
+import { lstatSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { SCOPE_ENV } from '../core/chats.ts';
 import { clearHandover, patchBinding, readBinding, readHandover, writeHandover } from '../core/binding.ts';
 import type { Binding } from '../core/binding.ts';
 import type { ListedBead } from '../core/bd.ts';
 import { branchesOf, prsOf, repoOf } from '../core/facts.ts';
 import { assertSafeSegment, beadForSession, beganIn, recordEnd, recordStart } from '../core/sessions.ts';
-import { repoFolderOf } from '../core/folders.ts';
+import { folderKeys, realFolder, repoFolderOf, sameFolder, sameRepoName } from '../core/folders.ts';
+import { isSafeRepoName } from '../core/naming.ts';
 import { usesWorktrees, worktreeAt } from '../core/worktree.ts';
 import type { Snapshot } from '../core/snapshot.ts';
-import { bound, describeBead, ensureIndexed, findBead, isBead, logError, mergeOf, sameFolder, stageChangeLine, titleOf } from './common.ts';
+import { bound, describeBead, ensureIndexed, findBead, isBead, logError, mergeOf, stageChangeLine, titleOf } from './common.ts';
 import type { HookDeps, HookResult } from './common.ts';
 import { leave } from '../core/presence.ts';
 import { markPresent } from './needs-you.ts';
@@ -127,13 +130,38 @@ function adoptHandover(deps: HookDeps, sid: string, cwd: string, b: Binding): Bi
   return patchBinding(deps.trackerDir, sid, { bead: h.bead, epic: h.epic, handoverFrom: h.from });
 }
 
-/** A bead the sweep may check from this folder: its `repo:` label is the folder's name (a worktree counts as its repo), or it has none. */
-function sweptHere(b: ListedBead, cwd: string): boolean {
-  const repo = repoOf(b);
-  if (repo === undefined) return true;
+const isLink = (file: string): boolean => {
+  try {
+    return lstatSync(file).isSymbolicLink(); // a junction too
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Whether the sweep may check a bead from this folder: its `repo:` label is the folder's name (a worktree counts as its
+ * repo), or it has none. The folder may have another name than the label: a short Windows name, or the repo folder in the
+ * workspace is a link to it. Each name is looked up once, and none after `deadline`, since a link may lead to a share that is away.
+ */
+function sweptFrom(cwd: string, workspaceRoot: string, deadline: number): (b: ListedBead) => boolean {
+  const folder = repoFolderOf(cwd);
   // Either separator: the hook input carries a Windows path on Windows and a POSIX one elsewhere.
-  const folder = repoFolderOf(cwd).replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
-  return process.platform === 'win32' ? repo.toLowerCase() === folder.toLowerCase() : repo === folder;
+  const written = folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
+  const real = basename(realFolder(folder));
+  const key = folderKeys();
+  const links = new Map<string, boolean>();
+  return (b) => {
+    const repo = repoOf(b);
+    if (repo === undefined || sameRepoName(repo, written) || sameRepoName(repo, real)) return true;
+    let here = links.get(repo);
+    if (here === undefined) {
+      if (Date.now() >= deadline) return false;
+      const dir = join(workspaceRoot, repo);
+      here = isSafeRepoName(repo) && isLink(dir) && sameFolder(folder, dir, process.platform, key);
+      links.set(repo, here);
+    }
+    return here;
+  };
 }
 
 /**
@@ -143,8 +171,9 @@ function sweptHere(b: ListedBead, cwd: string): boolean {
  * Each close is in the snapshot afterwards, so the title shows DONE. Lines go into `said` as they happen.
  */
 async function sweep(deps: HookDeps, sid: string, cwd: string, s: Snapshot, said: string[], deadline: number): Promise<void> {
+  const here = sweptFrom(cwd, deps.workspaceRoot, deadline);
   const open = [...s.beads.values()].filter(
-    (b) => b.status !== 'closed' && (branchesOf(b.labels).length > 0 || prsOf(b.labels).length > 0) && sweptHere(b, cwd),
+    (b) => b.status !== 'closed' && (branchesOf(b.labels).length > 0 || prsOf(b.labels).length > 0) && here(b),
   );
   const repo = open.some((b) => prsOf(b.labels).length > 0) ? await deps.remoteRepo(cwd) : undefined;
   const numbers = [...new Set(open.flatMap((b) => prsOf(b.labels).filter((p) => `${p.owner}/${p.repo}` === repo).map((p) => p.number)))];

@@ -60,7 +60,7 @@ const TerminalPane = lazy(() => import('../components/TerminalPane.tsx').then((m
 const POLL_MS = 15_000;
 
 /** The drawer's edge, and its outline when F6 puts focus on it. */
-const frame = 'border-t outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring';
+const frame = '@container border-t focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring';
 
 type P = {
   id: string;
@@ -164,14 +164,15 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
   const termOpen = liveBeadIds(terminals?.terminals ?? []).has(id);
   return (
     <section ref={section} tabIndex={-1} className={`detail ${frame}`} aria-label={`Bead ${id}: ${data.title}`}>
-      <div className="panelbar border-b bg-card">
-        <div className="pbinfo">
+      {/* Too narrow for both, the open drawer keeps its buttons: the bead's id and title are right under them. */}
+      <div className={cn('panelbar border-b bg-card', !drawers.panel && '@max-[380px]:px-2!')}>
+        <div className={cn('pbinfo', !drawers.panel && '@max-[380px]:hidden!')}>
           <span className="font-mono text-xs leading-6">{data.id}</span>
           {termOpen && <SessionLight state="terminal" label="Terminal open" />}
           <span className="pbtitle text-xs font-medium" title={data.title}>{data.title}</span>
           <Pill>stage: {stageLabel(data.stage)}</Pill>
         </div>
-        <div className="pbtools">
+        <div className="pbtools ml-auto">
           {data.pr && <PrButton pr={data.pr} label="Open PR" onError={onError} />}
           {!drawers.panel && !drawers.details && (
             <Button ref={hideBtn} type="button" variant="outline" size="xs" aria-expanded aria-controls={leftId} onClick={() => toggleDrawer('details')}>
@@ -180,7 +181,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
           )}
           {/* Hide details gives the session the width. This gives the drawer the height. */}
           {!drawers.panel && (
-            <Hint text={drawers.wide ? 'Give the page its normal height back' : 'Give this drawer 80% of the view'}>
+            <Hint text={drawers.wide ? 'Give this drawer the height it had' : 'Make this drawer as tall as it can be'}>
               <Button type="button" variant="outline" size="xs" aria-pressed={drawers.wide} onClick={() => toggleDrawer('wide')}>
                 {drawers.wide ? 'Shrink' : 'Expand'}
               </Button>

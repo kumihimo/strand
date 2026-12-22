@@ -286,7 +286,8 @@ const CD_FLAG = /^(-[LPe@]+|--|-path|-literalpath|\/d)$/i;
 
 // The folders after one more step. An absolute folder is known whatever came before it.
 function step(dirs: string[] | undefined, to: string | undefined): string[] | undefined {
-  if (!to || to.startsWith('-') || /[$`~*?%]/.test(to)) return undefined;
+  // A ~ is the home folder at the start only: a short Windows name has one later (C:\Users\RUNNER~1).
+  if (!to || to.startsWith('-') || /^~|[$`*?%]/.test(to)) return undefined;
   if (/^([A-Za-z]:)?[\\/]/.test(to)) return [to];
   return dirs && [...dirs, to];
 }

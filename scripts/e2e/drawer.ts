@@ -10,14 +10,14 @@
  * and dark, wide and narrow. Needs a display, bd on PATH and git. The sandbox is removed on a pass and kept on a
  * failure.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { LEAVE_DRAFT } from '../../ui/src/lib/route.ts';
 import { readHostFile } from '../../src/host/hostfile.ts';
 import { hostDir, hostFile } from '../../src/host/paths.ts';
-import { ROOT, api, fail, launchApp, quitApp, run, sandbox, stopHost, until, type Launched, type Sandbox } from './sandbox.ts';
+import { ROOT, api, fail, launchApp, quitApp, run, sandbox, standIn, stopHost, until, type Launched } from './sandbox.ts';
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 640, height: 800 };
@@ -42,24 +42,6 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.evaluate(() => void document.documentElement.classList.remove('dark'));
   await page.setViewportSize(WIDE);
   await page.waitForTimeout(300);
-}
-
-/** A claude that prints 200 lines, then one line for each key it reads and each new size. Its pid goes to the marker. */
-function standIn(s: Sandbox): void {
-  const script = path.join(s.box, 'stand-in.mjs');
-  writeFileSync(
-    script,
-    `import { writeFileSync } from 'node:fs';
-if (process.argv.includes('--version')) { console.log('2.0.0 (Claude Code)'); process.exit(0); }
-writeFileSync(${JSON.stringify(s.marker)}, String(process.pid));
-for (let i = 1; i <= 200; i++) console.log('LINE-' + i);
-process.stdin.setRawMode(true);
-process.stdin.on('data', (d) => console.log('KEY-' + d.toString('hex')));
-process.stdout.on('resize', () => console.log('SIZE-' + process.stdout.columns + 'x' + process.stdout.rows));
-`,
-  );
-  writeFileSync(path.join(s.box, 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@"\n`);
-  chmodSync(path.join(s.box, 'claude'), 0o755);
 }
 
 const drawer = (page: Page, id: string) => page.locator(`section.detail[aria-label^="Bead ${id}:"]`);
@@ -371,6 +353,22 @@ async function checkDetails(c: Ctx): Promise<void> {
       order.push(await pane());
     }
     if (order.join() !== 'page,drawer,chat') fail(`F6 goes ${order.join()}`);
+    // A pane that gets the focus itself has an outline, in each theme.
+    for (const theme of ['light', 'dark', 'dark contrast']) {
+      const bare = await page.evaluate((t) => {
+        document.documentElement.className = t;
+        return ['.pagecol > main', '.pagecol > .detail', '.chatpane'].filter((q) => {
+          const el = document.querySelector<HTMLElement>(q)!;
+          el.focus();
+          const s = getComputedStyle(el);
+          return document.activeElement !== el || s.outlineStyle !== 'solid' || parseFloat(s.outlineWidth) < 2;
+        });
+      }, theme);
+      if (bare.length) fail(`${theme}: no focus outline on ${bare.join(', ')}`);
+      await page.locator('.pagecol > main').focus();
+      if (process.env.STRAND_E2E_SHOTS) await page.screenshot({ path: path.join(process.env.STRAND_E2E_SHOTS, `focus-page-${theme.split(' ').at(-1)}.png`) });
+    }
+    await page.evaluate(() => void (document.documentElement.className = 'light'));
     await page.getByRole('button', { name: 'Close the chat panel' }).click();
     return `the drawer is a named region, opening it is announced, F6 goes ${order.join(', ')}, and a terminal keeps F6`;
   });

@@ -10,8 +10,8 @@ import type { ListedBead } from '../core/bd.ts';
 import { beadIdsIn, branchesOf, isContainerType, planApprovedAt, prsOf } from '../core/facts.ts';
 import { findBead } from '../core/snapshot.ts';
 import type { Snapshot } from '../core/snapshot.ts';
-import { insideFolder, linkedWorktree, repoFolderOf, repoTop, resolveFrom, sameFolder } from '../core/folders.ts';
-import { repoOf } from '../core/naming.ts';
+import { folderKeys, insideFolder, isBelowRoot, linkedWorktree, repoFolderOf, repoTop, resolveFrom, writtenInside } from '../core/folders.ts';
+import { isSafeRepoName, repoOf } from '../core/naming.ts';
 import { beadMode, defaultBranchText, existingWorktree, usesWorktrees, worktreeOf, worktreesRoot } from '../core/worktree.ts';
 import { branchChange, commitMessage, commits, headMove, newBranch, pushedTo } from './git-args.ts';
 import { GLOBAL_VALUE_FLAGS, UPDATE_VALUE_FLAGS, flagValue, flagValues, parseCalls, positional, type Call } from './parse.ts';
@@ -30,6 +30,8 @@ function deny(reason: string): never {
 const STACK_FLAGS = ['-A', '--above', '-B', '--below'];
 const MESSAGE_FLAGS = ['-m', '--message'];
 
+type Move = { to: string; made: boolean } | null;
+
 /** One hook call: the input, the deps, and the binding and snapshot, each read at most once. */
 class Gate {
   input: GateInput;
@@ -39,7 +41,9 @@ class Gate {
   #manager: boolean | undefined;
   #worktree: string | undefined;
   /** By repo folder: the branch an earlier command of this line makes or switches to, which git does not know yet. Null: it cannot be told. */
-  readonly moved = new Map<string, { to: string; made: boolean } | null>();
+  readonly #moved = new Map<string, Move>();
+  /** What a folder is compared by, looked up once in this call. */
+  readonly key = folderKeys();
 
   constructor(input: GateInput, deps: GateDeps) {
     this.input = input;
@@ -90,6 +94,31 @@ class Gate {
     if (this.worktree()) return true;
     const bead = await this.bead(id);
     return bead !== undefined && beadMode(this.deps, bead) === 'worktree';
+  }
+
+  moved(repo: string): Move | undefined {
+    return this.#moved.get(this.key(repo));
+  }
+
+  setMoved(repo: string, move: Move): void {
+    this.#moved.set(this.key(repo), move);
+  }
+
+  inside(child: string, parent: string): boolean {
+    return insideFolder(child, parent, this.key);
+  }
+
+  /** In the workspace, also by its text only (a repo folder there may be a link out of it), or where the bead's repo folder leads. */
+  async inWorkspace(p: string): Promise<boolean> {
+    const root = this.deps.workspaceRoot;
+    if (writtenInside(p, root) || this.inside(p, root)) return true;
+    const own = this.worktree();
+    const main = own && linkedWorktree(own)?.main;
+    if (main) return this.inside(p, main);
+    const id = this.bound();
+    const bead = isBead(id) ? await this.bead(id) : undefined;
+    const repo = bead && repoOf(bead);
+    return !!repo && isSafeRepoName(repo) && this.inside(p, join(root, repo));
   }
 
   /** The folder git answers from for the bound bead: every worktree of a repo knows all its branches. */
@@ -183,9 +212,21 @@ function under(p: string, dir: string): boolean {
   return d !== '' && p.startsWith(d + '/');
 }
 
-/** Memory, plans, hooks and scratch files are not project work. */
+/** Memory, plans, hooks and scratch files are not project work. A temp folder that is a whole drive, or relative, is a mistake. */
+const freeFolders = (g: Gate): string[] => [...new Set([`${g.deps.home}/.claude`, ...g.deps.tmpDirs])].filter(isBelowRoot);
+
+/** The file is in one of them by its text. */
 function exempt(g: Gate, p: string): boolean {
-  return under(p, `${g.deps.home}/.claude`) || g.deps.tmpDirs.some((d) => under(p, d)) || p.includes('/appdata/local/temp/') || p.startsWith('/tmp/');
+  return freeFolders(g).some((d) => under(p, d)) || p.includes('/appdata/local/temp/') || p.startsWith('/tmp/');
+}
+
+/**
+ * Refuse the edit, unless the file is in a free folder by another name: TEMP is often a short path on Windows, and
+ * ~/.claude may be a link. Looked up only here, so an edit that is allowed anyway never waits for a folder that is away.
+ */
+function denyEdit(g: Gate, raw: string, reason: string): void {
+  if (raw !== '' && freeFolders(g).some((d) => isBelowRoot(g.key(d)) && g.inside(resolveFrom(g.cwd, raw), d))) return;
+  deny(reason);
 }
 
 /** bash `gate_edit`, plus the Specify rule: a bead whose plan is not approved edits only docs/rfc and docs/adr. */
@@ -195,10 +236,12 @@ async function gateEdit(g: Gate): Promise<void> {
   const p = lower(raw);
   if (raw && usesWorktrees(g.deps) && isBead(g.bound())) await gateEditPlace(g, resolveFrom(g.cwd, raw));
   if (exempt(g, p)) return;
-  if (g.manager()) deny(NO_EDITS);
+  if (g.manager()) return denyEdit(g, raw, NO_EDITS);
   const b = g.binding();
   if (!g.bound()) {
-    deny(
+    return denyEdit(
+      g,
+      raw,
       "No bead is bound to this session. Plan the work with a 'Bead: <id>', 'Bead: new' or 'Bead: none' line and have the user approve it, or confirm a bead with the user and run 'bd update <id> --claim', then retry. If the user said no bead is needed, run 'strand none'.",
     );
   }
@@ -208,7 +251,9 @@ async function gateEdit(g: Gate): Promise<void> {
   const bead = await g.deps.show(b.bead);
   if (bead.status === 'closed') return; // closed elsewhere: never deny edits forever
   if (planApprovedAt(bead.notes) === undefined) {
-    deny(
+    return denyEdit(
+      g,
+      raw,
       `Bead ${b.bead} is in Specify. Write the spec to the bead (bd update -d, --acceptance, --design-file), then stop: the engineer approves it with Approve spec in the cockpit or /strand:approve ${b.bead}, or in a plan that carries the line \`Bead: ${b.bead}\`. File edits wait for that.`,
     );
   }
@@ -218,17 +263,17 @@ async function gateEdit(g: Gate): Promise<void> {
 /** New (ADR 0043): a bead in a worktree is edited there, not in its repo folder or in another bead's worktree. */
 async function gateEditPlace(g: Gate, file: string): Promise<void> {
   const own = g.worktree();
-  if (own && insideFolder(file, own)) return;
+  if (own && g.inside(file, own)) return;
   const { workspaceRoot } = g.deps;
-  // Cheap first: a file outside the workspace is nobody's worktree.
-  if (!insideFolder(file, workspaceRoot)) return;
   const id = g.bound()!;
   // Files only, so a GitButler bead's edits cost no bd call here.
   if (g.deps.branches !== 'worktree' && worktreeOf(g.deps, id) === undefined) return;
+  // A file outside the workspace is nobody's worktree.
+  if (!(await g.inWorkspace(file))) return;
   const bead = await g.bead(id);
   if (!bead || bead.status === 'closed' || beadMode(g.deps, bead) !== 'worktree') return;
   const repo = repoOf(bead);
-  if (!insideFolder(file, worktreesRoot(workspaceRoot)) && !(repo && insideFolder(file, join(workspaceRoot, repo)))) return;
+  if (!g.inside(file, worktreesRoot(workspaceRoot)) && !(repo && g.inside(file, join(workspaceRoot, repo)))) return;
   deny(own ? `Bead ${bead.id} works in its own git worktree, ${own}. Edit the file there.` : noWorktree(bead.id));
 }
 
@@ -360,7 +405,7 @@ async function gateWorktree(g: Gate, args: string[], dir: string | undefined): P
   for (const name of push?.writes ?? []) await gateName(g, name);
 
   const { workspaceRoot, trackerDir } = g.deps;
-  if (dir === undefined || !insideFolder(dir, workspaceRoot) || sameFolder(dir, workspaceRoot) || insideFolder(dir, trackerDir)) return;
+  if (dir === undefined || !(await g.inWorkspace(dir)) || g.key(dir) === g.key(workspaceRoot) || g.inside(dir, trackerDir)) return;
   const adds = commits(args);
   const branches = make !== undefined || (change !== undefined && 'make' in change);
   const id = g.bound();
@@ -391,17 +436,17 @@ async function gateWorktree(g: Gate, args: string[], dir: string | undefined): P
   const mine = branchesOf(bead?.labels ?? []);
   const key = elsewhere ? (repoTop(dir) ?? dir) : own;
   if (move) {
-    if (key === undefined || !insideFolder(dir, key)) return;
-    if (move === 'unknown') g.moved.set(key, null);
+    if (key === undefined || !g.inside(dir, key)) return;
+    if (move === 'unknown') g.setMoved(key, null);
     else if (mine.includes(move.to) || (!/[~^]|@\{/.test(move.to) && (await g.deps.refExists(key, move.to)))) // `x~1` is a commit, not branch x
-      g.moved.set(key, { to: move.to, made: false });
+      g.setMoved(key, { to: move.to, made: false });
     else if (move.mayBeFile && (existsSync(resolveFrom(dir, move.to)) || (await g.deps.isTracked?.(dir, move.to)))) return; // a file, perhaps deleted from disk
-    else g.moved.set(key, null);
+    else g.setMoved(key, null);
     return;
   }
   if (elsewhere) return gateOtherRepo(g, { make: make?.name, adds: adds && guarded, dir, key: key!, base, trunk });
   if (!own) deny(noWorktree(id));
-  if (!insideFolder(dir, own)) deny(`Bead ${id} works in its own git worktree, ${own}. Run git there (git -C "${own}" ...), not in ${dir}.`);
+  if (!g.inside(dir, own)) deny(`Bead ${id} works in its own git worktree, ${own}. Run git there (git -C "${own}" ...), not in ${dir}.`);
   if (change && 'make' in change) deny(`Make the branch with git switch --no-track -c ${change.make} ${base}, so it is labelled on its bead.`);
   if (change) {
     if (change.from === undefined) deny(`Rename a branch by its full name (git branch -m <old-name> ${change.rename}), so its bead label follows.`);
@@ -418,10 +463,10 @@ async function gateWorktree(g: Gate, args: string[], dir: string | undefined): P
     if (!plain && (await beadOfBranch(g, start.replace(/^origin\//, ''))) === undefined) {
       deny(`Start the branch from ${base}, or stack it on a branch that belongs to a bead: '${start}' has no bead with label branch:${start}.`);
     }
-    g.moved.set(own, { to: make.name, made: true });
+    g.setMoved(own, { to: make.name, made: true });
     return;
   }
-  const moved = g.moved.get(own);
+  const moved = g.moved(own);
   if (moved?.made) return;
   if (moved === null) deny(TWO_COMMANDS);
   const on = moved ? moved.to : await g.deps.currentBranch?.(own);
@@ -437,18 +482,18 @@ const TWO_COMMANDS = 'This line moves to another commit or branch before it comm
 /** A repo of the workspace that is neither the bead's own, in any worktree of it, nor in the worktrees folder: a docs repo, or a `context:` folder. */
 function isOtherRepo(g: Gate, bead: ListedBead | undefined, dir: string): boolean {
   const { workspaceRoot } = g.deps;
-  if (insideFolder(dir, worktreesRoot(workspaceRoot))) return false;
+  if (g.inside(dir, worktreesRoot(workspaceRoot))) return false;
   const own = g.worktree();
   const repo = bead && repoOf(bead);
   const home = (own && linkedWorktree(own)?.main) ?? (repo && join(workspaceRoot, repo));
-  return !!home && !insideFolder(dir, home) && !insideFolder(repoFolderOf(dir), home);
+  return !!home && !g.inside(dir, home) && !g.inside(repoFolderOf(dir), home);
 }
 
 /** Work in another repo gets no label and no worktree. Its default branch still changes only by a PR. */
 async function gateOtherRepo(g: Gate, c: { make?: string; adds: boolean; dir: string; key: string; base: string; trunk: string }): Promise<void> {
-  if (c.make !== undefined) g.moved.set(c.key, { to: c.make, made: true });
+  if (c.make !== undefined) g.setMoved(c.key, { to: c.make, made: true });
   if (!c.adds) return;
-  const moved = g.moved.get(c.key);
+  const moved = g.moved(c.key);
   if (moved === null) deny(TWO_COMMANDS);
   if ((moved ? moved.to : await g.deps.currentBranch?.(c.key)) === c.trunk) {
     deny(`${c.dir} is on ${c.trunk}, which changes only when a PR merges. Make a branch first: git switch --no-track -c <username>/<topic> ${c.base}.`);

@@ -119,7 +119,7 @@ export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, c
 
   const command = chat.kind && ['strand manage', ...manageArgs({ kind: chat.kind, scope })].join(' ');
   return (
-    <aside ref={aside} tabIndex={-1} aria-labelledby={heading} className={cn('session chatpane border-l bg-muted text-sm outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-[900px]:border-t max-[900px]:border-l-0', collapsed && 'chatbar')}>
+    <aside ref={aside} tabIndex={-1} aria-labelledby={heading} className={cn('session chatpane border-l bg-muted text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-[900px]:border-t max-[900px]:border-l-0', collapsed && 'chatbar')}>
       <div className={cn('flex items-center gap-2', !collapsed && 'mb-2')}>
         <h3 id={heading} className="min-w-0 flex-1 truncate font-semibold" title={name}>{name}</h3>
         {collapsed && (

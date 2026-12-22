@@ -246,7 +246,7 @@ test('every table goes through DataTable, whose columns must sort', () => {
   const cells = /^import \{ (?:TableCell|TableRow)(?:, (?:TableCell|TableRow))* \} from '[./]+components\/ui\/table\.tsx';$/;
   const found = files
     .filter((f) => !may.includes(f))
-    .flatMap((f) => readFileSync(path.join(UI, f), 'utf8').split('\n').filter((l) => raw.test(l) && !cells.test(l)).map((l) => `${f}: ${l.trim()}`));
+    .flatMap((f) => readFileSync(path.join(UI, f), 'utf8').split(/\r?\n/).filter((l) => raw.test(l) && !cells.test(l)).map((l) => `${f}: ${l.trim()}`));
   assert.deepEqual(found, []);
 });
 

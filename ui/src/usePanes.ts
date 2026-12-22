@@ -3,7 +3,8 @@ import { nextPane, type Pane } from './lib/drawer.ts';
 
 const PANES: Record<Pane, string> = { page: '.pagecol > main', drawer: '.pagecol > .detail', chat: '.chatpane' };
 const names = Object.keys(PANES) as Pane[];
-const paneOf = (el: Element): Pane | undefined => names.find((n) => el.closest(PANES[n]));
+/** The edge of a pane counts as the pane. */
+const paneOf = (el: Element): Pane | undefined => (el.closest('[data-edge="drawer"]') ? 'drawer' : el.closest('[data-edge^="chat"]') ? 'chat' : names.find((n) => el.closest(PANES[n])));
 
 /**
  * F6 and Shift+F6 move focus between the page, the bead drawer and the chat, to where focus last was in each. In a
@@ -15,8 +16,8 @@ export function usePanes(): void {
     const onFocus = (e: FocusEvent) => {
       const el = e.target;
       const pane = el instanceof HTMLElement ? paneOf(el) : undefined;
-      // Not a terminal: F6 would go in and not come out.
-      if (pane && !(el as HTMLElement).closest('.xterm')) last.set(pane, el as HTMLElement);
+      // Not a terminal: F6 would go in and not come out. Not the edge: it is beside the pane, not in it.
+      if (pane && !(el as HTMLElement).closest('.xterm, .paneedge')) last.set(pane, el as HTMLElement);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'F6' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;

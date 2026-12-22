@@ -30,6 +30,13 @@ function rules(): string[] {
   const box = (e: Element) => e.getBoundingClientRect();
   const seen = (e: Element) => box(e).width > 1 && box(e).height > 1 && e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !e.closest('[inert]');
   const name = (b: Element) => b.getAttribute('aria-label') ?? b.textContent!.trim();
+  // The title bar drags the window and holds its buttons: no control over it can be pressed.
+  const header = document.querySelector('.appbar');
+  const over = document.querySelector('[role="dialog"][data-state="open"]');
+  if (header && over) {
+    if (box(over).top < box(header).bottom - 0.5) out.push(`the dialog starts ${Math.round(box(header).bottom - box(over).top)} px over the title bar`);
+    if (box(over).bottom > innerHeight + 0.5) out.push('the dialog ends below the window');
+  }
   const modal = document.querySelector('[role="dialog"][data-state="open"]:is([data-slot="dialog-content"], [data-slot="sheet-content"])');
   const buttons = [...(modal ?? document).querySelectorAll<HTMLElement>('button:not([role="checkbox"])')].filter(seen);
   /** The text a sighted user reads on the button, with where it is. */
@@ -83,7 +90,9 @@ function rules(): string[] {
     if (!last?.querySelector('.lucide-x')) out.push(`${bar.className.split(' ')[0]}: the last control is ${last && name(last)}, not close`);
     else {
       const style = getComputedStyle(bar.classList.contains('panelbar') ? bar : bar.parentElement!);
-      const gap = (bar.classList.contains('panelbar') ? box(bar) : box(bar.parentElement!)).right - parseFloat(style.paddingRight) - box(last).right;
+      // Without the scroll bar.
+      const pane = bar.classList.contains('panelbar') ? bar : bar.parentElement!;
+      const gap = box(pane).left + pane.clientLeft + pane.clientWidth - parseFloat(style.paddingRight) - box(last).right;
       if (Math.abs(gap) > 2) out.push(`${name(last)}: ${Math.round(gap)} px from the right end`);
       if (Math.round(box(last).width) !== 24) out.push(`${name(last)}: ${box(last).width} px wide, not 24`);
     }
@@ -273,6 +282,7 @@ async function main(): Promise<void> {
       await page.waitForTimeout(400);
     };
     await toggle();
+    note('narrow sidebar', await page.evaluate(rules));
     if (process.env.STRAND_E2E_SHOTS) await page.screenshot({ path: path.join(process.env.STRAND_E2E_SHOTS, 'sidebar-narrow-light.png') });
     await sheet.getByRole('link', { name: /^Epics/ }).click();
     await sheet.waitFor({ state: 'detached', timeout: 3_000 });
@@ -313,6 +323,9 @@ async function main(): Promise<void> {
     await button('+ New bead').click();
     await dialog.waitFor();
     await look(page, 'dialog-new-bead');
+    await page.setViewportSize({ width: 640, height: 420 });
+    await page.waitForTimeout(250);
+    note('dialog-new-bead short', await page.evaluate(rules));
     await dialog.evaluate((e) => void (e.scrollTop = e.scrollHeight));
     await look(page, 'dialog-new-bead-end');
     await closeTo('New bead', () => dialog.getByRole('button', { name: 'Close', exact: true }).click(), '+ New bead');
@@ -418,6 +431,13 @@ async function main(): Promise<void> {
     await button('Edit').click();
     await page.locator('#eb-title').waitFor();
     await look(page, 'sheet-edit');
+    const edge = page.getByRole('separator', { name: 'Width of the edit form' });
+    for (const [key, size] of [['Home', 'least'], ['End', 'most']] as const) {
+      await edge.focus();
+      await page.keyboard.press(key);
+      await look(page, `sheet-edit-${size}`);
+    }
+    await edge.dblclick({ position: { x: 4, y: 300 } });
     await page.locator('#eb-title').fill('Changed');
     const x = dialog.getByRole('button', { name: 'Close', exact: true });
     if (await x.count()) {
@@ -496,6 +516,37 @@ async function main(): Promise<void> {
     }
     await go(`#/board?bead=${build}`);
     await between(page, 'all-board');
+    // The same with the drawer and the chat at their least and their most.
+    const edges = [page.getByRole('separator', { name: 'Height of the bead drawer' }), page.getByRole('separator', { name: 'Width of the chat' })];
+    for (const [key, size] of [['Home', 'least'], ['End', 'most']] as const) {
+      for (const e of edges) await e.focus().then(() => page.keyboard.press(key));
+      await look(page, `all-${size}`);
+      await between(page, `all-${size}`);
+    }
+    for (const e of edges) await e.dblclick({ position: { x: 4, y: 4 } });
+    // The sidebar pinned leaves the least for both.
+    await page.locator('[data-slot="sidebar"]').getByRole('button', { name: 'Expand sidebar' }).click();
+    for (const width of [901, 950, 1000, 1064]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.mouse.move(width / 2, 20);
+      for (const key of ['Home', 'End']) {
+        await edges[1]!.focus();
+        await page.keyboard.press(key);
+        await page.waitForTimeout(400);
+        const what = `all-pinned-${width}-${key}`;
+        note(what, await page.evaluate(rules));
+        if (process.env.STRAND_E2E_SHOTS) await page.screenshot({ path: path.join(process.env.STRAND_E2E_SHOTS, `${what}.png`) });
+        for (const tab of ['Criteria', 'Diff', 'Story']) {
+          const t = page.getByRole('tab', { name: tab, exact: true });
+          await t.click({ timeout: 2_000 }).catch(() => undefined);
+          if ((await t.getAttribute('aria-selected')) !== 'true') note(what, [`a click on ${tab} does not reach it`]);
+        }
+      }
+    }
+    await page.setViewportSize(WIDE);
+    await edges[1]!.dblclick({ position: { x: 4, y: 4 } });
+    await page.locator('[data-slot="sidebar"]').getByRole('button', { name: 'Collapse sidebar' }).click();
+    await page.mouse.move(700, 300);
     // Windows draws its window buttons over the right end of the header: the controls still fit.
     await page.setViewportSize(SIZES[1][1]);
     const caption = await page.addStyleTag({ content: '.appbar { padding-right: 150px !important; }' });

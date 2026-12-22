@@ -597,6 +597,8 @@ test('worktree mode: a new session starts in the bead worktree and its entry kee
 test('switching the setting moves no bead in progress, and a session resumes where it began', async () => {
   const butler = bead('sub-b2', { labels: ['repo:svc', 'branch:me/but'] });
   const t = gitCtx([bead('sub-a1'), butler, bead('sub-c3')], 'worktree');
+  // GitButler is here, on a machine without it too: without it, worktree mode is for every bead.
+  t.ctx.config.butPath = process.execPath;
   await work(['sub-a1', '--json'], t.ctx);
   const a1 = t.last();
   // Started in GitButler: it has a branch and no worktree.

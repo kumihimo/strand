@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import readline from 'node:readline/promises';
 import { run, ToolMissingError } from '../src/core/exec.ts';
 import type { RunResult } from '../src/core/exec.ts';
+import { sameFolder } from '../src/core/folders.ts';
 import { requireTool, compareVersions, isRequired, MINIMUM_VERSIONS } from '../src/core/tools.ts';
 import {
   BRANCH_MODES,
@@ -415,16 +416,6 @@ export interface MainIo {
   readSecret?: (question: string) => Promise<string>;
 }
 
-/** Two paths name the same folder: resolved, no trailing separator, case-insensitive on Windows. */
-function samePath(a: string, b: string, platform: NodeJS.Platform): boolean {
-  const p = platform === 'win32' ? path.win32 : path.posix;
-  const norm = (s: string) => {
-    const r = p.resolve(s).replace(/[\\/]+$/, '');
-    return platform === 'win32' ? r.toLowerCase() : r;
-  };
-  return norm(a) === norm(b);
-}
-
 /** A branch prefix from the OS user name: lower case, no spaces or characters git dislikes. */
 function branchPrefixFrom(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || 'dev';
@@ -525,9 +516,9 @@ export async function main(argv: string[], io: MainIo = {}): Promise<number> {
     const defaultTracker = pp.join(workspace, 'tracker');
     const beadsDir = env.BEADS_DIR ? pp.resolve(env.BEADS_DIR) : undefined;
     if (args.trackerDir) cfg.trackerDir = pp.resolve(args.trackerDir);
-    else if (beadsDir && samePath(cfg.trackerDir, defaultTracker, platform)) cfg.trackerDir = pp.dirname(beadsDir);
+    else if (beadsDir && sameFolder(cfg.trackerDir, defaultTracker, platform)) cfg.trackerDir = pp.dirname(beadsDir);
     // Claude's own bd calls follow BEADS_DIR; the hooks follow the config. They must name one tracker.
-    if (beadsDir && !samePath(beadsDir, pp.join(cfg.trackerDir, '.beads'), platform)) {
+    if (beadsDir && !sameFolder(beadsDir, pp.join(cfg.trackerDir, '.beads'), platform)) {
       log(`error: BEADS_DIR is ${beadsDir}, but the tracker would be ${cfg.trackerDir}. Nothing was changed.`);
       log(`  Rerun with --tracker-dir "${pp.dirname(beadsDir)}", or change BEADS_DIR.`);
       return 1;

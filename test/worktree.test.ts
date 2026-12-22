@@ -2,15 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { delimiter, dirname, join, relative } from 'node:path';
 import { writeBinding } from '../src/core/binding.ts';
-import { insideFolder, linkedWorktree, repoNameIn, repoFolderOf, resolveFrom } from '../src/core/folders.ts';
+import { insideFolder, linkedWorktree, realFolder, repoNameIn, repoFolderOf, resolveFrom, sameFolder } from '../src/core/folders.ts';
 import { worktreeReport } from '../src/core/audit.ts';
 import { SILENT_MS, enter, leave, markMade, sessionsIn } from '../src/core/presence.ts';
 import { listRepos } from '../src/core/repos.ts';
 import { entryFor, recordEnd, recordStart } from '../src/core/sessions.ts';
 import { beadMode, beadOfWorktree, existingWorktree, worktreeAt, worktreeDir, worktreeOf, type Place } from '../src/core/worktree.ts';
 import { currentBranch, ensureWorktree, gitPush, keepReason, sweepWorktrees } from '../src/core/worktree-git.ts';
+import { failWith, withRealpath } from './fixtures/realpath.ts';
 import { commitFile, git, gitWorkspace, type Workspace } from './fixtures/repo.ts';
 
 const WIN = process.platform === 'win32';
@@ -249,6 +250,64 @@ test('insideFolder and resolveFrom: links, a new file, Windows paths and Git Bas
   assert.equal(resolveFrom('/w', 'a', '../b'), '/w/b');
 });
 
+test('sameFolder: a link, a folder that is gone, and the ways Windows writes one path', () => {
+  for (const [a, b] of [
+    ['C:/Users/me/ws/wt/t-1', 'c:\\users\\Me\\ws\\wt\\t-1'], // git's way and Node's
+    ['C:\\dev\\app\\', 'C:\\dev\\app'],
+    ...(WIN ? [] : [['\\\\Srv\\Share\\app', '//srv/share/app/'] as const]), // Windows would look for the server
+    ['C:\\dev\\x\\..\\app', 'C:\\dev\\app'],
+  ] as const) assert.equal(sameFolder(a, b, 'win32'), true, `${a} ${b}`);
+  assert.equal(sameFolder('C:\\dev\\app', 'D:\\dev\\app', 'win32'), false);
+  assert.equal(sameFolder('C:\\dev\\app', 'C:\\dev\\app2', 'win32'), false);
+  if (WIN) return;
+  const w = gitWorkspace();
+  const link = `${w.ws}-link`;
+  symlinkSync(w.ws, link);
+  assert.equal(sameFolder(join(link, 'my app'), w.repo), true);
+  for (const gone of [['wt', 't-1'], ['my app', 'deep', 'er']]) assert.equal(sameFolder(join(link, ...gone), join(w.ws, ...gone)), true, gone.join('/'));
+  assert.equal(sameFolder(join(link, 'wt', 't-1'), join(w.ws, 'wt', 't-2')), false);
+  assert.equal(realFolder(join(link, 'gone', 'x')), join(realFolder(w.ws), 'gone', 'x'));
+});
+
+test('a mapped drive whose share root may not be opened: a new file is still in its folder', async () => {
+  // Z: is \\\\srv\\share\\me. Only the workspace in it can be resolved.
+  const there = ['\\\\srv\\share\\me\\ws', '\\\\srv\\share\\me\\ws\\repo'];
+  for (const code of ['EACCES', 'EPERM', 'ENOENT', 'UNKNOWN']) {
+    const disk = (x: string) => {
+      const at = x.replace(/^Z:\\/, '\\\\srv\\share\\me\\');
+      return there.includes(at) ? at : failWith(at.startsWith(there[0]!) ? 'ENOENT' : code);
+    };
+    await withRealpath(disk, () => {
+      assert.equal(insideFolder('Z:\\ws\\repo\\deep\\new.txt', 'Z:\\ws'), true, code);
+      assert.equal(insideFolder('Z:\\ws\\repo\\new.txt', '\\\\srv\\share\\me\\ws'), true, code);
+      assert.equal(insideFolder('Z:\\other\\new.txt', 'Z:\\ws'), false, code);
+    });
+  }
+});
+
+test('a share that is away is asked for once, not once for each parent', async () => {
+  for (const code of ['ENETUNREACH', 'EHOSTUNREACH', 'ETIMEDOUT']) {
+    const asked = await withRealpath(() => failWith(code), () => assert.equal(realFolder('\\\\srv\\share\\a\\b\\c'), '\\\\srv\\share\\a\\b\\c'));
+    assert.equal(asked.length, 1, code);
+  }
+});
+
+test('worktreeAt: in as it was asked, and through a link into the worktree by its real name', { skip: WIN }, async () => {
+  const w = gitWorkspace();
+  const dir = await make(w);
+  mkdirSync(join(dir, 'src'));
+  const root = `${w.ws}-link`;
+  symlinkSync(w.ws, root);
+  const src = join(w.ws, 'S~1');
+  symlinkSync(join(dir, 'src'), src);
+  assert.equal(worktreeAt(w.ws, join(root, 'wt', 't-1', 'src')), join(root, 'wt', 't-1'));
+  assert.equal(worktreeAt(w.ws, src), dir);
+  assert.equal(worktreeAt(w.ws, root), undefined);
+  assert.equal(worktreeAt(w.ws, join(w.ws, 'wt')), undefined);
+  rmSync(dir, { recursive: true });
+  assert.equal(worktreeAt(w.ws, dir), dir, 'also when it is gone');
+});
+
 /** What a sweep of the closed bead t-1 did. */
 const swept = async (w: Workspace) => sweepWorktrees(place(w), closed('t-1'));
 const kept = async (w: Workspace): Promise<string | undefined> => (await swept(w)).kept[0]?.reason;
@@ -315,6 +374,35 @@ test('a worktree older than a day: git writes its new place down when asked in i
   assert.deepEqual(refsOf(w), lost);
   assert.equal(git(w.repo, 'worktree', 'list').split('\n').length, 1);
 });
+
+for (const how of ['by another name', 'relative to its own file']) {
+  test(`git writes the folder of a worktree ${how}: it is found, and git is asked to forget it by its own name`, { skip: WIN }, async () => {
+    const w = gitWorkspace();
+    const dir = await make(w);
+    const file = join(linkedWorktree(dir)!.gitDir, 'gitdir');
+    const link = `${w.ws}-git`;
+    symlinkSync(w.ws, link);
+    // As git's worktree.useRelativePaths does, which the git here may be too old for.
+    const gits = how === 'by another name' ? join(link, 'wt', 't-1') : dir;
+    writeFileSync(file, `${how === 'by another name' ? join(gits, '.git') : relative(dirname(file), join(dir, '.git'))}\n`);
+    // A git that writes down what it is asked to remove.
+    const bin = join(w.ws, '..', 'bin');
+    const log = join(bin, 'removed');
+    const real = (process.env.PATH ?? '').split(delimiter).map((d) => join(d, 'git')).find((f) => existsSync(f))!;
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\n[ "$1 $2" = "worktree remove" ] && printf '%s' "$4" > '${log}'\nexec '${real}' "$@"\n`);
+    chmodSync(join(bin, 'git'), 0o755);
+    const path = process.env.PATH;
+    try {
+      process.env.PATH = `${bin}${delimiter}${path}`;
+      assert.notEqual(await kept(w), 'git does not list it');
+    } finally {
+      process.env.PATH = path;
+    }
+    assert.equal(realFolder(readFileSync(log, 'utf8')), realFolder(dir));
+    if (how === 'by another name') assert.equal(readFileSync(log, 'utf8'), gits);
+  });
+}
 
 test('making a deleted worktree again saves the commits only the old one knew', async () => {
   const w = gitWorkspace();

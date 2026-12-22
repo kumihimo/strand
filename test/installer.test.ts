@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseEnv } from './fixtures/env.ts';
-import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, utimesSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, symlinkSync, utimesSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
@@ -612,6 +612,18 @@ test('main defaults the tracker to the parent of BEADS_DIR when there is no stor
   const out = sb.lines.join('\n');
   assert.ok(out.includes(`tracker ${real}`), out);
   assert.ok(out.includes('bd init skipped'), out);
+});
+
+test('main takes BEADS_DIR for the tracker of the config when it names that folder in another way', { skip: process.platform === 'win32' }, async () => {
+  const ws = path.join(tmp(), 'ws');
+  const real = path.join(tmp(), 'beads');
+  mkdirSync(path.join(real, '.beads'), { recursive: true });
+  const link = path.join(tmp(), 'link');
+  symlinkSync(real, link);
+  const sb = sandbox();
+  sb.io.config = { platform: process.platform, env: { ...sb.env, BEADS_DIR: path.join(link, '.beads') }, home: sb.home };
+  assert.equal(await main(['--workspace', ws, '--tracker-dir', real, '--non-interactive', '--dry-run'], sb.io), 0, sb.lines.join('\n'));
+  assert.ok(sb.lines.join('\n').includes(`tracker ${real}`));
 });
 
 test('main refuses a --tracker-dir with no .beads in it unless --init-tracker is given', async () => {

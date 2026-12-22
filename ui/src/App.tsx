@@ -7,6 +7,7 @@ import { ApiError, getBoard, getSetup, getTerminals, type TerminalList } from '.
 import { notifyChanged, useOnChanged } from './changes.ts';
 import { ChatPanel } from './components/ChatPanel.tsx';
 import { NewBead } from './components/NewBead.tsx';
+import { PaneEdge } from './components/PaneEdge.tsx';
 import { PlusIcon } from 'lucide-react';
 import { Alert, AlertAction, AlertDescription } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
@@ -109,8 +110,10 @@ export function App() {
   const [chat, setChat] = useState<OpenChat>();
   const [chatAsked, setChatAsked] = useState(0);
   const [front, setFront] = useState<'drawer' | 'chat'>('drawer');
-  const stacked = useNarrow() && chat !== undefined && route.beadId !== undefined;
+  const narrow = useNarrow();
+  const stacked = narrow && chat !== undefined && route.beadId !== undefined;
   const drawerBar = stacked && front === 'chat';
+  const chatBar = stacked && front === 'drawer';
   const shownDrawers = drawerBar ? { ...drawers, panel: true } : drawers;
   const expandForSession = useCallback(() => {
     setFront('drawer');
@@ -272,11 +275,11 @@ export function App() {
               className={chat ? 'approw chatting' : 'approw'}
               onFocus={(e) => {
                 // Side by side, the pane in use is the one to keep if the window gets narrow.
-                if (!stacked && e.target.closest('.detail, .chatpane')) setFront(e.target.closest('.chatpane') ? 'chat' : 'drawer');
+                if (!stacked && e.target.closest('.detail, .chatpane, .paneedge')) setFront(e.target.closest('.chatpane, [data-edge^="chat"]') ? 'chat' : 'drawer');
               }}
             >
               <div className={['pagecol', ...(route.beadId ? ['drawer', ...layoutClasses(shownDrawers, true)] : [])].join(' ')}>
-                <main ref={page} tabIndex={-1} className={cn('outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring', route.view === 'board' && (route.beadId ? 'boardview' : 'boardview nosel'))}>
+                <main ref={page} tabIndex={-1} className={cn('focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring', route.view === 'board' && (route.beadId ? 'boardview' : 'boardview nosel'))}>
                   {route.view === 'brief' && <BriefView onError={onError} />}
                   {route.view === 'board' && (
                     <Board selected={route.beadId} onError={onError} terminals={terminals} onTerminalsChanged={refreshTerminals} onTerminalStarted={terminalStarted} onExpandForSession={expandForSession} />
@@ -286,6 +289,7 @@ export function App() {
                   {route.view === 'review' && <ReviewView onError={onError} />}
                   {route.view === 'settings' && <SettingsView onError={onError} />}
                 </main>
+                {route.beadId && !shownDrawers.panel && <PaneEdge edge="drawer" expanded={drawers.wide} onExpanded={(wide) => wide !== drawers.wide && toggleDrawer('wide')} />}
                 {/* Outside the page, so a move to another page keeps it mounted: its terminal, draft and tab stay. */}
                 {route.beadId && (
                   <BeadDetail
@@ -302,6 +306,7 @@ export function App() {
                   />
                 )}
               </div>
+              {chat && !chatBar && <PaneEdge edge={narrow ? 'chatStacked' : 'chat'} />}
               {chat && (
                 <ChatPanel
                   key={chat.scope}
@@ -309,7 +314,7 @@ export function App() {
                   list={terminals}
                   onTerminalsChanged={refreshTerminals}
                   onTerminalStarted={terminalStarted}
-                  collapsed={stacked && front === 'drawer'}
+                  collapsed={chatBar}
                   onExpand={() => flushSync(() => setFront('chat'))}
                   onClose={closeChat}
                   asked={chatAsked}

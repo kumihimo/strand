@@ -14,13 +14,27 @@ main { flex: 1; overflow: auto; padding: 14px 16px; }
 .appbody { display: flex; flex: 1; min-height: 0; }
 .appcol { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 /* The page with the bead drawer under it, and beside both the manager chat when one is open. The page is its own
-   scroller, so its last row can be brought above the open drawer. */
+   scroller, so its last row can be brought above the open drawer. The drawer and the chat have the size their edge
+   gives them (PaneEdge.tsx, lib/size.ts); the page has the rest. */
 .approw { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .pagecol { display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; min-height: 0; }
-.pagecol.drawer { grid-template-rows: minmax(200px, 40%) minmax(0, 1fr); }
-.pagecol.drawer.panel-wide { grid-template-rows: minmax(0, 20%) minmax(0, 1fr); }
-.pagecol.drawer.panel-off { grid-template-rows: minmax(0, 1fr) auto; }
-.chatpane { flex: none; width: clamp(360px, 42%, 760px); }
+.pagecol.drawer { grid-template-rows: minmax(0, 1fr) auto auto; }
+.pagecol > .detail { height: var(--pane-size); }
+.pagecol.panel-off > .detail { height: auto; }
+.chatpane { flex: none; width: var(--pane-size); }
+/* The edge has a strip of its own, so it covers neither content nor a scroll bar. With a touch screen it is wider. */
+.paneedge { position: relative; z-index: 10; flex: none; display: flex; align-items: center; justify-content: center; user-select: none; }
+.edge-y { height: 8px; }
+.edge-x { width: 8px; }
+.edge-y .grip { width: 40px; height: 3px; }
+.edge-x .grip { width: 3px; height: 40px; }
+@media (any-pointer: coarse) {
+  .edge-y { height: 24px; }
+  .edge-x { width: 24px; }
+}
+/* In a sheet the edge lies in its padding, so it is no wider than that, and stays while the sheet scrolls. */
+.sheetedge { position: sticky; top: 0; height: 0; margin-left: -16px; z-index: 10; }
+.sheetedge .paneedge { position: absolute; top: -16px; left: 0; height: 100vh; max-width: 16px; }
 .approw.chatting .board { grid-template-columns: repeat(7, minmax(170px, 1fr)); }
 .cardwrap { position: relative; }
 .cardchat { position: absolute; top: 8px; right: 8px; }
@@ -45,6 +59,11 @@ html[data-desktop="win32"] .appbar, html[data-desktop="linux"] .appbar {
   padding-right: max(14px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 150px))));
 }
 html[data-desktop="darwin"] .appbar { padding-left: 80px; }
+/* Over the title bar a press drags the window, and its right end is under the window buttons. So sheets and dialogs
+   have the room below it. */
+html[data-desktop] :is([data-slot="sheet-content"], [data-slot="sidebar"][data-mobile="true"]) { top: var(--header-height); height: auto; }
+html[data-desktop] .sheetedge .paneedge { height: calc(100vh - var(--header-height)); }
+html[data-desktop] [data-slot="dialog-content"] { top: calc(50% + var(--header-height) / 2); max-height: calc(94vh - var(--header-height)); overflow: auto; }
 @media (max-width: 900px) {
   .appbar { gap: 6px; padding-left: 8px; }
 }
@@ -87,10 +106,13 @@ main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
 .strip { display: none; }
 .pbody.dcol .strip { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 0; min-height: 0; overflow: hidden; }
 .strip .stripid { writing-mode: vertical-rl; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 0; }
-.left { display: flex; flex-direction: column; min-height: 0; }
+/* A drawer too short for the heading and the tab bar scrolls them, so the tab's text keeps a few lines. */
+.left { display: flex; flex-direction: column; min-height: 0; overflow: hidden auto; }
+.left > :not([data-slot="tabs"]) { flex: none; }
+.left > [data-slot="tabs"] { min-height: min-content; }
 /* a narrow drawer (the chat beside it) puts the buttons on a line of their own, then the tabs on two */
 .tabbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 0 14px; }
-.dbody { padding: 6px 14px; overflow: auto; flex: 1; min-height: 0; }
+.dbody { padding: 6px 14px; overflow: auto; flex: 1 1 60px; min-height: 60px; }
 
 /* session pane and terminal: the controls keep their height and the terminal takes the rest, so the pane does not
    scroll (it can only when the drawer is too short for the terminal's minimum) */
@@ -99,7 +121,10 @@ main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
 .chatbody { display: contents; }
 .chatbar .chatbody { display: none; }
 .session > .termwrap, .chatbody > .termwrap { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
-.termhost { flex: 1 1 0; min-height: 120px; padding: 6px; overflow: hidden; }
+.termhost { display: flex; flex-direction: column; flex: 1 1 0; min-height: 120px; padding: 6px; overflow: hidden; }
+.termfit { flex: 1 1 0; min-height: 0; }
+/* In a folded drawer the terminal has no height, so it keeps its rows and is fitted when it shows again. */
+.detail .pbody.pcol .termhost { flex: none; height: 0; min-height: 0; }
 
 /* artefacts */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
@@ -125,7 +150,7 @@ main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
   .epics { grid-template-columns: minmax(0, 1fr); }
   /* the chat sits under the page, which keeps the upper part */
   .approw { flex-direction: column; }
-  .chatpane { width: auto; height: 60%; }
+  .chatpane { width: auto; height: var(--pane-size); }
   /* with a bead open too, the drawer or the chat is only its bar (App.tsx) */
   .chatpane.chatbar { height: auto; padding: 4px 14px; }
   /* under the details the terminal has a set height; with the details hidden it fills the drawer */

@@ -35,6 +35,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collap
 import { DialogFooter } from './ui/dialog.tsx';
 import { Input } from './ui/input.tsx';
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from './ui/native-select.tsx';
+import { PaneEdge } from './PaneEdge.tsx';
 import { Sheet, SheetContent, SheetTitle } from './ui/sheet.tsx';
 import { Textarea } from './ui/textarea.tsx';
 
@@ -307,7 +308,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
     <Sheet open onOpenChange={(o) => !o && !busyRef.current && discard.leave()}>
       <SheetContent
         side="right"
-        className="w-full gap-0 overflow-auto p-4 sm:max-w-[640px] data-[side=right]:sm:max-w-[640px]"
+        className="gap-0 overflow-auto p-4 data-[side=right]:w-(--pane-size) data-[side=right]:sm:max-w-none"
         aria-describedby={undefined}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
@@ -320,6 +321,9 @@ export function EditBead({ d, onClose, onDirty }: P) {
         // The draft is not lost to a stray click: only the X, Cancel, Esc and the buttons close the sheet.
         onInteractOutside={(e) => e.preventDefault()}
       >
+        <div className="sheetedge">
+          <PaneEdge edge="edit" sheet />
+        </div>
     <SheetTitle className="mb-3 text-base">Edit <span className="font-mono">{base.id}</span></SheetTitle>
     <form
       onSubmit={onSubmit}

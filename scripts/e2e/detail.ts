@@ -384,6 +384,37 @@ async function main(): Promise<void> {
     if (wide.scrolls || wide.gap > 60 || wide.height < normal.height + 100) fail(`Expand: ${JSON.stringify({ normal, wide })}`);
     await shot(page, 'terminal-expanded');
     await page.getByRole('button', { name: 'Shrink', exact: true }).click();
+
+    // The drawer and the chat at their least and most: the page behind has no scroll bar but the board's. In a drawer
+    // too short for them the details and the session scroll.
+    await page.getByRole('button', { name: /^Workspace chat/ }).first().click();
+    await page.mouse.move(700, 60);
+    const edge = (name: string) => page.getByRole('separator', { name });
+    const normally = [edge('Height of the bead drawer'), edge('Width of the chat')];
+    for (const [width, height] of [[1280, 800], [1280, 500], [905, 800], [640, 800], [640, 500]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(200);
+      for (const drawerKey of ['Home', 'End']) {
+        for (const chatKey of ['Home', 'End']) {
+          const edges = width > 900 ? normally : [page.getByRole('separator')];
+          for (const [i, e] of edges.entries()) {
+            await e.focus();
+            await page.keyboard.press(i ? chatKey : drawerKey);
+          }
+          await page.waitForTimeout(250);
+          const what = `${width}x${height}, drawer ${drawerKey}, chat ${chatKey}`;
+          expectOnly(what, await overflowing(page), /^(board|tab body|terminal|div\.left\..*|div\.pbody.*|aside\.session\..*)$/);
+          const sideways = await page.evaluate(() => [...document.querySelectorAll('html, main, .pagecol, .approw, .detail, .left, .session')].filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'hidden').map((el) => el.className || el.tagName));
+          if (sideways.length) fail(`${what}: ${sideways.join(', ')} scrolls sideways`);
+        }
+      }
+      if (width === 640 && height === 800) await shot(page, 'sizes-narrow');
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(200);
+    for (const e of normally) await e.dblclick({ position: { x: 4, y: 4 } });
+    await page.getByRole('button', { name: 'Close the chat panel' }).click();
+    await page.waitForTimeout(300);
     console.log(`AT-3: the terminal fills the pane (${Math.round(normal.height)} px, ${Math.round(wide.height)} px expanded); the pane does not scroll`);
 
     // AT-4: the recorded sessions are in Activity, not in the session pane.

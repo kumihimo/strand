@@ -37,7 +37,7 @@ type Hooks = { status: (s: Status) => void; ended: () => void; leave: () => void
  * so the screen is reset when a socket opens. Keys typed while connecting are held (64 KB) and sent in order on open.
  */
 function attach(el: HTMLElement, tid: string, hooks: Hooks): () => void {
-  // The --term-* tokens are set on the host (.termhost), so read them there.
+  // The --term-* tokens are set on the host (.termhost) around it, so read them here.
   const css = getComputedStyle(el);
   const token = (name: string) => css.getPropertyValue(name).trim();
   // Links: plain-text URLs (the web-links addon) and OSC 8 hyperlinks (linkHandler) share one http(s)-only rule.
@@ -68,11 +68,14 @@ function attach(el: HTMLElement, tid: string, hooks: Hooks): () => void {
     // A collapsed drawer can give the host no size. The fit addon would then propose its minimum (2 x 1) and the
     // terminal would reflow to it and tell the server. Do nothing: the observer fits again when a size comes back.
     if (el.clientWidth === 0 || el.clientHeight === 0) return;
+    const { viewportY, baseY } = term.buffer.active;
     try {
       fit.fit();
     } catch {
       // The pane has no size yet (hidden or detached): the observer fits again when it gets one.
     }
+    // At the end it stays at the end, where the prompt is.
+    if (viewportY >= baseY) term.scrollToBottom();
   };
   refit();
 
@@ -142,7 +145,7 @@ function attach(el: HTMLElement, tid: string, hooks: Hooks): () => void {
       if (hooks.focus && !focused) {
         term.focus();
         // The prompt is at the end, which in a narrow drawer can be below the edge.
-        el.scrollIntoView({ block: 'end' });
+        el.parentElement!.scrollIntoView({ block: 'end' });
       }
       focused = true;
     };
@@ -229,7 +232,10 @@ export function TerminalPane({ terminalId, label, focus, onEnded, onLeave }: P) 
 
   return (
     <div className="termwrap mt-1">
-      <div ref={host} className="termhost rounded-lg border bg-(--term-bg) focus-within:border-ring" role="group" aria-label={label} />
+      <div className="termhost rounded-lg border bg-(--term-bg) focus-within:border-ring" role="group" aria-label={label}>
+        {/* No padding or border of its own: the fit addon counts them as room for rows. */}
+        <div ref={host} className="termfit" />
+      </div>
       <div className="mt-1 flex min-h-[22px] items-center gap-2 text-xs" role="status">
         {status.kind === 'connecting' && <span className="text-muted-foreground">Connecting… keys you type now are held and sent when it connects.</span>}
         {status.kind === 'ended' && <span className="text-muted-foreground">{status.code === undefined ? 'Session ended' : `Session ended (code ${status.code})`}</span>}

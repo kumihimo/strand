@@ -261,10 +261,20 @@
     background: #fff;
 }
 
+/* The size of a pane (PaneEdge). Not inherited, so a drag restyles the pane and not all that is in it. */
+@property --pane-size {
+    syntax: '*';
+    inherits: false;
+}
+
 /* A 3 px focus ring in High contrast, outside the layers so no utility can thin or remove it. */
 .contrast :focus-visible {
     outline: 3px solid var(--ring);
     outline-offset: 2px;
+}
+/* Inside its strip, off the scroll bar beside it. */
+.contrast .paneedge:focus-visible {
+    outline-offset: -3px;
 }
 
 @layer base {

@@ -61,9 +61,9 @@ electron/        the desktop app's main process: main.ts (runs the cockpit serve
                  (fixed-name bridge both ways, ADR 0030) + icon.png + licences.ts (pure, unit-tested: Help >
                  Licences page and its navigation rules, ADR 0031)
 ui/src/          React app: views/, components/ (AppMenubar, AppSidebar, ChatPanel, TerminalPane, TerminalBoundary, EditBead, ViewControls,
-                 DataTable (every table: its headings sort), IconButton (every button with only an icon, and Hint, the tooltip), useDiscard (a form asks before its unsaved text is lost), DiffTab, DiffCode (the lazy @pierre/diffs renderer), ...),
+                 DataTable (every table: its headings sort), IconButton (every button with only an icon, and Hint, the tooltip), useDiscard (a form asks before its unsaved text is lost), DiffTab, DiffCode (the lazy @pierre/diffs renderer), PaneEdge (the edge that sizes the drawer, the chat and the Edit sheet), ...),
                  components/ui/ (shadcn/ui, from ui/components.json), hooks/ (shadcn hooks), index.css (theme), layout.css,
-                 lib/ (pure, unit-tested: filter, sort (a comparator per kind of value), tables (each table's columns and how they sort), terminal, chat, detail, diff, drawer, views, ...), useStoredView, useDrawers,
+                 lib/ (pure, unit-tested: filter, sort (a comparator per kind of value), tables (each table's columns and how they sort), terminal, chat, detail, diff, drawer, size (limits, keys and defaults of the panes that can be sized), views, ...), useStoredView, useDrawers, useSize,
                  useUnloadGuard, usePanes (F6 between page, drawer and chat), useNarrow, keepFocus (focus after a press that disables or removes its button), useRoute (the address, and the one way code opens or closes a bead), api.ts
 commands/, skills/strand-work/, hooks/hooks.json, .claude-plugin/   the Claude Code plugin
 installer/       setup.ts (+ install.ps1 / install.sh wrappers)
@@ -88,6 +88,7 @@ npm run typecheck   # tsc --noEmit
 npm run test:browser  # build the UI, then scripts/e2e/detail.ts: the bead detail in the desktop app (Linux, needs a display)
 npm run test:drawer  # build the UI, then scripts/e2e/drawer.ts: the bead drawer on every page in the desktop app (Linux, needs a display)
 npm run test:sort   # build the UI, then scripts/e2e/sort.ts: sorting every table by its headings in the desktop app (Linux, needs a display)
+npm run test:resize  # build the UI, then scripts/e2e/resize.ts: the size of the drawer, the chat and the Edit sheet in the desktop app (Linux, needs a display)
 npm run test:progress  # build the UI, then scripts/e2e/progress.ts: the percent on epics and milestones in the desktop app (Linux, needs a display)
 npm run test:placement  # build the UI, then scripts/e2e/placement.ts: where icons and controls sit in every view of the desktop app (Linux, needs a display)
 npm run test:worktree  # build the UI, then scripts/e2e/worktree.ts: git worktree mode in the desktop app (Linux, needs a display)

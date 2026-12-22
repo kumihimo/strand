@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { BD_ENV, bundledSessionPath, resolveTool, toolEnv, vendorPlatform, type Vendored } from '../src/core/vendor.ts';
 import { tmpDir } from './fixtures/tmp.ts';
@@ -130,15 +130,18 @@ test('vendorPlatform names the manifest platform, and refuses one Strand does no
 });
 
 test('bundledSessionPath adds the bundled git for a worktree session only when PATH has none', () => {
-  const r = root(['vendor/git/bin/git', 'usr/git']);
-  const own = path.join(r, 'usr');
+  const r = root(['vendor/git/bin/git']);
   const bundled = path.join(r, 'vendor', 'git', 'bin');
-  assert.deepEqual(bundledSessionPath({ PATH: own }, { root: r, platform: 'linux' }, true), {});
+  // Made-up folders: a real one has a drive letter on Windows, whose colon splits a Linux PATH.
+  const has = (git: string) => (f: string) => f === git || existsSync(f);
+  assert.deepEqual(bundledSessionPath({ PATH: '/sbin:/own' }, { root: r, platform: 'linux', exists: has(path.join('/own', 'git')) }, true), {});
+  const win = root(['vendor/git/cmd/git.exe']);
+  const onWin = { root: win, platform: 'win32', exists: has(path.join('C:\\Own Git\\cmd', 'git.exe')) } as const;
+  assert.deepEqual(bundledSessionPath({ Path: 'C:\\Windows;C:\\Own Git\\cmd' }, onWin, true), {});
   assert.deepEqual(bundledSessionPath({ PATH: '/nothing' }, { root: r, platform: 'linux' }), {});
   const got = bundledSessionPath({ PATH: '/nothing' }, { root: r, platform: 'linux' }, true);
   assert.equal(got.PATH, `/nothing:${bundled}`);
   assert.equal(got.GIT_EXEC_PATH, path.join(r, 'vendor', 'git', 'libexec', 'git-core'));
-  const win = root(['vendor/git/cmd/git.exe']);
   const w = bundledSessionPath({ Path: 'C:\\Windows' }, { root: win, platform: 'win32' }, true);
   assert.match(w.Path!, /ucrt64.*;C:\\Windows;.*cmd$/);
 });

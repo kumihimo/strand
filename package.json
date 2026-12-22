@@ -28,6 +28,7 @@
     "test:drawer": "npm run build:ui && node scripts/e2e/drawer.ts",
     "test:placement": "npm run build:ui && node scripts/e2e/placement.ts",
     "test:progress": "npm run build:ui && node scripts/e2e/progress.ts",
+    "test:resize": "npm run build:ui && node scripts/e2e/resize.ts",
     "test:sort": "npm run build:ui && node scripts/e2e/sort.ts",
     "test:worktree": "npm run build:ui && node scripts/e2e/worktree.ts",
     "test:dev-ui": "node scripts/e2e/dev-ui.ts",

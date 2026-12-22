@@ -1,11 +1,11 @@
 // Where a bead's git worktree is, and whether a bead uses one (ADR 0043). Files only: the hooks load this on every
 // edit. The git commands that make and remove a worktree are in worktree-git.ts.
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join, relative, sep } from 'node:path';
 import { BEAD_ID } from './bead-rules.ts';
 import type { BranchMode } from './config.ts';
 import { branchesOf } from './facts.ts';
-import { linkedWorktree, sameFolder } from './folders.ts';
+import { folderKey, linkedWorktree, realFolder, sameFolder } from './folders.ts';
 import { beadBranch } from './naming.ts';
 import { everMade, wasMade } from './presence.ts';
 import { beadSessions, sessionsFor } from './sessions.ts';
@@ -33,14 +33,16 @@ export function isWorktreePlace(workspaceRoot: string, dir: string): boolean {
   return isFolderName(basename(dir)) && sameFolder(dirname(dir), worktreesRoot(workspaceRoot));
 }
 
-/** The worktree folder that `dir` is in, or undefined. */
+/** The worktree folder that `dir` is in, or undefined. Written as `dir` is where that names it. */
 export function worktreeAt(workspaceRoot: string, dir: string): string | undefined {
-  for (let d = dir; ; ) {
-    if (isWorktreePlace(workspaceRoot, d)) return d;
-    const up = dirname(d);
-    if (up === d) return undefined;
-    d = up;
+  const root = worktreesRoot(workspaceRoot);
+  const key = folderKey(root);
+  for (let d = dir; dirname(d) !== d; d = dirname(d)) {
+    if (isFolderName(basename(d)) && folderKey(dirname(d)) === key) return d;
   }
+  // A drive or a link that leads into the worktree, or its short Windows name: only the real path has its name.
+  const name = relative(realFolder(root), realFolder(dir)).split(sep)[0]!;
+  return isFolderName(name) ? join(root, name) : undefined;
 }
 
 /** False on a machine that never used worktrees: nothing else here needs to be asked then. */
@@ -87,7 +89,7 @@ export function existingWorktree(p: Place, id: string): string | undefined {
 export function beadOfWorktree(p: Place, dir: string, known: { has(id: string): boolean }): string | undefined {
   const name = basename(dir);
   if (known.has(name)) return name;
-  return beadSessions(p.trackerDir).findLast((e) => e.cwd !== undefined && sameFolder(e.cwd, dir) && known.has(e.beadId) && namedAfter(name, e.beadId))?.beadId;
+  return beadSessions(p.trackerDir).findLast((e) => e.cwd !== undefined && known.has(e.beadId) && namedAfter(name, e.beadId) && sameFolder(e.cwd, dir))?.beadId;
 }
 
 /** The remote's default branch as `git clone` wrote it down, such as `origin/main`: for a text that names it, without a git call. */

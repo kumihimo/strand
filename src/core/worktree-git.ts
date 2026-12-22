@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { ListedBead } from './bd.ts';
 import { bindingsFor, retryRename } from './binding.ts';
 import { ToolMissingError, pidAlive, run, type RunOptions, type RunResult } from './exec.ts';
@@ -291,16 +291,22 @@ export async function keepReason(trackerDir: string, id: string, dir: string): P
   return (await nothingUnpushed(dir)) ? undefined : 'it has commits that are not on the remote';
 }
 
-/** The worktree's own part of the repo (`.git/worktrees/<name>`), also when the folder `dir` is gone. */
-async function adminDir(repoDir: string, dir: string): Promise<string | undefined> {
+/**
+ * What git knows of the worktree at `dir`, also when that folder is gone: `admin` is its own part of the repo
+ * (`.git/worktrees/<name>`), `at` the folder as git writes it.
+ */
+async function known(repoDir: string, dir: string): Promise<{ admin: string; at: string } | undefined> {
   const common = await read(repoDir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   const root = common === undefined ? undefined : join(common, 'worktrees');
   if (!root || !existsSync(root)) return undefined;
-  const name = readdirSync(root).find((n) => {
-    const file = textOf(join(root, n, 'gitdir'));
-    return file !== undefined && sameFolder(dirname(file), dir);
-  });
-  return name === undefined ? undefined : join(root, name);
+  for (const name of readdirSync(root)) {
+    const admin = join(root, name);
+    const file = textOf(join(admin, 'gitdir'));
+    if (!file) continue;
+    const at = dirname(resolve(admin, file)); // relative with git's worktree.useRelativePaths
+    if (sameFolder(at, dir)) return { admin, at };
+  }
+  return undefined;
 }
 
 /** HEAD is on a branch that has no commit, as after `git switch --orphan`. (`.invalid` is what a reftable repo keeps in the file.) */
@@ -323,9 +329,7 @@ const SAVED = 'refs/strand';
  * worktree. An amend and a rebase leave such commits too, so keeping the folder for them would keep nearly all of them.
  * One ref for each line of them, `refs/strand/<worktree>/<commit>`. Returns how many; throws when it cannot be done.
  */
-async function saveCommits(repoDir: string, dir: string): Promise<number> {
-  const admin = await adminDir(repoDir, dir);
-  if (admin === undefined) return 0;
+async function saveCommits(repoDir: string, dir: string, admin: string): Promise<number> {
   const must = async (args: string[], input?: string): Promise<string[]> => {
     const r = await runTool('git', args, { cwd: repoDir, timeoutMs: READ_MS, input });
     if (r.code !== 0) throw new Error(why(r));
@@ -347,9 +351,12 @@ async function saveCommits(repoDir: string, dir: string): Promise<number> {
 
 /** Let git forget a worktree whose folder is not there, with its commits saved first. */
 async function forget(repoDir: string, dir: string): Promise<number> {
-  const saved = await saveCommits(repoDir, dir);
-  const r = await ownGit(['worktree', 'remove', '--', dir], { cwd: repoDir, timeoutMs: READ_MS });
-  if (r.code !== 0 && (await adminDir(repoDir, dir)) !== undefined) throw new Error(why(r));
+  const w = await known(repoDir, dir);
+  if (w === undefined) return 0;
+  const saved = await saveCommits(repoDir, dir, w.admin);
+  // By git's own name for it: git compares the text when the folder is not there to look at.
+  const r = await ownGit(['worktree', 'remove', '--', w.at], { cwd: repoDir, timeoutMs: READ_MS });
+  if (r.code !== 0 && (await known(repoDir, dir)) !== undefined) throw new Error(why(r));
   return saved;
 }
 
@@ -380,7 +387,7 @@ async function remove(trackerDir: string, id: string, dir: string): Promise<Remo
     const session = liveSession(trackerDir, id, dir);
     if (session) throw new Error(`session ${session.slice(0, 8)} is live`);
     if ((await statusOf(aside))?.dirty !== false) throw new Error('it has uncommitted changes');
-    if ((await adminDir(main, dir)) === undefined) throw new Error('git does not list it');
+    if ((await known(main, dir)) === undefined) throw new Error('git does not list it');
     const saved = await forget(main, dir);
     await deleteAside(aside);
     return { saved, ignored };
