@@ -5,13 +5,15 @@ import { dirname, isAbsolute } from 'node:path';
 import { findTranscript } from '../core/archive.ts';
 import { chatKey, isScope } from '../core/chats.ts';
 import { BEAD_ID } from '../core/create-bead.ts';
-import { run } from '../core/exec.ts';
+import { pidAlive, run } from '../core/exec.ts';
 import { SESSION_ID } from '../core/naming.ts';
 import { endTerminalSession } from '../core/sessions.ts';
 import { writePrivateAtomic } from './atomic.ts';
 import { readHostFile } from './hostfile.ts';
 import { killTree } from './kill.ts';
 import { hostFile, journalFile } from './paths.ts';
+
+export { pidAlive };
 
 /**
  * A session the host runs, as the journal keeps it: which host, which session and bead, when it
@@ -310,16 +312,6 @@ export async function sweep(o: SweepOptions): Promise<JournalEntry[]> {
     }
   }
   return kept;
-}
-
-/** Whether a process with this pid exists (EPERM means it does, owned by someone else). */
-export function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
-  }
 }
 
 /**

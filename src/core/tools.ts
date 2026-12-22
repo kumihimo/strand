@@ -1,5 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
+import type { BranchMode } from './config.ts';
 import { run, ToolMissingError } from './exec.ts';
 import { resolveTool } from './vendor.ts';
 
@@ -14,6 +15,10 @@ export const MINIMUM_VERSIONS: Record<ToolName, string> = { git: '2.40.0', bd: '
 export const TOOL_NAMES: readonly ToolName[] = ['git', 'bd', 'but', 'claude', 'gh'];
 /** The tools Strand cannot work without. `gh` is needed only for repos on GitHub. */
 export const REQUIRED_TOOLS: readonly ToolName[] = ['git', 'bd', 'but', 'claude'];
+
+/** Whether Strand needs the tool: `but` only when branches are made with GitButler (ADR 0043). */
+export const isRequired = (name: ToolName, branches: BranchMode = 'gitbutler'): boolean =>
+  REQUIRED_TOOLS.includes(name) && !(name === 'but' && branches === 'worktree');
 
 /** Numeric per-component comparison: negative if a < b, 0 if equal, positive if a > b. */
 export function compareVersions(a: string, b: string): number {
@@ -75,6 +80,8 @@ export type ProbeOptions = {
   toolsDir: string;
   /** Paths from the config (`claudePath`, `butPath`, `ghPath`), asked first. */
   configured?: Partial<Record<ToolName, string>>;
+  /** How branches are made: decides whether `but` is required. */
+  branches?: BranchMode;
   exists?: (p: string) => boolean;
   /** The version `<exe> --version` prints, undefined when it prints none; throws ToolMissingError when it cannot start. */
   version?: (exe: string) => Promise<string | undefined>;
@@ -142,7 +149,7 @@ export async function probeTool(name: ToolName, o: ProbeOptions): Promise<ToolSt
   const exists = o.exists ?? isFile;
   const version = o.version ?? defaultVersion;
   const min = MINIMUM_VERSIONS[name];
-  const base = { name, min, required: REQUIRED_TOOLS.includes(name) };
+  const base = { name, min, required: isRequired(name, o.branches) };
   const configured = o.configured?.[name];
   // git and bd the app carries are asked first: strand itself runs those (ADR 0031).
   const bundled = name === 'git' || name === 'bd' ? resolveTool(name, { platform, env, exists }) : undefined;

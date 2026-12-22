@@ -1,12 +1,12 @@
 // The repo folders under the workspace root. Reads the file system: the UI must not import this file.
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { sameFolder } from './folders.ts';
+import { linkedWorktree, sameFolder } from './folders.ts';
 import { isSafeRepoName } from './naming.ts';
 
 /**
  * Names of the direct child folders of the workspace root that hold a `.git` entry, sorted ignoring case.
- * Folders in `exclude` (absolute paths, such as the tracker) are left out.
+ * A worktree of another repo is not a repo of its own. Folders in `exclude` (absolute paths, such as the tracker) are left out.
  */
 export function listRepos(workspaceRoot: string, exclude: readonly string[] = []): string[] {
   let names: string[];
@@ -18,7 +18,7 @@ export function listRepos(workspaceRoot: string, exclude: readonly string[] = []
     return [];
   }
   return names
-    .filter((n) => isSafeRepoName(n) && existsSync(join(workspaceRoot, n, '.git')))
+    .filter((n) => isSafeRepoName(n) && existsSync(join(workspaceRoot, n, '.git')) && !linkedWorktree(join(workspaceRoot, n)))
     .filter((n) => !exclude.some((x) => sameFolder(join(workspaceRoot, n), x)))
     .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }) || a.localeCompare(b));
 }

@@ -2,13 +2,15 @@
 // cleared when it works again. The cockpit shows it on the bead's card.
 // Nothing here throws (ADR 0014): an error goes to stderr and the hook's own work goes on.
 // No bd call, no network, no git: one small file read, and a write only when the mark changes.
+import { enter } from '../core/presence.ts';
+import { worktreeAt } from '../core/worktree.ts';
 import { clearNeedsYou, markNeedsYou } from '../core/sessions.ts';
 
 /** `trackerDir` may be a getter that loads the config, so it is read inside the try. */
 type Where = { trackerDir: string };
 
 function log(event: string, e: unknown): void {
-  process.stderr.write(`strand hook ${event}: needs-you mark: ${e instanceof Error ? e.message : String(e)}\n`);
+  process.stderr.write(`strand hook ${event}: session mark: ${e instanceof Error ? e.message : String(e)}\n`);
 }
 
 /**
@@ -27,6 +29,20 @@ export function markWaiting(where: Where, sessionId: unknown, event: string, dia
 export function clearWaiting(where: Where, sessionId: unknown, event: string): void {
   try {
     if (typeof sessionId === 'string' && sessionId) clearNeedsYou(where.trackerDir, sessionId);
+  } catch (e) {
+    log(event, e);
+  }
+}
+
+/**
+ * The session is in a bead's worktree (ADR 0043), so `strand archive` leaves that folder alone. Any session, with a bead
+ * or not. Each hook says it again: a session can move into a worktree later, and one that falls silent stops counting.
+ */
+export function markPresent(where: Where & { workspaceRoot?: string }, sessionId: unknown, cwd: unknown, event: string): void {
+  try {
+    if (typeof sessionId !== 'string' || !sessionId || typeof cwd !== 'string' || !cwd || !where.workspaceRoot) return;
+    const dir = worktreeAt(where.workspaceRoot, cwd);
+    if (dir) enter(where.trackerDir, sessionId, dir);
   } catch (e) {
     log(event, e);
   }

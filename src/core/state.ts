@@ -38,3 +38,10 @@ export function removeState(trackerDir: string, sub: string, name: string): void
   rmSync(join(stateDir(trackerDir, sub), name), { force: true });
   rmSync(join(legacyDir(trackerDir, sub), name), { force: true });
 }
+
+/** Reject values that could escape a directory when used as a single path segment. */
+export function assertSafeSegment(value: string, what: string): void {
+  if (typeof value !== 'string' || !value || value.includes('/') || value.includes('\\') || value.includes('..')) {
+    throw new Error(`invalid ${what}: ${String(value)}`);
+  }
+}

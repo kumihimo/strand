@@ -7,7 +7,7 @@ import { Button } from '../components/ui/button.tsx';
 import { Card, CardContent } from '../components/ui/card.tsx';
 import { Checkbox } from '../components/ui/checkbox.tsx';
 import { Label } from '../components/ui/label.tsx';
-import { rowOf, SKIP_KEY, type SetupRow } from '../lib/setup.ts';
+import { optionalNote, rowOf, SKIP_KEY, type SetupRow } from '../lib/setup.ts';
 
 const POLL_MS = 1000;
 
@@ -110,7 +110,7 @@ export function SetupView({ onError }: { onError: (e: unknown) => void }) {
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-sm font-semibold">{row.offer?.title ?? row.tool.name}</h3>
                       <Badge variant={row.tool.status === 'ok' ? 'secondary' : 'destructive'}>{row.label}</Badge>
-                      {!row.tool.required && <span className="text-xs text-muted-foreground">Needed for repos on GitHub</span>}
+                      {optionalNote(row.tool) && <span className="text-xs text-muted-foreground">{optionalNote(row.tool)}</span>}
                     </div>
                     {row.tool.path && <p className="mt-1 font-mono text-xs text-muted-foreground">{row.tool.path}</p>}
                     {row.note && <p className="mt-1 text-sm">{row.note}</p>}

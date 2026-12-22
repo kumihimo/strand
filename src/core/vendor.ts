@@ -112,17 +112,24 @@ export function runTool(name: Vendored, args: string[], opts: RunOptions = {}): 
 /**
  * The PATH for a Claude session Strand starts, as `{ <PATH key>: value }`: the folders of the bundled Node and bd
  * at the front, since the plugin's commands and skill run `node` and `bd -C ...` (ADR 0031). `{}` when neither is
- * bundled. git on PATH stays the user's own.
+ * bundled. git on PATH stays the user's own; with `git`, a session that needs git and has none on PATH gets the
+ * bundled one, behind everything else (ADR 0043).
  */
-export function bundledSessionPath(env: NodeJS.ProcessEnv, o: Omit<ResolveOptions, 'env'> = {}): Record<string, string> {
+export function bundledSessionPath(env: NodeJS.ProcessEnv, o: Omit<ResolveOptions, 'env'> = {}, git = false): Record<string, string> {
   const platform = o.platform ?? process.platform;
   const front = (['node', 'bd'] as const)
     .map((name) => resolveTool(name, { ...o, platform, env }))
     .filter((t) => t.bundled)
     .map((t) => path.dirname(t.cmd));
-  if (front.length === 0) return {};
   const win = platform === 'win32';
   const key = pathKey(env, win);
+  const sep = win ? ';' : ':';
   const rest = env[key];
-  return { [key]: [...front, ...(rest ? [rest] : [])].join(win ? ';' : ':') };
+  const own = rest ? [rest] : [];
+  const exists = o.exists ?? isFile;
+  const lacksGit = git && !(rest ?? '').split(sep).some((d) => d !== '' && exists(path.join(d, win ? 'git.exe' : 'git')));
+  const g = lacksGit ? resolveTool('git', { ...o, platform, env }) : undefined;
+  if (!g?.bundled) return front.length === 0 ? {} : { [key]: [...front, ...own].join(sep) };
+  // On Windows its env brings a PATH with its own folders in front of the engineer's.
+  return { ...g.env, [key]: [...front, ...(g.env[key] ? [g.env[key]] : own), path.dirname(g.cmd)].join(sep) };
 }

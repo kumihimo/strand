@@ -1,18 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { BD_ENV, PLUGIN_ROOT, bundledSessionPath, runTool } from '../../core/vendor.ts';
 import { SCOPE_ENV, SESSION_ENV } from '../../core/chats.ts';
 import { clearBinding, writeBinding } from '../../core/binding.ts';
 import { defaultSpecFormat, type SpecFormat } from '../../core/spec.ts';
-import { contextOf } from '../../core/facts.ts';
+import type { BranchMode } from '../../core/config.ts';
+import { branchesOf, contextOf } from '../../core/facts.ts';
 import { sameRepoName } from '../../core/folders.ts';
 import { CLAUDE_DEFAULT, DEFAULT_CLAUDE_EFFORT, DEFAULT_CLAUDE_MODEL, SESSION_ID, beadBranch, isSafeRepoName, repoOf } from '../../core/naming.ts';
 import { parseRemote } from '../../core/gitea.ts';
-import { entryFor, recordEnd, recordResume, recordStart, sessionsFor } from '../../core/sessions.ts';
+import { beganIn, entryFor, recordEnd, recordResume, recordStart, sessionsFor } from '../../core/sessions.ts';
 import { loadSnapshot, localStage, wipOf } from '../../core/snapshot.ts';
 import { checkBuild } from '../../core/wip.ts';
+import { beadMode, isWorktreePlace, worktreeDir, worktreeOf } from '../../core/worktree.ts';
+import { markMade } from '../../core/presence.ts';
+import { ensureWorktree } from '../../core/worktree-git.ts';
 import type { Ctx } from '../ctx.ts';
 import { launchInteractive } from '../launch.ts';
 
@@ -36,6 +40,21 @@ export function repoDirFor(workspaceRoot: string, bead: HasRepo): string {
   const dir = repoPath(workspaceRoot, bead);
   if (!dir) throw new Error(`bead ${bead.id} has an invalid repo label: repo:${repo}`);
   if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`repo folder ${dir} not found`);
+  return dir;
+}
+
+/**
+ * The folder the bead's session runs in (ADR 0043): its repo folder, or in worktree mode its own worktree, made here
+ * when it is not there. `at` is the worktree a resumed session began in, which its transcript is kept under.
+ */
+export async function beadFolder(ctx: Pick<Ctx, 'config' | 'err'>, bead: HasRepo, mode: BranchMode, at?: string): Promise<string> {
+  const { workspaceRoot } = ctx.config;
+  const repoDir = repoDirFor(workspaceRoot, bead);
+  if (mode === 'gitbutler') return repoDir;
+  const dir = at ?? worktreeOf(ctx.config, bead.id) ?? worktreeDir(workspaceRoot, bead.id);
+  if (!existsSync(dir)) ctx.err(`Making the worktree ${dir} ...`); // a large repo takes a while
+  await ensureWorktree(repoDir, dir, branchesOf(bead.labels), ctx.err);
+  if (basename(dir) === bead.id) markMade(ctx.config.trackerDir, dir);
   return dir;
 }
 
@@ -131,10 +150,10 @@ export function hostIdOf(env: NodeJS.ProcessEnv): string | undefined {
 
 /**
  * The plugin's commands run `node` and the skill runs `bd`: the copies the app carries come first, and bd sends
- * no usage metrics.
+ * no usage metrics. `git`: the session works in a worktree with plain git, so the bundled one joins when PATH has none.
  */
-export function sessionToolEnv(ctx: Pick<Ctx, 'env' | 'pluginRoot'>): Record<string, string> {
-  return { ...BD_ENV, ...bundledSessionPath(ctx.env, { root: ctx.pluginRoot ?? PLUGIN_ROOT }) };
+export function sessionToolEnv(ctx: Pick<Ctx, 'env' | 'pluginRoot'>, git = false): Record<string, string> {
+  return { ...BD_ENV, ...bundledSessionPath(ctx.env, { root: ctx.pluginRoot ?? PLUGIN_ROOT }, git) };
 }
 
 /** owner/repo of the folder's `origin` remote, or undefined when there is none or it cannot be parsed. */
@@ -149,7 +168,7 @@ export async function originOf(repoDir: string): Promise<{ owner: string; repo: 
   }
 }
 
-/** `strand work <id>`: claim the bead, start a Claude session for it in its repo folder, bound to it. */
+/** `strand work <id>`: claim the bead, start a Claude session for it in its repo folder or its worktree, bound to it. */
 export async function main(args: string[], ctx: Ctx): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
@@ -179,7 +198,7 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   const bead = snap.beads.get(id);
   if (!bead) throw new Error(`bead ${id} not found`);
   if (bead.status === 'closed') throw new Error(`bead ${id} is closed`);
-  const repoDir = repoDirFor(ctx.config.workspaceRoot, bead);
+  repoDirFor(ctx.config.workspaceRoot, bead);
   const stage = localStage(bead);
   if (stage === 'build') {
     const verdict = checkBuild(wipOf(snap, id), ctx.config.wip, ctx.config.wip.mode);
@@ -195,10 +214,18 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   }
   if (given !== undefined && entryFor(tracker, given) !== undefined) throw new Error(`session ${given} already exists`);
 
+  // Before the claim: a worktree that cannot be made leaves the bead and the index as they were. Specify gets one too:
+  // Claude Code keeps a session's transcript under the folder it began in, so the folder may not change at Build.
+  const began = resume === undefined ? undefined : beganIn(tracker, resume);
+  const at = began !== undefined && isWorktreePlace(ctx.config.workspaceRoot, began) ? began : undefined;
+  // A session that began in the repo folder resumes there, also when its bead has moved to a worktree since.
+  const mode = resume === undefined ? beadMode(ctx.config, bead) : at ? 'worktree' : 'gitbutler';
+  const folder = await beadFolder(ctx, bead, mode, at);
+
   if (bead.status === 'open') await ctx.beads.claim(id);
   const sessionId = resume ?? given ?? randomUUID();
   const host = hostIdOf(ctx.env);
-  if (resume === undefined) recordStart(tracker, { sessionId, beadId: id, branch: beadBranch(bead), host });
+  if (resume === undefined) recordStart(tracker, { sessionId, beadId: id, branch: beadBranch(bead), host, cwd: mode === 'worktree' ? folder : undefined });
   else recordResume(tracker, sessionId, host);
   // lastStage is the stage after the claim, so the first prompt after an approval says the stage changed.
   const claimed = bead.status === 'open' ? { ...bead, status: 'in_progress' } : bead;
@@ -218,19 +245,19 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   if (values.specify) claudeArgs.push(`/strand:work ${id}`);
   // A shell inside a manager chat may run this: the bead's session is not that chat.
   const chat = ctx.env[SCOPE_ENV] ? { [SCOPE_ENV]: '', [SESSION_ENV]: '' } : {};
-  const env = { STRAND_BEAD_ID: id, STRAND_SPEC_FORMAT: format, ...chat, ...sessionToolEnv(ctx) };
+  const env = { STRAND_BEAD_ID: id, STRAND_SPEC_FORMAT: format, ...chat, ...sessionToolEnv(ctx, beadMode(ctx.config, bead) === 'worktree') };
 
   if (ctx.env.STRAND_DRY_RUN_CLAUDE === '1') {
     if (values.json) {
-      ctx.out(JSON.stringify({ command: claude, args: claudeArgs, cwd: repoDir, sessionId, stage, env }));
+      ctx.out(JSON.stringify({ command: claude, args: claudeArgs, cwd: folder, sessionId, stage, env }));
     } else {
       ctx.out(`${claude} ${claudeArgs.map((a) => (a === name ? `"${a}"` : a)).join(' ')}`);
-      ctx.out(`cwd: ${repoDir}`);
+      ctx.out(`cwd: ${folder}`);
     }
     return 0;
   }
   try {
-    return await launchInteractive(claude, claudeArgs, repoDir, { ...ctx.env, ...env });
+    return await launchInteractive(claude, claudeArgs, folder, { ...ctx.env, ...env });
   } catch (e) {
     // The session is not running: close its index entry so brief does not show it live forever.
     // A new session also loses its binding; a resumed one keeps it, it ran before.

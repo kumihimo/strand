@@ -57,3 +57,10 @@ test('the Claude Code group shows the permission mode, and every setting sits in
   assert.deepEqual(groups.get('Claude Code'), ['claudePath', 'claudeModel', 'claudeEffort', 'claudePermissionMode']);
   assert.deepEqual(SETTING_GROUPS.flatMap(([, keys]) => keys).sort(), [...SETTING_KEYS].sort());
 });
+
+test('Branches is in Git and forge, and says what each choice means and that work in progress stays', () => {
+  assert.ok(SETTING_GROUPS.find(([g]) => g === 'Git and forge')![1].includes('branches'));
+  const hint = hintsOf(f({ key: 'branches', kind: 'choice' })).join(' ');
+  assert.match(hint, /gitbutler: .*worktree: /);
+  assert.match(hint, /already started stay as they are/);
+});

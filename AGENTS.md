@@ -28,14 +28,15 @@ src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tool
                  (facts, stage, snapshot, wip, naming, spec, criteria-hash) + approve, create-bead,
                  edit-bead, release, binding, sessions, archive, audit, migrate, migrate-prefix, repos (workspace
                  repo list), folders (folder and repo-name comparison), links (the http(s)-only external link rule),
-                 vendor (the bundled node, bd and git, else PATH; runTool, ADR 0031), milestones (release targets
+                 worktree (where a bead's git worktree is and whether it uses one, ADR 0043; files only, for the hooks) + worktree-git
+                 (makes, reads and removes it), presence (which sessions are in a worktree and which beads had one), vendor (the bundled node, bd and git, else PATH; runTool, ADR 0031), milestones (release targets
                  beside epics: the milestone bead type and its milestone:<id> label),
                  chats (manager chats, ADR 0041: scope, members and names; pure, also used by the UI),
                  diff (the Diff tab's read-only git diff: a branch from its merge base, or the folder's uncommitted
                  changes through a copy of the index, with size limits, ADR 0042),
                  tracker (initBeads: bd init and custom types, shared by setup and cockpit start)
 src/cli/         strand CLI: strand.ts dispatches to commands/<name>.ts -> main(args, ctx)
-src/hooks/       Claude Code hooks: one entry file per event; parse.ts (shell parser), gate.ts (PreToolUse),
+src/hooks/       Claude Code hooks: one entry file per event; parse.ts (shell parser), git-args.ts (branches, commits and pushes in git's arguments), gate.ts (PreToolUse),
                  track.ts (PostToolUse), prompt.ts, session.ts, stop.ts, common.ts, runtime.ts (runHook),
                  messages.ts (messages from other sessions for UserPromptSubmit and Stop),
                  manager.ts (manager chats: which session is one, its context, what the gate refuses in it)
@@ -73,7 +74,7 @@ README.md, CONTRIBUTING.md   the product page (what Strand is, features, screens
                  build from source, tests, packaging and the release steps
 ```
 
-CLI commands (`node src/cli/strand.ts help`): `new`, `work` (`--specify`, `--resume <session-id>`, `--session-id <session-id>`), `manage` (a manager chat for the workspace, or `--epic <id>` or `--milestone <id>`; `--resume`, `--session-id` as for `work`), `approve`, `criteria accept`, `pr`, `none`, `audit`, `migrate`, `migrate-prefix` (`<old> <new> [--apply]`), `keep`, `brief`, `archive`. The cockpit runs only inside the desktop app (ADR 0036).
+CLI commands (`node src/cli/strand.ts help`): `new`, `work` (`--specify`, `--resume <session-id>`, `--session-id <session-id>`), `manage` (a manager chat for the workspace, or `--epic <id>` or `--milestone <id>`; `--resume`, `--session-id` as for `work`), `approve`, `criteria accept`, `pr`, `none`, `worktree <id>` (make and print the bead's git worktree), `audit`, `migrate`, `migrate-prefix` (`<old> <new> [--apply]`), `keep`, `brief`, `archive`. The cockpit runs only inside the desktop app (ADR 0036).
 
 ## Commands
 
@@ -82,6 +83,7 @@ npm install
 npm test            # node --test --import ./test/setup.ts "test/**/*.test.ts"; integration tests skip when bd/but are absent
 npm run typecheck   # tsc --noEmit
 npm run test:browser  # build the UI, then scripts/e2e/detail.ts: the bead detail in the desktop app (Linux, needs a display)
+npm run test:worktree  # build the UI, then scripts/e2e/worktree.ts: git worktree mode in the desktop app (Linux, needs a display)
 npm run test:chats  # build the UI, then scripts/e2e/chats.ts: manager chats in the desktop app (Linux, needs a display)
 npm run build:ui    # ui -> dist/ui
 npm run app         # the desktop app from this checkout (electron .)
@@ -106,8 +108,8 @@ On a PC where `BEADS_DIR` is set globally, run tests as `env -u BEADS_DIR -u BEA
 4. **The cockpit stores nothing but the work queue** (ADR 0005, ADR 0023: `queue.json` beside the config). Every other view derives from Beads, git, the session index, the artefacts folder and Gitea. Writes go through the same core functions the CLI uses (`approveSpec`, `requestChanges`, `createBead`, ...); never duplicate a rule between CLI, hooks and cockpit.
 5. **Performance rule for Beads:** never call `bd show` per bead in a loop (~80 ms per call). Use one `bd list --all --limit 0 --json` and derive in memory (`src/core/snapshot.ts`). There are no gate calls.
 6. **Security model is load-bearing** (cockpit): localhost only, per-launch key cookie, fail-closed Host/Origin allow-list, anti-framing headers, open-in-default-app via an allowlist only, served HTML/SVG with `CSP: sandbox`, the key kept in the app's memory and never in a file, command line or URL (ADR 0036). Don't weaken any of it without an ADR.
-7. **Hooks deny only by a rule in RFC 0003 or, in a manager chat, ADR 0041** (ADR 0014). On an error or a timeout a hook allows the action, writes to stderr and exits 0 (`runHook`). Hooks never call the forge. SessionEnd does no network or git work (1.5 s budget).
-8. **The terminal endpoint runs only `strand work` or `strand manage`** (ADR 0017, ADR 0041): a validated bead id, mode and session id, in the bead's `repo:` folder; or a validated chat scope, mode and session id, in the workspace root. A new session's id is made by the server, never taken from a request. Never let anything else from a request reach a command line.
+7. **Hooks deny only by a rule in RFC 0003 or, in a manager chat, ADR 0041, or for a bead in a git worktree, ADR 0043** (ADR 0014). On an error or a timeout a hook allows the action, writes to stderr and exits 0 (`runHook`). Hooks never call the forge. SessionEnd does no network or git work (1.5 s budget).
+8. **The terminal endpoint runs only `strand work` or `strand manage`** (ADR 0017, ADR 0041): a validated bead id, mode and session id, in the bead's `repo:` folder (`strand work` itself derives the worktree from the bead id, ADR 0043); or a validated chat scope, mode and session id, in the workspace root. A new session's id is made by the server, never taken from a request. Never let anything else from a request reach a command line.
 
 ## How changes are made here
 

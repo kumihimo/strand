@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../core/config.ts';
-import type { Config } from '../core/config.ts';
+import type { BranchMode, Config } from '../core/config.ts';
 import { patchBinding } from '../core/binding.ts';
 import type { Binding } from '../core/binding.ts';
 import type { ListedBead } from '../core/bd.ts';
@@ -18,6 +18,7 @@ import type { Snapshot } from '../core/snapshot.ts';
 import { defaultSpecFormat } from '../core/spec.ts';
 import { titleState } from '../core/stage.ts';
 import type { Stage } from '../core/stage.ts';
+import { beadMode, worktreeLines } from '../core/worktree.ts';
 import { buildGateDeps } from './runtime.ts';
 
 export { sameFolder };
@@ -30,6 +31,9 @@ export type HookDeps = {
   managerScope?: string;
   workspaceRoot: string;
   branchPrefix?: string;
+  /** How new beads get their branch (ADR 0043). Absent: GitButler. */
+  branches?: BranchMode;
+  butPath?: string;
   wip: Config['wip'];
   /** CLAUDE_CODE_ENTRYPOINT: `claude-desktop` in the desktop app. */
   entrypoint?: string;
@@ -86,6 +90,12 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HookDeps {
     },
     get branchPrefix() {
       return config().branchPrefix;
+    },
+    get branches() {
+      return gate.branches;
+    },
+    get butPath() {
+      return gate.butPath;
     },
     managerScope: gate.managerScope,
     entrypoint: env.CLAUDE_CODE_ENTRYPOINT,
@@ -145,12 +155,13 @@ export function release(trackerDir: string, sessionId: string, b: Binding, id: s
 
 /**
  * Put a bound session in the session index, so its transcript is archived with the bead. `replaces` names the
- * session it took over after a /clear, so a cockpit terminal that ran both can end both.
+ * session it took over after a /clear, so a cockpit terminal that ran both can end both. `cwd` is the worktree the
+ * session began in, when it began in one: only SessionStart knows, a later hook sees where Claude has moved to.
  */
-export function ensureIndexed(trackerDir: string, sessionId: string, bead: ListedBead | string, replaces?: string): void {
+export function ensureIndexed(trackerDir: string, sessionId: string, bead: ListedBead | string, replaces?: string, cwd?: string): void {
   const id = typeof bead === 'string' ? bead : bead.id;
   if (beadForSession(trackerDir, sessionId) !== undefined) return;
-  recordStart(trackerDir, { sessionId, beadId: id, branch: typeof bead === 'string' ? undefined : beadBranch(bead), replaces });
+  recordStart(trackerDir, { sessionId, beadId: id, branch: typeof bead === 'string' ? undefined : beadBranch(bead), replaces, cwd });
 }
 
 /**
@@ -218,7 +229,7 @@ async function wipLines(s: Snapshot, id: string, stage: Stage, wip: Config['wip'
 export async function describeBead(
   id: string,
   s: Snapshot,
-  deps: Pick<HookDeps, 'trackerDir' | 'branchPrefix' | 'wip'>,
+  deps: Pick<HookDeps, 'trackerDir' | 'workspaceRoot' | 'branches' | 'butPath' | 'branchPrefix' | 'wip'>,
   env: NodeJS.ProcessEnv,
 ): Promise<{ bead: ListedBead; stage: Stage; context: string }> {
   const bead = findBead(s, id);
@@ -230,9 +241,13 @@ export async function describeBead(
     `Strand bead ${bead.id}: ${bead.title}`,
     `Type: ${bead.issue_type}; stage: ${stage}; spec format: ${format}`,
     ...(await wipLines(s, bead.id, stage, deps.wip)),
-    branch
-      ? `Commit with: but commit --branch ${branch} -m "..." <files>`
-      : `Branch: none yet. Make one with but branch new ${deps.branchPrefix ?? '<username>'}/<topic>.`,
+    ...(beadMode(deps, bead) === 'worktree'
+      ? worktreeLines(deps, bead)
+      : [
+          branch
+            ? `Commit with: but commit --branch ${branch} -m "..." <files>`
+            : `Branch: none yet. Make one with but branch new ${deps.branchPrefix ?? '<username>'}/<topic>.`,
+        ]),
     `Tracker: ${deps.trackerDir} (run bd there: bd -C "${deps.trackerDir}" <args>)`,
     ...(contextOf(bead.labels).length ? [`Context folders: ${contextOf(bead.labels).join(', ')}`] : []),
     `Run tests only via the Test command in this repo's CLAUDE.md (ADR 0008).`,

@@ -19,6 +19,12 @@ const OWN_SOURCE: Partial<Record<ToolState['name'], string>> = {
   bd: 'Beads (bd) comes with the Strand app. Without it, install bd from github.com/steveyegge/beads.',
 };
 
+/** Why a tool may be missing, or undefined for one Strand always needs. */
+export function optionalNote(tool: Pick<ToolState, 'name' | 'required'>): string | undefined {
+  if (tool.required) return undefined;
+  return tool.name === 'but' ? 'Not needed: branches are made with git worktrees' : 'Needed for repos on GitHub';
+}
+
 export type SetupRow = {
   tool: ToolState;
   /** Status in words. */

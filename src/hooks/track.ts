@@ -7,11 +7,14 @@
 import { patchBinding, readBinding } from '../core/binding.ts';
 import type { Binding } from '../core/binding.ts';
 import type { ListedBead } from '../core/bd.ts';
+import { insideFolder, resolveFrom } from '../core/folders.ts';
 import { findBead } from '../core/snapshot.ts';
+import { existingWorktree } from '../core/worktree.ts';
+import { branchChange, newBranch } from './git-args.ts';
 import type { approveSpec } from '../core/approve.ts';
-import { GLOBAL_VALUE_FLAGS, UPDATE_VALUE_FLAGS, flagValue, parseCommands, positional } from './parse.ts';
+import { GLOBAL_VALUE_FLAGS, UPDATE_VALUE_FLAGS, flagValue, parseCalls, positional } from './parse.ts';
 import { managerScope } from './manager.ts';
-import { clearWaiting } from './needs-you.ts';
+import { clearWaiting, markPresent } from './needs-you.ts';
 import type { HookResult, TrackDeps } from './runtime.ts';
 import type { GateInput } from './gate.ts';
 
@@ -145,6 +148,7 @@ async function approve(t: Track, id: string, by: 'plan' | 'claim'): Promise<{ wa
 export async function onPostToolUse(input: TrackInput, deps: TrackDeps): Promise<HookResult> {
   // A tool ran: the engineer answered or allowed it, and work goes on. AskUserQuestion is matched only for this.
   clearWaiting(deps, input.session_id, 'PostToolUse');
+  markPresent(deps, input.session_id, input.cwd, 'PostToolUse');
   // A manager chat works no bead: nothing it does binds, claims or approves one, and `strand none` changes nothing.
   if (managerScope(deps, input.session_id) !== undefined) return {};
   const t = new Track(input, deps);
@@ -166,10 +170,10 @@ export async function onPostToolUse(input: TrackInput, deps: TrackDeps): Promise
       const command = input.tool_input.command;
       if (typeof command !== 'string') return {};
       const said: string[] = [];
-      for (const args of parseCommands(command)) {
+      for (const { args, dirs } of parseCalls(command)) {
         // One failed bd call must not drop the rest of the line.
         try {
-          const m = await trackCommand(t, args);
+          const m = await trackCommand(t, args, dirs && resolveFrom(t.cwd, ...dirs));
           if (m) said.push(m);
         } catch (e) {
           logError(args.slice(0, 2).join(' '), e);
@@ -242,7 +246,7 @@ async function claimApproved(t: Track, typed: string): Promise<string> {
 }
 
 /** bash `track_command`, plus `strand none` and the criteria check. args[0] is the tool name. */
-async function trackCommand(t: Track, args: string[]): Promise<string | undefined> {
+async function trackCommand(t: Track, args: string[], dir: string | undefined): Promise<string | undefined> {
   const [tool, a1, a2] = args;
   const id = t.bound();
   if (tool === 'bd' && a1 === 'update') return trackClaim(t, args.slice(2));
@@ -252,6 +256,8 @@ async function trackCommand(t: Track, args: string[]): Promise<string | undefine
     if (isBead(id)) await labelBranch(t, id, args.slice(3));
   } else if (tool === 'but' && a1 === 'reword') {
     await relabelBranch(t, args.slice(2));
+  } else if (tool === 'git') {
+    if (isBead(id)) await trackGit(t, id, args, dir);
   } else if (tool === 'strand' && a1 === 'none') {
     bindNone(t);
   }
@@ -334,14 +340,36 @@ async function labelBranch(t: Track, id: string, args: string[]): Promise<void> 
   }
 }
 
+/** New (ADR 0043): a branch made or renamed with git in the bead's own worktree moves the same labels. */
+async function trackGit(t: Track, id: string, args: string[], dir: string | undefined): Promise<void> {
+  const make = newBranch(args);
+  const change = branchChange(args);
+  if (!make && !(change && 'rename' in change)) return;
+  const own = existingWorktree(t.deps, id);
+  if (!own || (dir !== undefined && !insideFolder(dir, own))) return;
+  if (!make) {
+    const { rename, from } = change as { rename: string; from?: string };
+    if (from !== undefined) await moveLabel(t, own, from, rename);
+    return;
+  }
+  if (!(await t.deps.refExists(own, make.name))) return;
+  await t.deps.beads.addLabel(id, `branch:${make.name}`);
+  const parent = make.start && (await beadOfBranch(t, make.start.replace(/^(refs\/(heads|remotes)\/)?(origin\/)?/, '')));
+  if (parent && parent !== id) await t.deps.beads.addDep(id, parent);
+}
+
 /** bash `relabel_branch`. args are the words after `but reword`. */
 async function relabelBranch(t: Track, args: string[]): Promise<void> {
   const old = positional(args, [...MESSAGE_FLAGS, '-F', '--file']);
   if (old === undefined) return;
   const next = flagValue(args, MESSAGE_FLAGS);
   if (next === undefined) return;
+  await moveLabel(t, t.cwd, old, next);
+}
+
+async function moveLabel(t: Track, repoDir: string, old: string, next: string): Promise<void> {
   const owner = await beadOfBranch(t, old);
-  if (!owner || !(await t.deps.refExists(t.cwd, next))) return;
+  if (!owner || !(await t.deps.refExists(repoDir, next))) return;
   // Add first: if the remove fails, the bead still has a label for its branch.
   await t.deps.beads.addLabel(owner, `branch:${next}`);
   await t.deps.beads.removeLabel(owner, `branch:${old}`);

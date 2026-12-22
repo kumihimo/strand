@@ -30,7 +30,7 @@ test('AT-1 every config value is listed with its file value, effective value and
   assert.deepEqual(
     v.fields.map((f) => f.key),
     [
-      'workspaceRoot', 'trackerDir', 'docsRepo', 'giteaUrl', 'wip.build', 'wip.review', 'wip.mode', 'artefactsVcs',
+      'workspaceRoot', 'trackerDir', 'docsRepo', 'giteaUrl', 'wip.build', 'wip.review', 'wip.mode', 'artefactsVcs', 'branches',
       'branchPrefix', 'claudePath', 'butPath', 'ghPath', 'claudeModel', 'claudeEffort', 'claudePermissionMode', 'cockpit.maxSessions',
     ],
   );
@@ -205,4 +205,13 @@ test('AT-11 butPath and ghPath are saved under the same checks as claudePath', (
 test('a patch that is not an object is refused', () => {
   const { opts } = sandbox({});
   for (const p of [null, [], 'x', 3]) assert.throws(() => writeSettings(p as never, opts), SettingsError);
+});
+
+test('branches is saved and applied at once; another value is refused by name', () => {
+  const { opts } = sandbox();
+  const live = loadConfig(opts);
+  assert.equal(live.branches, 'gitbutler');
+  applyLiveSettings(live, writeSettings({ branches: 'worktree' }, opts) && loadConfig(opts));
+  assert.equal(live.branches, 'worktree');
+  assert.throws(() => writeSettings({ branches: 'svn' }, opts), (e: unknown) => e instanceof SettingsError && /gitbutler, worktree/.test(e.fields.branches ?? ''));
 });

@@ -9,6 +9,7 @@ import { Model } from '../src/cockpit/model.ts';
 import { createServer } from '../src/cockpit/server.ts';
 import { DIFF_LIMITS, beadDiff, parseDiff, type BeadDiff, type DiffKind, type DiffLimits } from '../src/core/diff.ts';
 import { branchesOf, repoOf } from '../src/core/facts.ts';
+import { recordStart } from '../src/core/sessions.ts';
 import { baseEnv } from './fixtures/env.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
@@ -441,6 +442,23 @@ test('AT-7 the route takes the bead id and which diff, and nothing else', async 
   }
   assert.equal((await get('/api/beads/t-1/diff/branch', {})).statusCode, 401);
   assert.equal(asked.length, 2);
+});
+
+test("a bead in a worktree: Uncommitted reads its own worktree, not the repo folder, and a missing one is a message", async (t) => {
+  const { ws, dir, app, get } = await setup(['repo:my app']);
+  t.after(() => app.close());
+  put(dir, 'in-repo.txt', 'other work\n');
+  const wt = join(ws, 'wt', 't-1');
+  git(dir, 'worktree', 'add', '-q', '-b', 'feat/mine', wt, 'main');
+  assert.equal(message((await get('/api/beads/t-1/diff/uncommitted')).json()), "This bead's worktree has no uncommitted changes.");
+  put(wt, 'mine.txt', 'mine\n');
+  const d = shown((await get('/api/beads/t-1/diff/uncommitted')).json());
+  assert.deepEqual([d.own, d.files.map((f) => f.path)], [true, ['mine.txt']]);
+  // The repo folder's changes stay what a bead without a worktree sees.
+  assert.equal(shown((await get('/api/beads/t-2/diff/uncommitted')).json()).own, undefined);
+  recordStart(join(ws, 'tracker'), { sessionId: '11111111-1111-4111-8111-111111111111', beadId: 't-1', cwd: wt });
+  git(dir, 'worktree', 'remove', '--force', wt);
+  assert.match(message((await get('/api/beads/t-1/diff/uncommitted')).json()), /has no worktree on this PC/);
 });
 
 test('AT-7 a repo label that would leave the workspace is not read', async (t) => {

@@ -12,12 +12,14 @@ import { appTitleAsk, appTitleStale, bound, findBead, isBead, mergeOf, release, 
 import type { HookDeps, HookResult } from './common.ts';
 import { managerScope } from './manager.ts';
 import { stopReason } from './messages.ts';
-import { markWaiting } from './needs-you.ts';
+import { markPresent, markWaiting } from './needs-you.ts';
 
 export type StopInput = { session_id: string; cwd: string; stop_hook_active?: boolean };
 
 export type StopDeps = Pick<HookDeps, 'trackerDir' | 'managerScope' | 'entrypoint' | 'snapshot' | 'remoteRepo' | 'mergedPrNumbers' | 'mergedByChangeId' | 'messages'> & {
   beads: Pick<HookDeps['beads'], 'close'>;
+  /** To know a session that is in a worktree. */
+  workspaceRoot?: string;
 };
 
 /**
@@ -27,6 +29,7 @@ export type StopDeps = Pick<HookDeps, 'trackerDir' | 'managerScope' | 'entrypoin
  */
 export async function onStop(input: StopInput, deps: StopDeps): Promise<HookResult> {
   let blocked = false;
+  markPresent(deps, input.session_id, input.cwd, 'Stop');
   try {
     const result = withMessages(await decide(input, deps), await deps.messages?.());
     blocked = result.block !== undefined;

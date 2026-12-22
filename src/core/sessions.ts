@@ -1,7 +1,10 @@
 import { mkdirSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeAtomic } from './binding.ts';
-import { stateDir, stateEntries, stateFile } from './state.ts';
+import { leave } from './presence.ts';
+import { assertSafeSegment, stateDir, stateEntries, stateFile } from './state.ts';
+
+export { assertSafeSegment };
 
 type EntryBase = {
   sessionId: string;
@@ -25,7 +28,15 @@ type EntryBase = {
 };
 
 /** A session that works a bead. */
-export type SessionEntry = EntryBase & { beadId: string; branch?: string };
+export type SessionEntry = EntryBase & {
+  beadId: string;
+  branch?: string;
+  /**
+   * The bead's worktree the session began in (ADR 0043). Claude Code keeps a transcript under the folder its session
+   * began in, so a resume must start there. Absent: the bead's repo folder.
+   */
+  cwd?: string;
+};
 
 /**
  * A manager chat's session. It has no `beadId`, so nothing that lists a bead's sessions finds it, and an older
@@ -50,13 +61,6 @@ const SUB = 'sessions';
 /** Where index entries are written. */
 function indexDir(trackerDir: string): string {
   return stateDir(trackerDir, SUB);
-}
-
-/** Reject values that could escape a directory when used as a single path segment. */
-export function assertSafeSegment(value: string, what: string): void {
-  if (typeof value !== 'string' || !value || value.includes('/') || value.includes('\\') || value.includes('..')) {
-    throw new Error(`invalid ${what}: ${String(value)}`);
-  }
 }
 
 /** Where the session's entry is read: `.strand/`, else the pre-rename `.sdlc/`. Writes go to indexDir. */
@@ -98,6 +102,7 @@ function readEntry(file: string): AnyEntry | undefined {
       assertSafeSegment(e.sessionId, 'session id');
       assertSafeSegment(e.manager ? e.scope : e.beadId, 'bead id');
       if (e.replaces !== undefined) assertSafeSegment(e.replaces, 'session id');
+      if (e.cwd !== undefined && typeof e.cwd !== 'string') delete e.cwd;
       if (typeof e.archivedSize !== 'number') delete e.archivedSize;
       // A malformed host is dropped, not the entry: the session stays visible.
       if (e.host !== undefined && !(typeof e.host === 'string' && HOST_ID.test(e.host))) delete e.host;
@@ -120,11 +125,12 @@ export function writeEntry(trackerDir: string, e: AnyEntry): void {
   writeAtomic(file, JSON.stringify(e, null, 2) + '\n');
 }
 
-export function recordStart(trackerDir: string, e: { sessionId: string; beadId: string; branch?: string; replaces?: string; host?: string }): void {
+export function recordStart(trackerDir: string, e: { sessionId: string; beadId: string; branch?: string; replaces?: string; host?: string; cwd?: string }): void {
   assertSafeSegment(e.beadId, 'bead id');
   if (e.replaces !== undefined) assertSafeSegment(e.replaces, 'session id');
   const entry: SessionEntry = { sessionId: e.sessionId, beadId: e.beadId, startedAt: new Date().toISOString() };
   if (e.branch) entry.branch = e.branch;
+  if (e.cwd) entry.cwd = e.cwd;
   if (e.replaces) entry.replaces = e.replaces;
   if (e.host && HOST_ID.test(e.host)) entry.host = e.host;
   writeEntry(trackerDir, entry);
@@ -153,9 +159,10 @@ export function transcriptChanged(path: string | undefined, size: number | undef
  */
 export function recordEnd(
   trackerDir: string,
-  e: { sessionId: string; transcriptPath?: string; branch?: string },
+  e: { sessionId: string; transcriptPath?: string; branch?: string; /** By a /clear, which starts another at once. */ cleared?: boolean },
 ): AnyEntry | undefined {
   const file = entryPath(trackerDir, e.sessionId);
+  leave(trackerDir, e.sessionId, e.cleared);
   if (!existsSync(file)) return undefined;
   const cur = readEntry(file);
   if (!cur) return undefined;
@@ -286,10 +293,26 @@ export function dialogOpen(trackerDir: string, beadId: string): boolean {
 
 /** Every indexed session of one bead (live, ended or archived), oldest first. */
 export function sessionsFor(trackerDir: string, beadId: string): SessionEntry[] {
-  return allEntries(trackerDir).filter((e) => e.beadId === beadId).sort(oldestFirst);
+  return beadSessions(trackerDir).filter((e) => e.beadId === beadId);
+}
+
+/** Every bead's sessions, oldest first. */
+export function beadSessions(trackerDir: string): SessionEntry[] {
+  return allEntries(trackerDir).sort(oldestFirst);
 }
 
 /** Ended sessions with no archived transcript yet, manager chats' too. */
 export function pendingArchives(trackerDir: string): AnyEntry[] {
   return everyEntry(trackerDir).filter((e) => e.endedAt && !e.archived).sort((a, b) => a.endedAt!.localeCompare(b.endedAt!));
+}
+
+/** The worktree a bead's session began in, or undefined: it began in the repo folder, or is not known. */
+export function beganIn(trackerDir: string, sessionId: string): string | undefined {
+  const e = entryFor(trackerDir, sessionId);
+  return e && !isManager(e) ? e.cwd : undefined;
+}
+
+/** When the entry was last written: every turn moves the needs-you mark, so this is when the session was last heard of. */
+export function lastHeard(trackerDir: string, sessionId: string): number | undefined {
+  return statSync(entryPath(trackerDir, sessionId), { throwIfNoEntry: false })?.mtimeMs;
 }

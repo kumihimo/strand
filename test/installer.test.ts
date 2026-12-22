@@ -658,3 +658,26 @@ test('main --tracker-dir leaves an existing tracker alone: its bead and prefix s
   assert.deepEqual(listIds(), before);
   assert.ok(listIds().every((id) => id.startsWith('zz-')));
 });
+
+test('worktree mode: but and its PATH entry are not checked, the VC++ runtime still is', async () => {
+  const asked: string[] = [];
+  const r = await checkPrerequisites('win32', {
+    check: async (n) => (asked.push(n), '99.0.0'), nodeVersion: '24.0.0', exists: () => false, pathEnv: 'C:\\Windows', branches: 'worktree',
+  });
+  assert.deepEqual(asked, ['git', 'bd', 'claude']);
+  assert.deepEqual(r.problems, ['Install the Microsoft Visual C++ 2015–2022 x64 Redistributable']);
+});
+
+test('main --branches: the flag reaches the prerequisites and the plan; a wrong value is refused', async () => {
+  const modes: unknown[] = [];
+  const sb = sandbox({ checkPrereqs: async (_p, o) => (modes.push(o.branches), { ok: false, problems: [] }) });
+  assert.equal(await main(['--branches', 'worktree'], sb.io), 1);
+  assert.equal(await main([], sb.io), 1);
+  assert.deepEqual(modes, ['worktree', undefined]);
+  assert.equal(await main(['--dry-run', '--branches', 'worktree'], sb.io), 0);
+  assert.ok(sb.lines.some((l) => /1\. prerequisites/.test(l) && !/but>=|GitButler/.test(l)));
+  assert.ok(sb.lines.some((l) => l.includes('branches in git worktrees')));
+  const bad = sandbox();
+  assert.equal(await main(['--branches', 'svn'], bad.io), 2);
+  assert.ok(bad.lines.some((l) => l.includes('gitbutler, worktree')));
+});

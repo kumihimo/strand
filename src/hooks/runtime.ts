@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { applyLegacyEnv, homeDir, loadConfig } from '../core/config.ts';
 import { SCOPE_ENV } from '../core/chats.ts';
-import type { Config } from '../core/config.ts';
+import type { BranchMode, Config } from '../core/config.ts';
 import type { Bead } from '../core/bd.ts';
 import type { Snapshot } from '../core/snapshot.ts';
 import type { Beads } from '../core/bd.ts';
@@ -110,6 +110,17 @@ export type GateDeps = {
   mergedPrNumbers(repoDir: string, n: number[]): Promise<number[]>;
   /** owner/repo of the `origin` remote, or undefined when there is none. */
   remoteRepo(repoDir: string): Promise<string | undefined>;
+  /** How new beads get their branch (ADR 0043). Absent: GitButler. */
+  branches?: BranchMode;
+  butPath?: string;
+  /** For a bead in a worktree: the checked-out branch, `null` for none, undefined when git cannot say. */
+  currentBranch?(dir: string): Promise<string | null | undefined>;
+  /** For a bead in a worktree: the remote's default branch, such as `origin/main`. */
+  defaultBranch?(dir: string): Promise<string>;
+  /** For a bead in a worktree: the repo has a remote named origin. */
+  hasOrigin?(dir: string): Promise<boolean>;
+  /** For a bead in a worktree: git tracks this path, on disk or not. */
+  isTracked?(dir: string, file: string): Promise<boolean>;
 };
 
 /** owner/repo from a remote URL, https, ssh or scp form (bash `repo_of`). */
@@ -152,6 +163,16 @@ export function buildGateDeps(env: NodeJS.ProcessEnv = process.env): GateDeps {
     get wip() {
       return config().wip;
     },
+    get branches() {
+      return config().branches;
+    },
+    get butPath() {
+      return config().butPath;
+    },
+    currentBranch: async (dir) => (await import('../core/worktree-git.ts')).currentBranch(dir),
+    defaultBranch,
+    hasOrigin: async (dir) => (await git(dir, ['remote', 'get-url', 'origin'])) !== undefined,
+    isTracked: async (dir, file) => !!(await git(dir, ['--literal-pathspecs', 'ls-files', '--', file]))?.trim(),
     managerScope: env[SCOPE_ENV],
     home,
     tmpDirs,

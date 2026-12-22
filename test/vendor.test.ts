@@ -128,3 +128,17 @@ test('vendorPlatform names the manifest platform, and refuses one Strand does no
   assert.equal(vendorPlatform('win32', 'x64'), 'win-x64');
   assert.throws(() => vendorPlatform('darwin', 'arm64'), /no bundled tools for darwin-arm64/);
 });
+
+test('bundledSessionPath adds the bundled git for a worktree session only when PATH has none', () => {
+  const r = root(['vendor/git/bin/git', 'usr/git']);
+  const own = path.join(r, 'usr');
+  const bundled = path.join(r, 'vendor', 'git', 'bin');
+  assert.deepEqual(bundledSessionPath({ PATH: own }, { root: r, platform: 'linux' }, true), {});
+  assert.deepEqual(bundledSessionPath({ PATH: '/nothing' }, { root: r, platform: 'linux' }), {});
+  const got = bundledSessionPath({ PATH: '/nothing' }, { root: r, platform: 'linux' }, true);
+  assert.equal(got.PATH, `/nothing:${bundled}`);
+  assert.equal(got.GIT_EXEC_PATH, path.join(r, 'vendor', 'git', 'libexec', 'git-core'));
+  const win = root(['vendor/git/cmd/git.exe']);
+  const w = bundledSessionPath({ Path: 'C:\\Windows' }, { root: win, platform: 'win32' }, true);
+  assert.match(w.Path!, /ucrt64.*;C:\\Windows;.*cmd$/);
+});

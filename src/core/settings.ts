@@ -2,7 +2,7 @@ import { mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import {
-  ARTEFACTS_VCS, ENV_PREFIX, LEGACY_ENV_PREFIX, WIP_MODES, configPath, homeDir, loadConfig, readRawConfig,
+  ARTEFACTS_VCS, BRANCH_MODES, ENV_PREFIX, LEGACY_ENV_PREFIX, WIP_MODES, configPath, homeDir, loadConfig, readRawConfig,
   type Config, type ConfigOptions,
 } from './config.ts';
 import { CLAUDE_DEFAULT, CLAUDE_EFFORTS, CLAUDE_PERMISSION_MODES, isClaudeEffort, isClaudeModel } from './naming.ts';
@@ -81,6 +81,7 @@ const SPECS: readonly Spec[] = [
   { key: 'wip.review', label: 'WIP limit: Review', kind: 'number', restart: false, check: wholeNumber(1, 99), effective: (c) => c.wip.review },
   { key: 'wip.mode', label: 'WIP limit mode', kind: 'choice', choices: WIP_MODES, env: 'WIP_MODE', restart: false, check: oneOf(WIP_MODES), effective: (c) => c.wip.mode },
   { key: 'artefactsVcs', label: 'Artefacts version control', kind: 'choice', choices: ARTEFACTS_VCS, env: 'ARTEFACTS_VCS', restart: false, check: oneOf(ARTEFACTS_VCS), effective: (c) => c.artefactsVcs },
+  { key: 'branches', label: 'Branches', kind: 'choice', choices: BRANCH_MODES, env: 'BRANCHES', restart: false, check: oneOf(BRANCH_MODES), effective: (c) => c.branches },
   {
     key: 'branchPrefix', label: 'Branch prefix', kind: 'text', env: 'BRANCH_PREFIX', restart: false,
     check: (v) => (typeof v === 'string' && BRANCH_PREFIX.test(v) ? undefined : 'must be letters, digits, ".", "_" or "-", starting with a letter or digit, at most 40'),
@@ -243,6 +244,7 @@ function writeAtomic(file: string, text: string): void {
 export function applyLiveSettings(cfg: Config, next: Config): void {
   cfg.wip = { ...next.wip };
   cfg.artefactsVcs = next.artefactsVcs;
+  cfg.branches = next.branches;
   cfg.claudeModel = next.claudeModel;
   cfg.claudeEffort = next.claudeEffort;
   cfg.claudePermissionMode = next.claudePermissionMode;

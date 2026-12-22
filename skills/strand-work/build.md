@@ -4,7 +4,7 @@ Goal: implement exactly the approved spec, test first.
 
 ## Branch
 
-- Work that changes a repo: make the bead's branch at the start of Build, before the first file edit: `but branch new <prefix>/<topic>` (`<prefix>` is the engineer's branch prefix, shown in the `Branch: none yet` line; you pick the topic). The hook labels the bead `branch:<name>`, and the `Commit with:` line then names it.
+- Work that changes a repo: make the bead's branch at the start of Build, before the first file edit: `but branch new <prefix>/<topic>` (`<prefix>` is the engineer's branch prefix, shown in the `Branch: none yet` line; you pick the topic). When the context has a `Worktree:` line, use the command on its `Branch:` line instead (see "Git worktrees" in `git-conventions.md`). The hook labels the bead `branch:<name>`, and the `Commit with:` line then names it.
 - Never tick the last criterion while the bead has repo changes and no branch. The Stop hook closes a verified bead that has no branch or PR at once, and a closed bead cannot commit: the next `but commit` is refused.
 - No branch is right only for work that changes no repo file, for example a bead whose deliverable is the bead text itself or a file under the tracker's `artefacts/` folder.
 - One bead has one branch. Commit only to it. See `git-conventions.md` for stacking and renaming.
@@ -58,9 +58,9 @@ Do not use `--parent <id>` with this bead to express it: that is parent-child, t
 
 ## Commits
 
-- Commit with the `Commit with:` line of the context: `but commit --branch <name> -m "<what and why>" <files>`. Name the files; never commit unrelated changes.
+- Commit with the `Commit with:` line of the context: `but commit --branch <name> -m "<what and why>" <files>`, or plain git in a worktree. Name the files; never commit unrelated changes.
 - Commit at working checkpoints (tests green), not every edit.
-- Never push by hand before the PR is open. `$STRAND pr` makes the first push (see `verify.md`); later pushes use `but push <name>`.
+- Never push by hand before the PR is open. `$STRAND pr` makes the first push (see `verify.md`); later pushes use `but push <name>`, or the `Push with:` line.
 
 ## WIP
 

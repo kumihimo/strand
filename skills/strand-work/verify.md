@@ -55,5 +55,5 @@ When every line is ticked with evidence, the stage becomes `verify`.
 
 ## After the PR is open
 
-- CI fails or the engineer asks for changes: fix on the same branch, commit with the `Commit with:` line, and push the branch with `but push <name>`. Never open a second PR.
+- CI fails or the engineer asks for changes: fix on the same branch, commit with the `Commit with:` line, and push the branch with `but push <name>`, or as on the `Push with:` line. Never open a second PR.
 - The bead closes itself when the PR merges: at Stop in this chat, at the next session start in the repo, or when the open cockpit sees the merge on Gitea. Do not close it yourself.

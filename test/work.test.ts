@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { liveSessions, recordEnd, recordStart, sessionsFor } from '../src/core/sessions.ts';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -13,6 +13,8 @@ import { readBinding } from '../src/core/binding.ts';
 import type { Config } from '../src/core/config.ts';
 import { launchInteractive, type SpawnFn } from '../src/cli/launch.ts';
 import { main as work } from '../src/cli/commands/work.ts';
+import { main as worktree } from '../src/cli/commands/worktree.ts';
+import { git, gitWorkspace } from './fixtures/repo.ts';
 import { errorMessage } from '../src/cli/strand.ts';
 import type { Ctx } from '../src/cli/ctx.ts';
 import { tmpDir } from './fixtures/tmp.ts';
@@ -569,4 +571,65 @@ test('work stores STRAND_HOST_ID in the index entry when it is 32 lower-case hex
   } finally {
     t.done();
   }
+});
+
+/** workCtx with a real repo as `svc` and the setting given. */
+function gitCtx(list: ListedBead[], branches: Config['branches']) {
+  const t = workCtx(list, { branches });
+  const g = gitWorkspace();
+  rmSync(join(t.ws, 'svc'), { recursive: true });
+  renameSync(g.repo, join(t.ws, 'svc'));
+  return { ...t, last: () => JSON.parse(t.out.at(-1)!) as { cwd: string; sessionId: string } };
+}
+
+test('worktree mode: a new session starts in the bead worktree and its entry keeps the folder; GitButler mode is as it was', async () => {
+  const t = gitCtx([bead('sub-a1'), bead('sub-b2')], 'worktree');
+  assert.equal(await work(['sub-a1', '--specify', '--json'], t.ctx), 0);
+  const dir = join(t.ws, 'wt', 'sub-a1');
+  assert.equal(t.last().cwd, dir);
+  assert.equal(sessionsFor(t.ctx.config.trackerDir, 'sub-a1')[0]!.cwd, dir);
+  t.ctx.config.branches = 'gitbutler';
+  assert.equal(await work(['sub-b2', '--json'], t.ctx), 0);
+  assert.equal(t.last().cwd, join(t.ws, 'svc'));
+  assert.equal('cwd' in sessionsFor(t.ctx.config.trackerDir, 'sub-b2')[0]!, false);
+});
+
+test('switching the setting moves no bead in progress, and a session resumes where it began', async () => {
+  const butler = bead('sub-b2', { labels: ['repo:svc', 'branch:me/but'] });
+  const t = gitCtx([bead('sub-a1'), butler, bead('sub-c3')], 'worktree');
+  await work(['sub-a1', '--json'], t.ctx);
+  const a1 = t.last();
+  // Started in GitButler: it has a branch and no worktree.
+  await work(['sub-b2', '--json'], t.ctx);
+  assert.equal(t.last().cwd, join(t.ws, 'svc'));
+  t.ctx.config.branches = 'gitbutler';
+  await work(['sub-a1', '--json'], t.ctx);
+  assert.equal(t.last().cwd, a1.cwd, 'a new session of a bead that has a worktree');
+  await work(['sub-a1', '--resume', a1.sessionId, '--json'], t.ctx);
+  assert.equal(t.last().cwd, a1.cwd);
+  // Begun in the repo folder before the switch: its transcript is there, so it resumes there.
+  await work(['sub-c3', '--specify', '--json'], t.ctx);
+  const c3 = t.last();
+  t.ctx.config.branches = 'worktree';
+  await work(['sub-c3', '--resume', c3.sessionId, '--json'], t.ctx);
+  assert.equal(t.last().cwd, join(t.ws, 'svc'));
+});
+
+test('a worktree that cannot be made leaves the bead unclaimed and the index empty', async () => {
+  const t = gitCtx([bead('sub-a1')], 'worktree');
+  mkdirSync(join(t.ws, 'wt', 'sub-a1'), { recursive: true });
+  writeFileSync(join(t.ws, 'wt', 'sub-a1', 'mine'), '');
+  await assert.rejects(work(['sub-a1'], t.ctx), /is in the way/);
+  assert.deepEqual(t.calls, ['listAll']);
+  assert.deepEqual(sessionsFor(t.ctx.config.trackerDir, 'sub-a1'), []);
+});
+
+test('strand worktree is refused in GitButler mode, and moves a GitButler bead over in worktree mode', async () => {
+  const t = gitCtx([bead('sub-b2', { labels: ['repo:svc', 'branch:me/but'] })], 'gitbutler');
+  git(join(t.ws, 'svc'), 'branch', 'me/but');
+  await assert.rejects(worktree(['sub-b2'], t.ctx), /Set Branches to worktree in Settings/);
+  t.ctx.config.branches = 'worktree';
+  assert.equal(await worktree(['sub-b2'], t.ctx), 0);
+  assert.equal(t.out.at(-1), join(t.ws, 'wt', 'sub-b2'));
+  assert.equal(git(t.out.at(-1)!, 'symbolic-ref', '--short', 'HEAD'), 'me/but');
 });

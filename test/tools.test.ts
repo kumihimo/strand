@@ -130,3 +130,9 @@ test('AT-5 the git and bd the app carries are found before PATH', async () => {
     assert.equal(s.path, exe, name);
   }
 });
+
+test('with git worktrees but is not required, and everything else is as before', async () => {
+  const m = machine({ '/bin/git': '2.45.1' });
+  const states = await probeTools({ platform: 'linux', env: { PATH: '/bin' }, home: '/h', toolsDir: '/t', branches: 'worktree', ...m });
+  assert.deepEqual(states.filter((s) => s.required).map((s) => s.name).sort(), ['bd', 'claude', 'git']);
+});

@@ -42,6 +42,8 @@ export type BeadDiff =
       branch?: string;
       base?: string;
       others?: string[];
+      /** Uncommitted only: these are the changes in the bead's own worktree, which no other bead shares (ADR 0043). */
+      own?: true;
       /** At most `files` of DIFF_LIMITS; `total` counts them all. */
       files: DiffFile[];
       total: number;
@@ -352,17 +354,23 @@ async function uncommittedDiff(dir: string, repo: string, l: DiffLimits): Promis
  * undefined when that is no usable name.
  */
 export async function beadDiff(
-  bead: { labels: string[]; repo?: string; branches: string[]; dir?: string },
+  bead: { labels: string[]; repo?: string; branches: string[]; dir?: string; /** Its worktree folder, or null when it works in one that is not there. */ worktree?: string | null },
   kind: DiffKind,
   limits: DiffLimits = DIFF_LIMITS,
 ): Promise<BeadDiff> {
-  const { repo, dir, branches } = bead;
+  const { repo, branches } = bead;
+  const own = kind === 'uncommitted' ? bead.worktree : undefined;
+  const dir = own ?? bead.dir;
   if (!repo) return none('This bead has no repo, so there is nothing to compare.');
   if (kind === 'branch' && branches.length === 0) return none('This bead has no branch yet.');
+  if (own === null) return none('This bead has no worktree on this PC, so nothing is uncommitted.');
   if (!dir || !(await stat(dir).then((s) => s.isDirectory(), () => false))) return none(`The repo folder ${repo} is not in the workspace.`);
   // An empty answer means the top of a working tree. A plain folder inside another repo is not this bead's repo.
   const top = await git(dir, ['rev-parse', '--show-cdup']);
   if (top.code !== 0 && !/not a git repository/i.test(top.stderr)) throw new DiffError(reason(top.stderr) ?? `git rev-parse exited ${top.code}`);
   if (top.code !== 0 || top.stdout.trim() !== '') return none(`${repo} is not a git repository.`);
-  return kind === 'branch' ? branchDiff(dir, repo, bead.labels, branches, limits) : uncommittedDiff(dir, repo, limits);
+  if (kind === 'branch') return branchDiff(dir, repo, bead.labels, branches, limits);
+  const d = await uncommittedDiff(dir, repo, limits);
+  if (!own) return d;
+  return d.state === 'diff' ? { ...d, own: true } : none("This bead's worktree has no uncommitted changes.");
 }

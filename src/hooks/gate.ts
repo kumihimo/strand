@@ -2,13 +2,19 @@
 // One function per bash function, in the bash file's order, with the bash denial text.
 // A rule that matches throws Denial, which onPreToolUse turns into { deny }. Any other error
 // propagates to runHook, which writes it to stderr and allows the action.
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { patchBinding, readBinding } from '../core/binding.ts';
 import type { Binding } from '../core/binding.ts';
 import type { ListedBead } from '../core/bd.ts';
 import { beadIdsIn, branchesOf, isContainerType, planApprovedAt, prsOf } from '../core/facts.ts';
 import { findBead } from '../core/snapshot.ts';
 import type { Snapshot } from '../core/snapshot.ts';
-import { GLOBAL_VALUE_FLAGS, UPDATE_VALUE_FLAGS, flagValue, flagValues, parseCommands, positional } from './parse.ts';
+import { insideFolder, linkedWorktree, repoFolderOf, repoTop, resolveFrom, sameFolder } from '../core/folders.ts';
+import { repoOf } from '../core/naming.ts';
+import { beadMode, defaultBranchText, existingWorktree, usesWorktrees, worktreeOf, worktreesRoot } from '../core/worktree.ts';
+import { branchChange, commitMessage, commits, headMove, newBranch, pushedTo } from './git-args.ts';
+import { GLOBAL_VALUE_FLAGS, UPDATE_VALUE_FLAGS, flagValue, flagValues, parseCalls, positional, type Call } from './parse.ts';
 import { NO_EDITS, managerRefusal, managerScope } from './manager.ts';
 import { markWaiting } from './needs-you.ts';
 import type { GateDeps, HookResult } from './runtime.ts';
@@ -31,6 +37,9 @@ class Gate {
   #binding: Binding | undefined;
   #snapshot: Promise<Snapshot> | undefined;
   #manager: boolean | undefined;
+  #worktree: string | undefined;
+  /** By repo folder: the branch an earlier command of this line makes or switches to, which git does not know yet. Null: it cannot be told. */
+  readonly moved = new Map<string, { to: string; made: boolean } | null>();
 
   constructor(input: GateInput, deps: GateDeps) {
     this.input = input;
@@ -66,6 +75,27 @@ class Gate {
     const s = await this.snapshot();
     return findBead(s, id);
   }
+
+  /** The bound bead's worktree on disk (ADR 0043). It alone decides that the bead works there: no bd call. */
+  worktree(): string | undefined {
+    const id = this.bound();
+    return isBead(id) ? (this.#worktree ??= existingWorktree(this.deps, id)) : undefined;
+  }
+
+  /** The bound bead's branch is made in a git worktree. A session with no bead follows the setting. */
+  async worktreeMode(): Promise<boolean> {
+    if (!usesWorktrees(this.deps)) return false;
+    const id = this.bound();
+    if (!isBead(id)) return this.deps.branches === 'worktree';
+    if (this.worktree()) return true;
+    const bead = await this.bead(id);
+    return bead !== undefined && beadMode(this.deps, bead) === 'worktree';
+  }
+
+  /** The folder git answers from for the bound bead: every worktree of a repo knows all its branches. */
+  get repoDir(): string {
+    return this.worktree() ?? this.cwd;
+  }
 }
 
 /** bash `is_bead`. */
@@ -91,18 +121,18 @@ async function beadOfBranch(g: Gate, name: string): Promise<string | undefined> 
 async function prMerged(g: Gate, bead: ListedBead): Promise<boolean> {
   const prs = prsOf(bead.labels);
   if (prs.length === 0) return false;
-  const repo = await g.deps.remoteRepo(g.cwd);
+  const repo = await g.deps.remoteRepo(g.repoDir);
   if (repo === undefined) return false;
   const numbers = prs.filter((p) => `${p.owner}/${p.repo}` === repo).map((p) => p.number);
   if (numbers.length === 0) return false;
-  return (await g.deps.mergedPrNumbers(g.cwd, numbers)).length > 0;
+  return (await g.deps.mergedPrNumbers(g.repoDir, numbers)).length > 0;
 }
 
 /** bash `open_branch_of`: the bead's first open branch, unless its PR merged. */
 async function openBranchOf(g: Gate, bead: ListedBead | undefined): Promise<string | undefined> {
   if (!bead || (await prMerged(g, bead))) return undefined;
   for (const name of branchesOf(bead.labels)) {
-    if (await g.deps.branchOpen(g.cwd, name)) return name;
+    if (await g.deps.branchOpen(g.repoDir, name)) return name;
   }
   return undefined;
 }
@@ -163,6 +193,7 @@ async function gateEdit(g: Gate): Promise<void> {
   const ti = g.input.tool_input;
   const raw = typeof ti.file_path === 'string' ? ti.file_path : typeof ti.notebook_path === 'string' ? ti.notebook_path : '';
   const p = lower(raw);
+  if (raw && usesWorktrees(g.deps) && isBead(g.bound())) await gateEditPlace(g, resolveFrom(g.cwd, raw));
   if (exempt(g, p)) return;
   if (g.manager()) deny(NO_EDITS);
   const b = g.binding();
@@ -184,23 +215,48 @@ async function gateEdit(g: Gate): Promise<void> {
   patchBinding(g.deps.trackerDir, g.input.session_id, { approved: true });
 }
 
+/** New (ADR 0043): a bead in a worktree is edited there, not in its repo folder or in another bead's worktree. */
+async function gateEditPlace(g: Gate, file: string): Promise<void> {
+  const own = g.worktree();
+  if (own && insideFolder(file, own)) return;
+  const { workspaceRoot } = g.deps;
+  // Cheap first: a file outside the workspace is nobody's worktree.
+  if (!insideFolder(file, workspaceRoot)) return;
+  const id = g.bound()!;
+  // Files only, so a GitButler bead's edits cost no bd call here.
+  if (g.deps.branches !== 'worktree' && worktreeOf(g.deps, id) === undefined) return;
+  const bead = await g.bead(id);
+  if (!bead || bead.status === 'closed' || beadMode(g.deps, bead) !== 'worktree') return;
+  const repo = repoOf(bead);
+  if (!insideFolder(file, worktreesRoot(workspaceRoot)) && !(repo && insideFolder(file, join(workspaceRoot, repo)))) return;
+  deny(own ? `Bead ${bead.id} works in its own git worktree, ${own}. Edit the file there.` : noWorktree(bead.id));
+}
+
+const noWorktree = (id: string): string => `Bead ${id} has no git worktree yet. Run strand worktree ${id}, then work in the folder it prints.`;
+
 /** bash `each_command`: run gateCommand for each but, git, bd and strand command in the line. */
 async function eachCommand(g: Gate): Promise<void> {
   const command = g.input.tool_input.command;
   if (typeof command !== 'string') return;
-  for (const args of parseCommands(command)) await gateCommand(g, args);
+  for (const call of parseCalls(command)) await gateCommand(g, call);
 }
 
 /** bash `gate_command`, plus `strand approve`. args[0] is the tool name. */
-async function gateCommand(g: Gate, args: string[]): Promise<void> {
+async function gateCommand(g: Gate, { args, dirs }: Call): Promise<void> {
   const refusal = g.manager() ? managerRefusal(args) : undefined;
   if (refusal !== undefined) deny(refusal);
   const [tool, a1, a2] = args;
+  if ((tool === 'but' || tool === 'git') && (await g.worktreeMode())) {
+    if (tool === 'git') return gateWorktree(g, args, dirs && resolveFrom(g.cwd, ...dirs));
+    if (isBead(g.bound()) && (a1 === 'commit' || a1 === 'reword' || (a1 === 'branch' && a2 === 'new'))) {
+      deny(`Bead ${g.bound()} works in a git worktree, not in GitButler. ${g.worktree() ? `Use git in ${g.worktree()}: git switch -c, git commit, git branch -m.` : noWorktree(g.bound()!)}`);
+    }
+  }
   if (tool === 'but' && a1 === 'branch' && a2 === 'new') return gateBranchNew(g, args.slice(3));
   if (tool === 'but' && a1 === 'reword') return gateReword(g, args.slice(2));
   if (tool === 'but' && a1 === 'commit') return gateCommit(g, args.slice(2));
   if (tool === 'git' && (a1 === 'checkout' || a1 === 'switch' || a1 === 'branch')) return gateGitBranch(g, args);
-  if (tool === 'git' && a1 === 'commit') return gateMessage(g, flagValues(args, MESSAGE_FLAGS).join('\n'));
+  if (tool === 'git' && a1 === 'commit') return gateMessage(g, commitMessage(args));
   if (tool === 'bd' && a1 === 'close') return gateCloseAll(g, args.slice(2));
   if (tool === 'bd' && a1 === 'update') return gateUpdate(g, args.slice(2));
   if (tool === 'strand' && a1 === 'approve') return gateApprove();
@@ -286,6 +342,116 @@ async function gateGitBranch(g: Gate, args: string[]): Promise<void> {
     // "git branch <name>" and "git branch -m [<old>] <new>": the new name is last.
     const last = args[args.length - 1]!;
     if (args.length > 2 && !last.startsWith('-')) await gateName(g, last);
+  }
+}
+
+/**
+ * New (ADR 0043): the rules of `but branch new`, `but reword` and `but commit` for plain git, for a bead in a
+ * worktree. `dir` is where the command runs, undefined when the line does not say: then only names and messages are
+ * checked. Folders outside the workspace, the workspace root itself and the tracker are not project repos.
+ */
+async function gateWorktree(g: Gate, args: string[], dir: string | undefined): Promise<void> {
+  const make = newBranch(args);
+  const change = branchChange(args);
+  if (make) await gateName(g, make.name);
+  if (change) await gateName(g, 'make' in change ? change.make : change.rename);
+  if (args[1] === 'commit' || args[1] === 'merge') await gateMessage(g, commitMessage(args));
+  const push = args[1] === 'push' ? pushedTo(args) : undefined;
+  for (const name of push?.writes ?? []) await gateName(g, name);
+
+  const { workspaceRoot, trackerDir } = g.deps;
+  if (dir === undefined || !insideFolder(dir, workspaceRoot) || sameFolder(dir, workspaceRoot) || insideFolder(dir, trackerDir)) return;
+  const adds = commits(args);
+  const branches = make !== undefined || (change !== undefined && 'make' in change);
+  const id = g.bound();
+  if (!isBead(id)) {
+    if (branches) deny('A branch belongs to one bead, and this session has none. Claim the bead first (bd update <id> --claim), or start the work in a session for that bead.');
+    if (adds) deny("Commits land on a bead's branch, and this session has no bead. Claim the bead first (bd update <id> --claim).");
+    return;
+  }
+  const move = headMove(args);
+  if (!branches && !adds && !change && !push && !move && args[1] !== 'worktree') return; // it changes no branch
+  if (args[1] === 'worktree') {
+    if (['add', 'remove', 'move'].includes(args[2] ?? '')) deny(`Strand makes and removes the worktrees. For this bead's, run strand worktree ${id}.`);
+    return;
+  }
+  const own = g.worktree();
+  const bead = await g.bead(id);
+  const elsewhere = isOtherRepo(g, bead, dir);
+  const at = elsewhere ? dir : g.repoDir;
+  const base = (await g.deps.defaultBranch?.(at)) ?? defaultBranchText(at);
+  const trunk = base.replace(/^origin\//, '');
+  // A repo with no origin has no PR that could change its default branch.
+  const guarded = !elsewhere || (await g.deps.hasOrigin?.(dir)) !== false;
+  if (push) {
+    if (guarded && [...push.writes, ...push.deletes].includes(trunk)) deny(`${base} changes only when a PR merges. Push the bead's own branch.`);
+    if (push.many) deny("This pushes more than the bead's branch. Push that one by its name.");
+    return;
+  }
+  const mine = branchesOf(bead?.labels ?? []);
+  const key = elsewhere ? (repoTop(dir) ?? dir) : own;
+  if (move) {
+    if (key === undefined || !insideFolder(dir, key)) return;
+    if (move === 'unknown') g.moved.set(key, null);
+    else if (mine.includes(move.to) || (!/[~^]|@\{/.test(move.to) && (await g.deps.refExists(key, move.to)))) // `x~1` is a commit, not branch x
+      g.moved.set(key, { to: move.to, made: false });
+    else if (move.mayBeFile && (existsSync(resolveFrom(dir, move.to)) || (await g.deps.isTracked?.(dir, move.to)))) return; // a file, perhaps deleted from disk
+    else g.moved.set(key, null);
+    return;
+  }
+  if (elsewhere) return gateOtherRepo(g, { make: make?.name, adds: adds && guarded, dir, key: key!, base, trunk });
+  if (!own) deny(noWorktree(id));
+  if (!insideFolder(dir, own)) deny(`Bead ${id} works in its own git worktree, ${own}. Run git there (git -C "${own}" ...), not in ${dir}.`);
+  if (change && 'make' in change) deny(`Make the branch with git switch --no-track -c ${change.make} ${base}, so it is labelled on its bead.`);
+  if (change) {
+    if (change.from === undefined) deny(`Rename a branch by its full name (git branch -m <old-name> ${change.rename}), so its bead label follows.`);
+    return;
+  }
+  if (make) {
+    if (bead?.status === 'closed') deny(`Bead ${id} is closed. A new branch needs an open bead.`);
+    const other = await openBranchOf(g, bead);
+    if (other !== undefined && other !== make.name) {
+      deny(`Bead ${id} already has branch ${other}, and a bead has one branch. Commit to it, or file a new bead for separate work.`);
+    }
+    const start = make.start?.replace(/^refs\/(heads|remotes)\//, '');
+    const plain = start === undefined || ['HEAD', 'origin/HEAD', base, make.name].includes(start) || mine.includes(start.replace(/^origin\//, ''));
+    if (!plain && (await beadOfBranch(g, start.replace(/^origin\//, ''))) === undefined) {
+      deny(`Start the branch from ${base}, or stack it on a branch that belongs to a bead: '${start}' has no bead with label branch:${start}.`);
+    }
+    g.moved.set(own, { to: make.name, made: true });
+    return;
+  }
+  const moved = g.moved.get(own);
+  if (moved?.made) return;
+  if (moved === null) deny(TWO_COMMANDS);
+  const on = moved ? moved.to : await g.deps.currentBranch?.(own);
+  if (on === undefined) return; // git cannot say
+  if (on !== null && mine.includes(on)) return;
+  if (mine.length === 0) deny(`Bead ${id} has no branch yet. Make one with git switch --no-track -c <username>/<topic> ${base}, then commit.`);
+  const target = (await openBranchOf(g, bead)) ?? mine.at(-1)!;
+  deny(`This session is bead ${id}, whose branch is ${target}, but the worktree is on ${on ?? 'no branch'}. Run git switch ${target} first. Changes for another bead belong in that bead's session.`);
+}
+
+const TWO_COMMANDS = 'This line moves to another commit or branch before it commits, so it is not known where the commit lands. Run them as two commands.';
+
+/** A repo of the workspace that is neither the bead's own, in any worktree of it, nor in the worktrees folder: a docs repo, or a `context:` folder. */
+function isOtherRepo(g: Gate, bead: ListedBead | undefined, dir: string): boolean {
+  const { workspaceRoot } = g.deps;
+  if (insideFolder(dir, worktreesRoot(workspaceRoot))) return false;
+  const own = g.worktree();
+  const repo = bead && repoOf(bead);
+  const home = (own && linkedWorktree(own)?.main) ?? (repo && join(workspaceRoot, repo));
+  return !!home && !insideFolder(dir, home) && !insideFolder(repoFolderOf(dir), home);
+}
+
+/** Work in another repo gets no label and no worktree. Its default branch still changes only by a PR. */
+async function gateOtherRepo(g: Gate, c: { make?: string; adds: boolean; dir: string; key: string; base: string; trunk: string }): Promise<void> {
+  if (c.make !== undefined) g.moved.set(c.key, { to: c.make, made: true });
+  if (!c.adds) return;
+  const moved = g.moved.get(c.key);
+  if (moved === null) deny(TWO_COMMANDS);
+  if ((moved ? moved.to : await g.deps.currentBranch?.(c.key)) === c.trunk) {
+    deny(`${c.dir} is on ${c.trunk}, which changes only when a PR merges. Make a branch first: git switch --no-track -c <username>/<topic> ${c.base}.`);
   }
 }
 

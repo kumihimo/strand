@@ -7,12 +7,13 @@ import { localStage, parentOf } from '../core/snapshot.ts';
 import type { Stage } from '../core/stage.ts';
 import type { ListedBead } from '../core/bd.ts';
 import { beadBranch, isSafeRepoName, repoOf } from '../core/naming.ts';
-import { assertSafeSegment, beadForSession, recordStart } from '../core/sessions.ts';
+import { assertSafeSegment, beadForSession, beganIn, recordStart } from '../core/sessions.ts';
+import { beadMode, existingWorktree, worktreeLines } from '../core/worktree.ts';
 import { appTitleAsk, appTitleStale, bound, describeBead, ensureIndexed, findBead, isBead, logError, sameFolder, stageChangeLine, titleOf } from './common.ts';
 import type { HookDeps, HookResult } from './common.ts';
 import { promptContext } from './messages.ts';
 import { managerReminder, managerScope, noWork } from './manager.ts';
-import { clearWaiting } from './needs-you.ts';
+import { clearWaiting, markPresent } from './needs-you.ts';
 
 export type PromptInput = { session_id: string; prompt: string; cwd?: string };
 
@@ -26,6 +27,7 @@ const NO_ID =
 export async function onUserPromptSubmit(input: PromptInput, deps: HookDeps, env: NodeJS.ProcessEnv = process.env): Promise<HookResult> {
   // The engineer answered: the session no longer waits.
   clearWaiting(deps, input.session_id, 'UserPromptSubmit');
+  markPresent(deps, input.session_id, input.cwd, 'UserPromptSubmit');
   const result = await route(input, deps, env);
   // Messages from other sessions go into this prompt's context, after the workflow's own (RFC 0005 section 8).
   const messages = await deps.messages?.();
@@ -60,7 +62,7 @@ async function work(input: PromptInput, typed: string, deps: HookDeps, env: Node
   const id = bead.id;
   const sid = input.session_id;
   const fresh = beadForSession(deps.trackerDir, sid) !== id;
-  if (fresh) recordStart(deps.trackerDir, { sessionId: sid, beadId: id, branch: beadBranch(bead) });
+  if (fresh) recordStart(deps.trackerDir, { sessionId: sid, beadId: id, branch: beadBranch(bead), cwd: beganIn(deps.trackerDir, sid) });
   // A child of the approved epic keeps the epic walk going; any other bead ends it.
   const current = readBinding(deps.trackerDir, sid).epic;
   const epic = bead.issue_type === 'epic' ? id : current && parentOf(bead) === current ? current : undefined;
@@ -84,7 +86,8 @@ async function work(input: PromptInput, typed: string, deps: HookDeps, env: Node
   if (fresh) await deps.beads.comment(id, `session ${sid} started`);
   const { context } = await describeBead(id, s, deps, env);
   const cwd = input.cwd || process.cwd();
-  const dir = repoFolder(deps.workspaceRoot, bead);
+  // In a worktree the context says where the bead works; there is a warning when this session is somewhere else.
+  const dir = beadMode(deps, bead) === 'worktree' ? existingWorktree(deps, id) : repoFolder(deps.workspaceRoot, bead);
   const warning = dir && !sameFolder(cwd, dir) ? `Warning: this session's folder is ${cwd}, but bead ${id} belongs to ${dir}\n` : '';
   return { additionalContext: warning + context, sessionTitle: titleOf(bead) };
 }
@@ -104,12 +107,14 @@ async function onPrompt(input: PromptInput, deps: HookDeps): Promise<HookResult>
   let title: string | undefined;
   let stage: Stage | undefined;
   let approved = false;
+  let worktree: string | undefined;
   try {
     const bead = findBead(await deps.snapshot(), id);
     if (bead) {
       title = titleOf(bead);
       stage = localStage(bead);
       approved = planApprovedAt(bead.notes) !== undefined;
+      if (beadMode(deps, bead) === 'worktree') worktree = worktreeLines(deps, bead).join('\n');
     }
   } catch (e) {
     // bash: a failed title_of leaves the title empty; the reminder still goes out.
@@ -134,7 +139,13 @@ async function onPrompt(input: PromptInput, deps: HookDeps): Promise<HookResult>
   if (Object.keys(patch).length > 0) patchBinding(deps.trackerDir, input.session_id, patch);
   const ask = appTitleStale(deps.entrypoint, b, title) ? ` ${appTitleAsk(title)}` : '';
   const prefix = deps.branchPrefix ?? '<username>';
-  const reminder = b.epic
+  const reminder = worktree
+    ? `${
+        b.epic
+          ? `Bead workflow: the user approved epic ${b.epic} and this session is on ${id}. Claim each ready child in turn (bd ready --parent ${b.epic}) without asking again. Each child gets its own branch and its own git worktree: run strand worktree <child id> after the claim.`
+          : `Bead workflow: this session is bead ${id}, and only that bead. Unrelated work belongs in a new session.`
+      } Keep bead ids out of branch names, commit messages, PR titles and bodies.\n${worktree}\n`.trimEnd()
+    : b.epic
     ? `Bead workflow: the user approved epic ${b.epic} and this session is on ${id}. Claim each ready child in turn (bd ready --parent ${b.epic}) without asking again. Each child gets its own branch, ${prefix}/<topic> with no bead id, made with but branch new and committed to with but commit --branch <name>.`
     : `Bead workflow: this session is bead ${id}, and only that bead. Its branch is ${prefix}/<topic> with no bead id, made with but branch new, and every commit names it with but commit --branch <name>. Keep bead ids out of branch names, commit messages, PR titles and bodies. Unrelated work belongs in a new session.`;
   const additionalContext = [reminder + stageLine + ask, changed, edited].filter(Boolean).join('\n');

@@ -7,6 +7,7 @@ import { applyMigration, formatPlan, MigrationError, planMigration, readOldBindi
 import type { ImportedSession, MigrationPlan, MigrationProgress } from '../../core/migrate.ts';
 import { findTranscript } from '../../core/archive.ts';
 import { readBinding } from '../../core/binding.ts';
+import { linkedWorktree } from '../../core/folders.ts';
 import { entryFor } from '../../core/sessions.ts';
 import { loadSnapshot } from '../../core/snapshot.ts';
 import { repoOfUrl } from '../../hooks/runtime.ts';
@@ -22,7 +23,7 @@ const byName = (a: string, b: string) => {
 function workspaceRepos(root: string): string[] {
   if (!existsSync(root)) return [];
   return readdirSync(root, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && existsSync(path.join(root, e.name, '.git')))
+    .filter((e) => e.isDirectory() && existsSync(path.join(root, e.name, '.git')) && !linkedWorktree(path.join(root, e.name)))
     .map((e) => e.name)
     .sort(byName);
 }

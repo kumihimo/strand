@@ -36,7 +36,8 @@ export const othersNote = (others: readonly string[]): string => `This bead also
 /** The lines above the files: what is compared, and what the viewer should know about it. */
 export function diffNotes(d: ShownDiff): string[] {
   const out: string[] = [];
-  if (d.branch === undefined) out.push(`All uncommitted changes in ${d.repo}. Other beads worked on in this folder share them.`);
+  if (d.own) out.push(`All uncommitted changes in this bead's own worktree of ${d.repo}.`);
+  else if (d.branch === undefined) out.push(`All uncommitted changes in ${d.repo}. Other beads worked on in this folder share them.`);
   else out.push(`What ${d.branch} changed since it left ${d.base}.`);
   if (d.others?.length) out.push(othersNote(d.others));
   if (d.tooLarge) out.push('This diff is too large to show here, so only its files are listed.');

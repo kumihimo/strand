@@ -1,15 +1,19 @@
 // `strand audit` and the SessionStart drift report: a port of `audit_report` in ~/.claude/hooks/bead-workflow.sh.
 // Each applied GitButler stack, top first, with the bead that owns each branch and "  ! <problem>" lines.
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ListedBead } from './bd.ts';
 import { bindingsFor } from './binding.ts';
 import { butStackHeads } from './but.ts';
 import { beadIdsIn } from './facts.ts';
+import { linkedWorktree, repoFolderOf, sameFolder } from './folders.ts';
 import { localStage } from './snapshot.ts';
 import type { Snapshot } from './snapshot.ts';
 import { titleState } from './stage.ts';
 import type { ManagerEntry, SessionEntry } from './sessions.ts';
 import { stateFile } from './state.ts';
+import { beadOfWorktree, type Place } from './worktree.ts';
+import { currentBranch, keepReason, worktreesIn } from './worktree-git.ts';
 
 export type StackHead = { stack: number; name: string };
 
@@ -119,4 +123,46 @@ export function goneHostLines(
     );
   }
   return out;
+}
+
+/** GitButler runs this repo: its workspace branch is checked out in the repo folder. Files only. */
+export function onGitButler(repoDir: string): boolean {
+  try {
+    return readFileSync(join(repoFolderOf(repoDir), '.git', 'HEAD'), 'utf8').startsWith('ref: refs/heads/gitbutler/');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The worktrees of the repo at `repoDir`, each with its branch, bead and chat, and "  ! <problem>" lines (ADR 0043).
+ * With `quiet`, nothing unless there is a problem, and a closed bead's worktree that is about to go is none.
+ */
+export async function worktreeReport(p: Place, repoDir: string, s: Snapshot, opts: { quiet?: boolean } = {}): Promise<string> {
+  const out: string[] = [];
+  let problems = 0;
+  for (const dir of worktreesIn(p.workspaceRoot)) {
+    const link = linkedWorktree(dir);
+    if (!link || !sameFolder(link.main, repoFolderOf(repoDir))) continue;
+    const id = beadOfWorktree(p, dir, s.beads);
+    const bead = id === undefined ? undefined : s.beads.get(id);
+    const branch = await currentBranch(dir);
+    const lines: string[] = [];
+    if (!bead) lines.push('  ! no bead has this id. If nothing in it is needed, remove it with git worktree remove');
+    if (branch) {
+      const owner = beadOfBranch(s, branch);
+      if (!owner) lines.push(`  ! no bead has label branch:${branch}`);
+      else if (bead && owner.id !== bead.id) lines.push(`  ! it is on the branch of bead ${owner.id}`);
+      if (beadIdsIn(branch, s.prefixes, s.ids).length > 0) lines.push('  ! bead id in the branch name');
+    }
+    if (bead?.status === 'closed') {
+      const reason = await keepReason(p.trackerDir, bead.id, dir);
+      if (reason && !(opts.quiet && reason.startsWith('session '))) lines.push(`  ! bead ${bead.id} is closed but its worktree stays: ${reason}`);
+    }
+    const of = bead ? `${titleState(localStage(bead), bead.status)}: ${bead.id} ${bead.title}  [chat: ${chatOf(p.trackerDir, bead.id) ?? 'none'}]` : '(no bead)';
+    out.push(`  ${dir}  ${branch ?? 'no branch'}  ${of}`, ...lines);
+    if (lines.length > 0) problems++;
+  }
+  if (out.length === 0 || (problems === 0 && opts.quiet)) return '';
+  return [problems === 0 ? 'Worktrees: no drift.' : `Worktrees: ${problems} with drift. Fix with git branch -m, bd update --add-label branch:<name>, or commit and push.`, ...out].join('\n');
 }

@@ -11,6 +11,7 @@ type Command = (args: string[], ctx: Ctx) => Promise<number>;
 const COMMANDS: Record<string, () => Promise<{ main: Command; needsCtx?: boolean }>> = {
   new: () => import('./commands/new.ts'),
   work: () => import('./commands/work.ts'),
+  worktree: () => import('./commands/worktree.ts'),
   manage: () => import('./commands/manage.ts'),
   approve: () => import('./commands/approve.ts'),
   criteria: () => import('./commands/criteria.ts'),
@@ -32,6 +33,8 @@ const USAGE = `usage: strand <command> [options]
       checked at approval. Suggested forms: "As <role>, I want ..., so that ..."
       and one line per criterion: "- [ ] <text> (check: <command>)".
   work <bead-id> [--specify] [--resume <session-id> | --session-id <session-id>] [--format <spec-format>] [--json]
+  worktree <bead-id>
+      Make the bead's git worktree unless it is there, and print its folder (Branches: worktree).
   manage [--epic <id> | --milestone <id>] [--resume <session-id> | --session-id <session-id>] [--json]
       A manager chat for the workspace, an epic or a milestone.
   approve <bead-id>

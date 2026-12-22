@@ -10,6 +10,10 @@ test('AT-3 Uncommitted says that other beads in the folder share the changes', (
   assert.deepEqual(diffNotes(diff()), ['All uncommitted changes in app. Other beads worked on in this folder share them.']);
 });
 
+test("in worktree mode Uncommitted names the bead's own worktree, and shares nothing", () => {
+  assert.deepEqual(diffNotes(diff({ own: true })), ["All uncommitted changes in this bead's own worktree of app."]);
+});
+
 test('Branch names the branch, what it is compared with, and the branches it leaves out', () => {
   assert.deepEqual(diffNotes(diff({ branch: 'feat/a', base: 'origin/main', others: ['feat/b'] })), [
     'What feat/a changed since it left origin/main.',

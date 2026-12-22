@@ -5,10 +5,11 @@ import { BdError } from '../core/bd.ts';
 import { BEAD_ID } from '../core/bead-rules.ts';
 import { DIFF_KINDS, DiffError, beadDiff, type DiffKind } from '../core/diff.ts';
 import { branchesOf, repoOf } from '../core/facts.ts';
+import { beadMode, existingWorktree } from '../core/worktree.ts';
 
 /**
  * The git diff of a bead's work (ADR 0042). A request names the bead and which diff, both checked here. The folder
- * and the branches come from the bead's labels, and nothing from the request reaches a command line but the bead id.
+ * (the repo's, or the bead's own worktree) and the branches come from the bead, and nothing from the request reaches a command line but the bead id.
  */
 export function registerDiffRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.get('/api/beads/:id/diff/:which', async (req, reply) => {
@@ -17,7 +18,8 @@ export function registerDiffRoutes(app: FastifyInstance, ctx: Ctx): void {
     if (!(DIFF_KINDS as readonly string[]).includes(which)) return reply.code(404).send({ error: 'no such diff' });
     try {
       const bead = await ctx.beads.show(id);
-      return await beadDiff({ labels: bead.labels, repo: repoOf(bead), branches: branchesOf(bead.labels), dir: repoPath(ctx.config.workspaceRoot, bead) }, which as DiffKind);
+      const worktree = beadMode(ctx.config, bead) === 'worktree' ? (existingWorktree(ctx.config, bead.id) ?? null) : undefined;
+      return await beadDiff({ labels: bead.labels, repo: repoOf(bead), branches: branchesOf(bead.labels), dir: repoPath(ctx.config.workspaceRoot, bead), worktree }, which as DiffKind);
     } catch (e) {
       if (e instanceof BdError) {
         if (/no issue found matching/.test(e.message + e.stderr)) return reply.code(404).send({ error: `bead ${id} not found` });

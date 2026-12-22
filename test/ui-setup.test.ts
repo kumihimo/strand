@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SetupView } from '../src/cockpit/setup-routes.ts';
 import type { ToolState } from '../src/core/tools.ts';
-import { SETUP_HASH, landOnSetup, rowOf } from '../ui/src/lib/setup.ts';
+import { SETUP_HASH, landOnSetup, rowOf, optionalNote } from '../ui/src/lib/setup.ts';
 import { parseRoute } from '../ui/src/lib/route.ts';
 
 const t = (o: Partial<ToolState> & Pick<ToolState, 'name' | 'status'>): ToolState => ({ min: '1.0.0', required: true, ...o });
@@ -54,4 +54,10 @@ test('AT-4 rowOf: a missing offered tool can be installed; an old one gets its u
   const unavailable = rowOf(t({ name: 'but', status: 'missing' }), { ...v, offers: [offer('but', false)] });
   assert.equal(unavailable.install, false);
   assert.match(unavailable.note!, /no official installer/);
+});
+
+test('optionalNote says why a tool may be missing', () => {
+  assert.equal(optionalNote(t({ name: 'but', status: 'missing', required: true })), undefined);
+  assert.match(optionalNote(t({ name: 'but', status: 'missing', required: false }))!, /git worktrees/);
+  assert.match(optionalNote(t({ name: 'gh', status: 'missing', required: false }))!, /GitHub/);
 });

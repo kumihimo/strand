@@ -14,6 +14,11 @@ export const ARTEFACTS_VCS: readonly ArtefactsVcs[] = ['none', 'git', 'git-lfs']
 export type WipMode = 'warn' | 'refuse';
 export const WIP_MODES: readonly WipMode[] = ['warn', 'refuse'];
 
+/** How a bead's branch is made: on GitButler's shared workspace, or in a git worktree of the bead's own (ADR 0043). */
+export type BranchMode = 'gitbutler' | 'worktree';
+export const BRANCH_MODES: readonly BranchMode[] = ['gitbutler', 'worktree'];
+export const isBranchMode = (v: unknown): v is BranchMode => typeof v === 'string' && (BRANCH_MODES as readonly string[]).includes(v);
+
 /**
  * The cockpit's settings. `cockpit.window` went with strand cockpit (ADR 0036) and `cockpit.browserPath` with the
  * Chromium window (ADR 0022): a file that still has either loads, and they are ignored.
@@ -28,6 +33,8 @@ export type Config = {
   wip: { build: number; review: number; mode: WipMode };
   artefactsVcs: ArtefactsVcs;
   branchPrefix?: string;
+  /** How branches are made. loadConfig always sets it; absent means `gitbutler`. */
+  branches?: BranchMode;
   claudePath?: string;
   /** The GitButler `but` program, when it is not on PATH (first-run setup saves it, ADR 0029). */
   butPath?: string;
@@ -195,10 +202,10 @@ function resolve(opts: ConfigOptions) {
 }
 
 /**
- * A Claude session setting: the env value, else the file value, else the default. An invalid value is
+ * A setting that must never stop Strand from starting: the env value, else the file value, else the default. An invalid value is
  * ignored with one warning line on stderr and the default is used.
  */
-function claudeSetting(
+function lenientSetting(
   key: string,
   envName: string,
   env: NodeJS.ProcessEnv,
@@ -273,11 +280,15 @@ export function loadConfig(opts: ConfigOptions = {}): Config {
   const claudePath = env.STRAND_CLAUDE_PATH || str(raw.claudePath);
   const butPath = env.STRAND_BUT_PATH || str(raw.butPath);
   const ghPath = env.STRAND_GH_PATH || str(raw.ghPath);
-  const claudeModel = claudeSetting('claudeModel', 'STRAND_CLAUDE_MODEL', env, raw, file, isClaudeModel, 'is not a valid model name', DEFAULT_CLAUDE_MODEL);
-  const claudeEffort = claudeSetting(
+  const claudeModel = lenientSetting('claudeModel', 'STRAND_CLAUDE_MODEL', env, raw, file, isClaudeModel, 'is not a valid model name', DEFAULT_CLAUDE_MODEL);
+  const claudeEffort = lenientSetting(
     'claudeEffort', 'STRAND_CLAUDE_EFFORT', env, raw, file, isClaudeEffort,
     `is not one of ${[...CLAUDE_EFFORTS, CLAUDE_DEFAULT].join(', ')}`, DEFAULT_CLAUDE_EFFORT,
   );
+
+  const branches = lenientSetting(
+    'branches', 'STRAND_BRANCHES', env, raw, file, isBranchMode, `is not one of ${BRANCH_MODES.join(', ')}`, 'gitbutler',
+  ) as BranchMode;
 
   const permissionRaw = env.STRAND_CLAUDE_PERMISSION_MODE || raw.claudePermissionMode;
   const claudePermissionMode = permissionRaw === undefined
@@ -295,6 +306,7 @@ export function loadConfig(opts: ConfigOptions = {}): Config {
     docsRepo,
     wip: { build: num(wipRaw.build, 3), review: num(wipRaw.review, 3), mode },
     artefactsVcs,
+    branches,
     claudeModel,
     claudeEffort,
     claudePermissionMode,

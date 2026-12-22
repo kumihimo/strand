@@ -275,9 +275,51 @@ function isCliScript(word: string): boolean {
   return base === 'strand.ts' || base === `${LEGACY_CLI}.ts`;
 }
 
+// A command and where it runs: the folders to go through from the session's own (a cd, a git -C), or undefined
+// when the line does not say in plain words, such as `cd "$DIR"`.
+export type Call = { args: string[]; dirs: string[] | undefined };
+
+// Commands that change the folder for the rest of the line. After a pop the folder is unknown.
+const CD = new Set(['cd', 'chdir', 'pushd', 'set-location', 'push-location', 'sl']);
+const CD_BACK = new Set(['popd', 'pop-location']);
+const CD_FLAG = /^(-[LPe@]+|--|-path|-literalpath|\/d)$/i;
+
+// The folders after one more step. An absolute folder is known whatever came before it.
+function step(dirs: string[] | undefined, to: string | undefined): string[] | undefined {
+  if (!to || to.startsWith('-') || /[$`~*?%]/.test(to)) return undefined;
+  if (/^([A-Za-z]:)?[\\/]/.test(to)) return [to];
+  return dirs && [...dirs, to];
+}
+
+// Where git itself says it runs: each -C is a step. --git-dir and --work-tree make it unknown.
+function gitDirs(command: string[], dirs: string[] | undefined): string[] | undefined {
+  const end = command.length - (dropGlobalFlags(command).length - 1);
+  for (let i = 1; i < end; i++) {
+    const a = command[i]!;
+    if (/^--(git-dir|work-tree)\b/.test(a)) return undefined;
+    const c = /^-[pP]*C(.*)$/.exec(a);
+    if (c) dirs = step(dirs, c[1] || command[++i]);
+    else if (GLOBAL_VALUE_FLAGS.git!.includes(a)) i++;
+  }
+  return dirs;
+}
+
 export function parseCommands(line: string): string[][] {
+  return parseCalls(line).map((c) => c.args);
+}
+
+export function parseCalls(line: string): Call[] {
+  return parse(line, []);
+}
+
+function parse(line: string, from: string[] | undefined): Call[] {
   const tokens = tokenize(line) ?? fallbackTokens(line);
-  const commands: string[][] = [];
+  const calls: Call[] = [];
+  let dirs = from;
+  const outer: (string[] | undefined)[] = []; // the folder outside each open ( or `
+  let ticked = false;
+  let cd: string[] | undefined; // the words after a cd
+  let elsewhere = false; // GIT_DIR=... before the command
   let current: string[] | undefined;
   let atStart = true;
   let wantScript = false; // after `node`, looking for strand.ts
@@ -288,11 +330,18 @@ export function parseCommands(line: string): string[][] {
   let shell: 'posix' | 'ps' | 'env' | undefined;
   let shellString: string[] | undefined; // the words of the -c (or env -S) argument
   const flushShell = () => {
-    if (shellString) commands.push(...parseCommands(shellString.join(' ')));
+    if (shellString) calls.push(...parse(shellString.join(' '), dirs));
     shellString = undefined;
+  };
+  const start = (tool: string) => {
+    current = [tool];
+    calls.push({ args: current, dirs: elsewhere ? undefined : dirs });
   };
   const reset = () => {
     flushShell();
+    if (cd) dirs = step(dirs, cd.find((w) => !CD_FLAG.test(w)));
+    cd = undefined;
+    elsewhere = false;
     current = undefined;
     atStart = true;
     wantScript = false;
@@ -306,6 +355,14 @@ export function parseCommands(line: string): string[][] {
     const intoString = !current && shellString !== undefined;
     if (token.separator) {
       reset();
+      for (const c of token.text) {
+        const open = c === '(' || (c === '`' && !ticked);
+        if (open) outer.push(dirs);
+        else if ((c === ')' || c === '`') && outer.length > 0) dirs = outer.pop();
+        if (c === '`') ticked = !ticked;
+      }
+    } else if (cd) {
+      cd.push(token.text);
     } else if (current) {
       current.push(token.text);
     } else if (shellString) {
@@ -329,8 +386,7 @@ export function parseCommands(line: string): string[][] {
       } else if (!token.text.startsWith('-')) {
         wantScript = false;
         if (isCliScript(token.text)) {
-          current = ['strand'];
-          commands.push(current);
+          start('strand');
         } else {
           atStart = false;
         }
@@ -350,11 +406,16 @@ export function parseCommands(line: string): string[][] {
         skipPrefixValue = PREFIX_VALUE_FLAGS[prefix].includes(token.text);
       } else if (token.text.includes('=') || KEYWORDS.has(token.text)) {
         // an assignment or a keyword: the next word may start a command
+        if (/^GIT_(DIR|WORK_TREE)=/.test(token.text)) elsewhere = true;
       } else if (SKIPPED_PREFIXES.has(base)) {
         prefix = base in PREFIX_VALUE_FLAGS ? base : undefined;
       } else if (TOOLS.has(base) || base === LEGACY_CLI) {
-        current = [base === LEGACY_CLI ? 'strand' : base];
-        commands.push(current);
+        start(base === LEGACY_CLI ? 'strand' : base);
+      } else if (CD.has(base)) {
+        cd = [];
+      } else if (CD_BACK.has(base)) {
+        dirs = undefined;
+        atStart = false;
       } else if (base === 'node') {
         wantScript = true;
       } else if (POSIX_SHELLS.has(base)) {
@@ -366,12 +427,12 @@ export function parseCommands(line: string): string[][] {
       }
     }
     if (token.nested && !intoString) {
-      const inner = token.nested.flatMap((sub) => parseCommands(sub));
-      commands.splice(current ? commands.indexOf(current) : commands.length, 0, ...inner);
+      const inner = token.nested.flatMap((sub) => parse(sub, dirs));
+      calls.splice(current ? calls.findIndex((c) => c.args === current) : calls.length, 0, ...inner);
     }
   }
   reset();
-  return commands.map(dropGlobalFlags);
+  return calls.map((c) => ({ args: dropGlobalFlags(c.args), dirs: c.args[0] === 'git' ? gitDirs(c.args, c.dirs) : c.dirs }));
 }
 
 // [tool, ...global flags, subcommand, ...rest] becomes [tool, subcommand, ...rest].

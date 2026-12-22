@@ -7,6 +7,8 @@ import { pickForge } from '../../core/forge.ts';
 import { branchOpen } from '../../core/gitfacts.ts';
 import { beadBranch } from '../../core/naming.ts';
 import { loadSnapshot } from '../../core/snapshot.ts';
+import { beadMode, existingWorktree } from '../../core/worktree.ts';
+import { gitPush } from '../../core/worktree-git.ts';
 import type { Ctx } from '../ctx.ts';
 import { originOf, repoDirFor } from './work.ts';
 
@@ -31,7 +33,8 @@ function joinValues(args: string[]): string[] {
 }
 
 export type PrDeps = {
-  push(repoDir: string, branch: string): Promise<void>;
+  /** Default: `but push`, or `git push` for a bead in a worktree. */
+  push?(repoDir: string, branch: string): Promise<void>;
   /** Default: gitfacts.branchOpen. */
   branchOpen?(repoDir: string, name: string): Promise<boolean>;
 };
@@ -40,7 +43,7 @@ export type PrDeps = {
  * `strand pr <id> --title <t> --body-file <f>`: push the bead's branch, open the PR and label the bead
  * `pr:<owner>/<repo>#<n>`. The title and body follow the target repo's rules and never name a bead.
  */
-export async function main(args: string[], ctx: Ctx, deps: PrDeps = { push: butPush }): Promise<number> {
+export async function main(args: string[], ctx: Ctx, deps: PrDeps = {}): Promise<number> {
   const { values, positionals } = parseArgs({
     args: joinValues(args),
     allowPositionals: true,
@@ -72,9 +75,11 @@ export async function main(args: string[], ctx: Ctx, deps: PrDeps = { push: butP
     const named = beadIdsIn(text, snap.prefixes, snap.ids);
     if (named.length > 0) throw new Error(`The PR ${what} names bead ${named[0]}. Bead ids stay on this PC.`);
   }
+  const worktree = beadMode(ctx.config, bead) === 'worktree';
   const names = branchesOf(bead.labels);
-  if (names.length === 0) throw new Error(`bead ${id} has no branch: label. Make the branch with but branch new first.`);
-  const repoDir = repoDirFor(ctx.config.workspaceRoot, bead);
+  if (names.length === 0) throw new Error(`bead ${id} has no branch: label. Make the branch with ${worktree ? 'git switch -c in its worktree' : 'but branch new'} first.`);
+  // Every worktree of a repo knows all its branches; the push runs the repo's hooks where the work is.
+  const repoDir = existingWorktree(ctx.config, id) ?? repoDirFor(ctx.config.workspaceRoot, bead);
   // bd returns labels sorted by name, so the last label is not the newest: the open branch wins (RFC 0003 section 3).
   const open = new Set<string>();
   if (names.length > 1) {
@@ -105,7 +110,7 @@ export async function main(args: string[], ctx: Ctx, deps: PrDeps = { push: butP
     return 0;
   }
 
-  await deps.push(repoDir, branch);
+  await (deps.push ?? (worktree ? gitPush : butPush))(repoDir, branch);
   const base = values.base ?? (await defaultBase(repoDir));
   const pull = await forge.createPull(origin.owner, origin.repo, { head: branch, base, title, body });
   await ctx.beads.addLabel(id, label(pull.number));

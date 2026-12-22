@@ -45,6 +45,7 @@ export function registerSetupRoutes(app: FastifyInstance, ctx: Ctx, deps: SetupD
     home,
     toolsDir: tools,
     configured: { claude: ctx.config.claudePath, but: ctx.config.butPath, gh: ctx.config.ghPath },
+    branches: ctx.config.branches,
   });
   const probe = deps.probe ?? (() => probeTools(probeOpts()));
   const probeOne = async (tool: OfferedTool) =>

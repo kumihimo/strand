@@ -5,10 +5,14 @@ import { clearHandover, patchBinding, readBinding, readHandover, writeHandover }
 import type { Binding } from '../core/binding.ts';
 import type { ListedBead } from '../core/bd.ts';
 import { branchesOf, prsOf, repoOf } from '../core/facts.ts';
-import { assertSafeSegment, beadForSession, recordEnd, recordStart } from '../core/sessions.ts';
+import { assertSafeSegment, beadForSession, beganIn, recordEnd, recordStart } from '../core/sessions.ts';
+import { repoFolderOf } from '../core/folders.ts';
+import { usesWorktrees, worktreeAt } from '../core/worktree.ts';
 import type { Snapshot } from '../core/snapshot.ts';
 import { bound, describeBead, ensureIndexed, findBead, isBead, logError, mergeOf, sameFolder, stageChangeLine, titleOf } from './common.ts';
 import type { HookDeps, HookResult } from './common.ts';
+import { leave } from '../core/presence.ts';
+import { markPresent } from './needs-you.ts';
 import { managerScope, startManager } from './manager.ts';
 
 export type StartInput = { session_id: string; source: string; cwd: string };
@@ -26,6 +30,8 @@ export async function onSessionStart(
   env: NodeJS.ProcessEnv = process.env,
   opts: { budgetMs?: number } = {},
 ): Promise<HookResult> {
+  // Before the archive starts: it removes the worktrees of closed beads that no session is in.
+  markPresent(deps, input.session_id, input.cwd, 'SessionStart');
   try {
     deps.startArchive();
   } catch (e) {
@@ -40,7 +46,9 @@ export async function onSessionStart(
   let b = readBinding(deps.trackerDir, sid);
   if (input.source === 'clear') b = adoptHandover(deps, sid, cwd, b);
   // A /clear handover names the session this one replaces in the same terminal.
-  if (isBead(b.bead)) ensureIndexed(deps.trackerDir, sid, b.bead, b.handoverFrom);
+  // After a /clear, Claude Code keeps the new transcript beside the one it replaces.
+  const place = worktreeAt(deps.workspaceRoot, cwd);
+  if (isBead(b.bead)) ensureIndexed(deps.trackerDir, sid, b.bead, b.handoverFrom, (b.handoverFrom && beganIn(deps.trackerDir, b.handoverFrom)) || place);
 
   const s = await deps.snapshot();
   // `strand work` launched this session for a bead. The env outlives the bead: a resumed session whose bead
@@ -51,7 +59,7 @@ export async function onSessionStart(
     const lb = findBead(s, launched);
     if (lb && lb.status !== 'closed') {
       b = patchBinding(deps.trackerDir, sid, { bead: lb.id });
-      ensureIndexed(deps.trackerDir, sid, lb);
+      ensureIndexed(deps.trackerDir, sid, lb, undefined, place);
     }
   }
   // Title and context first: the slow work below can never lose them.
@@ -79,8 +87,12 @@ export async function onSessionStart(
     }
     if (Date.now() >= deadline) return;
     try {
-      const { auditReport } = await import('../core/audit.ts');
-      const drift = await auditReport(cwd, s, { quiet: true, trackerDir: deps.trackerDir, heads: (dir) => deps.stackHeads(dir) });
+      const { auditReport, onGitButler, worktreeReport } = await import('../core/audit.ts');
+      if (deps.branches !== 'worktree' || onGitButler(cwd)) {
+        const drift = await auditReport(repoFolderOf(cwd), s, { quiet: true, trackerDir: deps.trackerDir, heads: (dir) => deps.stackHeads(dir) });
+        if (drift) said.push(drift);
+      }
+      const drift = usesWorktrees(deps) ? await worktreeReport(deps, cwd, s, { quiet: true }) : '';
       if (drift) said.push(drift);
     } catch (e) {
       logError('SessionStart', 'drift report', e);
@@ -115,12 +127,12 @@ function adoptHandover(deps: HookDeps, sid: string, cwd: string, b: Binding): Bi
   return patchBinding(deps.trackerDir, sid, { bead: h.bead, epic: h.epic, handoverFrom: h.from });
 }
 
-/** A bead the sweep may check from this folder: its `repo:` label is the folder's name, or it has none. */
+/** A bead the sweep may check from this folder: its `repo:` label is the folder's name (a worktree counts as its repo), or it has none. */
 function sweptHere(b: ListedBead, cwd: string): boolean {
   const repo = repoOf(b);
   if (repo === undefined) return true;
   // Either separator: the hook input carries a Windows path on Windows and a POSIX one elsewhere.
-  const folder = cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
+  const folder = repoFolderOf(cwd).replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
   return process.platform === 'win32' ? repo.toLowerCase() === folder.toLowerCase() : repo === folder;
 }
 
@@ -160,13 +172,15 @@ async function sweep(deps: HookDeps, sid: string, cwd: string, s: Snapshot, said
 /** Records the end: index writes and one comment. No git, no archiving. On /clear, leaves a handover first. */
 export async function onSessionEnd(input: EndInput, deps: Pick<HookDeps, 'trackerDir' | 'managerScope' | 'beads' | 'now'>): Promise<void> {
   const sid = input.session_id;
+  const cleared = input.reason === 'clear';
+  leave(deps.trackerDir, sid, cleared); // a session with no index entry too
   if (managerScope(deps, sid) !== undefined) {
     // The index only: a manager chat has no bead to comment on or hand over.
-    recordEnd(deps.trackerDir, { sessionId: sid, transcriptPath: input.transcript_path });
+    recordEnd(deps.trackerDir, { sessionId: sid, transcriptPath: input.transcript_path, cleared });
     return;
   }
   const b = readBinding(deps.trackerDir, sid);
-  if (input.reason === 'clear' && isBead(b.bead)) {
+  if (cleared && isBead(b.bead)) {
     writeHandover(deps.trackerDir, { cwd: input.cwd, bead: b.bead, epic: b.epic, at: deps.now().toISOString(), from: sid });
   }
   let id = beadForSession(deps.trackerDir, sid);
@@ -176,6 +190,6 @@ export async function onSessionEnd(input: EndInput, deps: Pick<HookDeps, 'tracke
     id = b.bead;
   }
   if (id === undefined) return;
-  recordEnd(deps.trackerDir, { sessionId: sid, transcriptPath: input.transcript_path });
+  recordEnd(deps.trackerDir, { sessionId: sid, transcriptPath: input.transcript_path, cleared });
   await deps.beads.comment(id, `session ${sid} ended (${input.reason})`);
 }

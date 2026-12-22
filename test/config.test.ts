@@ -148,7 +148,7 @@ test('saveConfig round-trips via temp dir', () => {
   const home = tmpDir('strand-cfg-');
   try {
     const opts = { platform: 'linux' as const, env: { XDG_CONFIG_HOME: join(home, 'xdg') }, home };
-    const cfg = { workspaceRoot: '/w', trackerDir: '/w/t', docsRepo: '/w/d', giteaUrl: 'http://g', wip: { build: 5, review: 1, mode: 'refuse' as const }, artefactsVcs: 'git-lfs' as const, branchPrefix: 'ada', claudePath: '/c/claude', claudeModel: 'sonnet', claudeEffort: 'low', claudePermissionMode: 'bypassPermissions', cockpit: { maxSessions: 2 } };
+    const cfg = { workspaceRoot: '/w', trackerDir: '/w/t', docsRepo: '/w/d', giteaUrl: 'http://g', wip: { build: 5, review: 1, mode: 'refuse' as const }, artefactsVcs: 'git-lfs' as const, branches: 'worktree' as const, branchPrefix: 'ada', claudePath: '/c/claude', claudeModel: 'sonnet', claudeEffort: 'low', claudePermissionMode: 'bypassPermissions', cockpit: { maxSessions: 2 } };
     saveConfig(cfg, opts);
     assert.ok(readFileSync(configPath('linux', opts.env, home), 'utf8').includes('\n'));
     assert.deepEqual(loadConfig(opts), cfg);
@@ -469,4 +469,21 @@ test('AT-11 addToolDirs puts the configured tools\' folders first on PATH, once'
   const none: NodeJS.ProcessEnv = { PATH: '/usr/bin' };
   addToolDirs(none, { butPath: 'relative/but' }, 'linux');
   assert.equal(none.PATH, '/usr/bin', 'a relative path is ignored');
+});
+
+test('branches: gitbutler by default, the env over the file, and an unknown value falls back with a warning', (t) => {
+  const home = tmpDir('strand-cfg-');
+  const env = { XDG_CONFIG_HOME: join(home, 'xdg') };
+  const opts = { platform: 'linux' as const, env, home };
+  assert.equal(loadConfig(opts).branches, 'gitbutler');
+  mkdirSync(join(home, 'xdg', 'strand'), { recursive: true });
+  const file = configPath('linux', env, home);
+  writeFileSync(file, JSON.stringify({ branches: 'worktree' }));
+  assert.equal(loadConfig(opts).branches, 'worktree');
+  assert.equal(loadConfig({ ...opts, env: { ...env, STRAND_BRANCHES: 'gitbutler' } }).branches, 'gitbutler');
+  const said: string[] = [];
+  t.mock.method(process.stderr, 'write', (s: string) => (said.push(s), true));
+  writeFileSync(file, JSON.stringify({ branches: 'svn' }));
+  assert.equal(loadConfig(opts).branches, 'gitbutler');
+  assert.match(said.join(''), /branches/);
 });

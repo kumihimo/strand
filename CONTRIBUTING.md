@@ -4,7 +4,7 @@ Thanks for helping. Bug reports and ideas go in [issues](https://github.com/kumi
 
 ## Build from source
 
-You need Node 24 or newer, Git, [Beads](https://github.com/steveyegge/beads) (`bd`), [GitButler](https://gitbutler.com/) (`but`) and [Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview).
+You need Node 24 or newer, Git, [Beads](https://github.com/steveyegge/beads) (`bd`), [GitButler](https://gitbutler.com/) (`but`, unless you use git worktrees) and [Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview).
 
 ```sh
 git clone https://github.com/kumihimo/strand.git
