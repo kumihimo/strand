@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseTheme, type ThemeChoice } from '../../src/core/theme.ts';
+import type { Route } from './lib/route.ts';
+import { goToView } from './useRoute.ts';
 import { menuKey, platformOf } from './lib/menu-keys.ts';
 import { ISSUES_URL, REPO_URL, appMenus, isMainAction, type MenuAction, type MenuDef, type MenuId, type Platform } from './lib/menubar.ts';
 
@@ -42,14 +44,12 @@ export function useMenu(h: Handlers): Menu {
         case 'toggle-sidebar':
           return handlers.current.toggleSidebar();
         case 'settings':
-          location.hash = '#/settings';
-          return;
+          return goToView('settings');
         case 'go:brief':
         case 'go:board':
         case 'go:epics':
         case 'go:review':
-          location.hash = `#/${a.slice(3)}`;
-          return;
+          return goToView(a.slice(3) as Route['view']);
         case 'reload':
           return location.reload();
         case 'back':

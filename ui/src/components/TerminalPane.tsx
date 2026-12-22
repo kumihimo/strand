@@ -139,7 +139,11 @@ function attach(el: HTMLElement, tid: string, hooks: Hooks): () => void {
       held = [];
       for (const part of queue) ws.send(encodeInput(part));
       // Focus once, when the pane first opens. A reconnect must not pull focus from a field the user is typing in.
-      if (hooks.focus && !focused) term.focus();
+      if (hooks.focus && !focused) {
+        term.focus();
+        // The prompt is at the end, which in a narrow drawer can be below the edge.
+        el.scrollIntoView({ block: 'end' });
+      }
       focused = true;
     };
     ws.onmessage = (ev) => {

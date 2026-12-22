@@ -7,6 +7,7 @@ import { Button } from '../components/ui/button.tsx';
 import { Card, CardContent } from '../components/ui/card.tsx';
 import { Checkbox } from '../components/ui/checkbox.tsx';
 import { Label } from '../components/ui/label.tsx';
+import { goToView } from '../useRoute.ts';
 import { optionalNote, rowOf, SKIP_KEY, type SetupRow } from '../lib/setup.ts';
 
 const POLL_MS = 1000;
@@ -17,7 +18,7 @@ function skip(): void {
   } catch {
     // Storage blocked: the Brief still opens, and Setup may show again on the next load.
   }
-  location.hash = '#/brief';
+  goToView('brief');
 }
 
 /** One offered tool that is missing: its licence, source and what runs, a consent box and Install. */

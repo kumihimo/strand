@@ -1,3 +1,4 @@
+/** The page, what is selected on it, and the bead in the drawer: `#/<page>[/<epic or milestone>][?bead=<id>]`. */
 export type Route = { view: 'brief' | 'board' | 'epics' | 'milestones' | 'review' | 'settings'; beadId?: string; epicId?: string; milestoneId?: string };
 
 function safeDecode(s: string): string {
@@ -9,18 +10,35 @@ function safeDecode(s: string): string {
 }
 
 export function parseRoute(hash: string): Route {
-  const [view, id] = hash.replace(/^#\/?/, '').split('/');
-  if (view === 'board') return id ? { view, beadId: safeDecode(id) } : { view };
-  if (view === 'epics') return id ? { view, epicId: safeDecode(id) } : { view };
-  if (view === 'milestones') return id ? { view, milestoneId: safeDecode(id) } : { view };
-  if (view === 'review') return { view };
+  const at = hash.indexOf('?');
+  const [view, id] = (at < 0 ? hash : hash.slice(0, at)).replace(/^#\/?/, '').split('/');
+  const beadId = at < 0 ? undefined : new URLSearchParams(hash.slice(at)).get('bead');
+  const bead = beadId ? { beadId } : {};
+  // Old links name the bead in the path: #/board/<id>.
+  if (view === 'board') return { view, ...(id ? { beadId: safeDecode(id) } : {}), ...bead };
+  if (view === 'epics') return { view, ...(id ? { epicId: safeDecode(id) } : {}), ...bead };
+  if (view === 'milestones') return { view, ...(id ? { milestoneId: safeDecode(id) } : {}), ...bead };
+  if (view === 'review') return { view, ...bead };
   // Setup is the Tools section of Settings; old #/setup links open it.
-  if (view === 'settings' || view === 'setup') return { view: 'settings' };
-  return { view: 'brief' };
+  if (view === 'settings' || view === 'setup') return { view: 'settings', ...bead };
+  return { view: 'brief', ...bead };
 }
 
-/** What is asked before an edit form with unsaved changes is unmounted. */
-export const LEAVE_DRAFT = 'Leave the edit form? Your unsaved changes will be lost.';
+export function routeHref(r: Route): string {
+  const selected = r.epicId ?? r.milestoneId;
+  return `#/${r.view}${selected === undefined ? '' : `/${encodeURIComponent(selected)}`}${r.beadId === undefined ? '' : `?bead=${encodeURIComponent(r.beadId)}`}`;
+}
+
+/** The page on screen with this bead in the drawer; with no bead, the drawer closed. */
+export const beadHref = (now: Route, beadId: string | undefined): string => routeHref({ ...now, beadId });
+
+/** Another page. The bead in the drawer stays open, here and in the two below. */
+export const viewHref = (now: Route, view: Route['view']): string => routeHref({ view, beadId: now.beadId });
+export const epicHref = (now: Route, epicId: string): string => routeHref({ view: 'epics', epicId, beadId: now.beadId });
+export const milestoneHref = (now: Route, milestoneId: string): string => routeHref({ view: 'milestones', milestoneId, beadId: now.beadId });
+
+/** What is asked before an unsaved edit, change request or comment is lost. */
+export const LEAVE_DRAFT = 'Leave without saving? Your unsaved text will be lost.';
 
 /** The bead detail's tabs, in order. */
 export const DETAIL_TABS = [
@@ -36,16 +54,15 @@ export type DetailTab = (typeof DETAIL_TABS)[number][0];
 /** The tabs that show the bead's text, where Edit sits and the edit form stays open. */
 export const EDIT_TABS: ReadonlySet<string> = new Set<DetailTab>(['story', 'criteria', 'spec']);
 
-/** Switching the bead detail from tab `from` to `to` would unmount the edit form (it lives on the EDIT_TABS) with unsaved changes. */
+/** Switching the bead detail from tab `from` to `to` would unmount the edit form or the change request (they live on the EDIT_TABS) with unsaved text. */
 export function tabLeavesDraft(dirty: boolean, from: string, to: string): boolean {
   return dirty && EDIT_TABS.has(from) && !EDIT_TABS.has(to);
 }
 
-/** Moving from `from` to `to` would unmount an edit form that holds unsaved changes. */
+/**
+ * Moving from `from` to `to` would lose unsaved text in the drawer (an edit, a change request, a comment): it closes the bead or shows
+ * another one. The drawer stays across pages, so a move that keeps the bead keeps the draft.
+ */
 export function leavesDraft(dirty: boolean, from: string, to: string): boolean {
-  return dirty && JSON.stringify(parseRoute(from)) !== JSON.stringify(parseRoute(to));
+  return dirty && parseRoute(from).beadId !== parseRoute(to).beadId;
 }
-
-export const boardHref =(id: string): string => `#/board/${encodeURIComponent(id)}`;
-export const epicHref = (id: string): string => `#/epics/${encodeURIComponent(id)}`;
-export const milestoneHref = (id: string): string => `#/milestones/${encodeURIComponent(id)}`;

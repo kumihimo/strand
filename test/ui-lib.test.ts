@@ -71,7 +71,7 @@ test('extraPills: CI unknown shows only when the card says so', () => {
   assert.deepEqual(extraPills(card({ ciUnknown: true })).map((p) => p.label), ['CI unknown']);
 });
 
-import { DETAIL_TABS, EDIT_TABS, LEAVE_DRAFT, boardHref, epicHref, leavesDraft, parseRoute, tabLeavesDraft } from '../ui/src/lib/route.ts';
+import { DETAIL_TABS, EDIT_TABS, LEAVE_DRAFT, beadHref, epicHref, leavesDraft, milestoneHref, parseRoute, routeHref, tabLeavesDraft, viewHref, type Route } from '../ui/src/lib/route.ts';
 import { errorFromResponse, SESSION_EXPIRED } from '../ui/src/lib/errors.ts';
 
 test('tabLeavesDraft: leaving Story, Criteria or Spec for another tab with an unsaved draft asks; moving among them does not', () => {
@@ -90,11 +90,14 @@ test('DETAIL_TABS: Story, Criteria, Spec, Activity, Artefacts, Diff; Edit shows 
   assert.deepEqual(DETAIL_TABS.filter(([k]) => EDIT_TABS.has(k)).map(([k]) => k), ['story', 'criteria', 'spec']);
 });
 
-test('leavesDraft: an unsaved draft is left by any change of route, not by the same route spelled differently', () => {
-  assert.equal(leavesDraft(true, '#/board/b-1', '#/brief'), true);
-  assert.equal(leavesDraft(true, '#/board/b-1', '#/board/b-2'), true);
-  assert.equal(leavesDraft(true, '#/board/b-1', '#board/b-1'), false);
-  assert.equal(leavesDraft(false, '#/board/b-1', '#/brief'), false);
+test('AT-5 leavesDraft: closing the bead or showing another one leaves the draft; another page does not', () => {
+  assert.equal(leavesDraft(true, '#/board?bead=b-1', '#/board'), true);
+  assert.equal(leavesDraft(true, '#/epics/e-1?bead=b-1', '#/epics/e-1?bead=b-2'), true);
+  assert.equal(leavesDraft(true, '#/epics?bead=b-1', '#/brief'), true);
+  assert.equal(leavesDraft(true, '#/epics?bead=b-1', '#/brief?bead=b-1'), false);
+  assert.equal(leavesDraft(true, '#/epics/e-1?bead=b-1', '#/epics/e-2?bead=b-1'), false);
+  assert.equal(leavesDraft(true, '#/board/b-1', '#/board?bead=b-1'), false);
+  assert.equal(leavesDraft(false, '#/board?bead=b-1', '#/brief'), false);
 });
 
 test('parseRoute handles each route', () => {
@@ -113,11 +116,51 @@ test('parseRoute: epic ids decode, empty id selects nothing, review ignores ids'
   assert.deepEqual(parseRoute('#/review/x'), { view: 'review' });
 });
 
-test('boardHref and epicHref round-trip through parseRoute', () => {
-  for (const id of ['demo-1', 'demo-a3f8.1', 'odd id/with#chars']) {
-    assert.deepEqual(parseRoute(boardHref(id)), { view: 'board', beadId: id });
-    assert.deepEqual(parseRoute(epicHref(id)), { view: 'epics', epicId: id });
+const ODD_IDS = ['demo-1', 'demo-a3f8.1', 'odd id/with#chars', 'a?bead=b&c+d%20'];
+
+test('AT-4 parseRoute: the page and the open bead are both in the address, on every page', () => {
+  for (const view of ['brief', 'board', 'epics', 'milestones', 'review', 'settings'] as const) {
+    assert.deepEqual(parseRoute(`#/${view}?bead=b-1`), { view, beadId: 'b-1' });
+    assert.deepEqual(parseRoute(`#/${view}`), { view });
   }
+  assert.deepEqual(parseRoute('#/epics/e-1?bead=b-1'), { view: 'epics', epicId: 'e-1', beadId: 'b-1' });
+  assert.deepEqual(parseRoute('#/milestones/m-1?bead=b-1'), { view: 'milestones', milestoneId: 'm-1', beadId: 'b-1' });
+  assert.deepEqual(parseRoute('#/brief?bead='), { view: 'brief' });
+  assert.deepEqual(parseRoute('#/brief?other=1'), { view: 'brief' });
+});
+
+test('AT-4 an old bead address still means the bead on the board', () => {
+  assert.deepEqual(parseRoute('#/board/b-1'), { view: 'board', beadId: 'b-1' });
+  assert.deepEqual(parseRoute('#/board/b-1?bead=b-2'), { view: 'board', beadId: 'b-2' });
+});
+
+test('AT-4 routeHref round-trips through parseRoute, with odd ids', () => {
+  for (const id of ODD_IDS) {
+    const routes: Route[] = [
+      { view: 'brief', beadId: id },
+      { view: 'board', beadId: id },
+      { view: 'epics', epicId: id },
+      { view: 'epics', epicId: id, beadId: id },
+      { view: 'milestones', milestoneId: id, beadId: id },
+    ];
+    for (const r of routes) assert.deepEqual(parseRoute(routeHref(r)), r);
+  }
+  assert.equal(routeHref({ view: 'board' }), '#/board');
+});
+
+test('beadHref opens or closes a bead on the page that is shown', () => {
+  const on: Route = { view: 'epics', epicId: 'e-1' };
+  assert.equal(beadHref(on, 'b-1'), '#/epics/e-1?bead=b-1');
+  assert.equal(beadHref({ ...on, beadId: 'b-1' }, 'b-2'), '#/epics/e-1?bead=b-2');
+  assert.equal(beadHref({ ...on, beadId: 'b-1' }, undefined), '#/epics/e-1');
+});
+
+test('AT-3 a move to another page, epic or milestone keeps the bead open', () => {
+  const on: Route = { view: 'epics', epicId: 'e-1', beadId: 'b-1' };
+  assert.equal(viewHref(on, 'review'), '#/review?bead=b-1');
+  assert.equal(epicHref(on, 'e-2'), '#/epics/e-2?bead=b-1');
+  assert.equal(milestoneHref(on, 'm-1'), '#/milestones/m-1?bead=b-1');
+  assert.equal(viewHref({ view: 'brief' }, 'review'), '#/review');
 });
 
 test('parseRoute: unknown or empty hash is brief, trailing slash is board', () => {

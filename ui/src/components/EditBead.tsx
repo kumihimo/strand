@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { cn } from 'cn';
 import { ChevronRightIcon } from 'lucide-react';
 import type { BeadDetail, Epic } from '../../../src/cockpit/model.ts';
@@ -198,10 +198,10 @@ export function EditBead({ d, onClose, onDirty }: P) {
   const dirty = Object.keys(draftChanges(base, draft)).length > 0;
   const dirtyRef = useRef(onDirty);
   dirtyRef.current = onDirty;
-  useEffect(() => {
+  useLayoutEffect(() => {
     dirtyRef.current?.(dirty);
   }, [dirty]);
-  useEffect(() => () => dirtyRef.current?.(false), []);
+  useLayoutEffect(() => () => dirtyRef.current?.(false), []);
 
   const focusField = (k: Field) => document.getElementById(`eb-${k}`)?.focus();
 

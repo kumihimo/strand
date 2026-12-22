@@ -7,7 +7,8 @@ import { SessionLight } from '../components/SessionLight.tsx';
 import { Alert, AlertTitle } from '../components/ui/alert.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card.tsx';
 import { useOnChanged } from '../changes.ts';
-import { boardHref } from '../lib/route.ts';
+import { beadHref } from '../lib/route.ts';
+import { useCurrentRoute } from '../useRoute.ts';
 import { greeting, waitingOnYou, wipBanners, wipBars, type WaitingItem } from '../lib/views.ts';
 import { useApi } from '../useApi.ts';
 import { usePoll } from '../usePoll.ts';
@@ -22,9 +23,14 @@ const titleCol = 'min-w-[120px] flex-1 text-inherit no-underline hover:text-prim
 const none = 'text-xs text-muted-foreground';
 const foot = 'mt-1.5 text-xs text-muted-foreground';
 
+/** The row of the bead in the drawer. */
+const open = 'bg-muted font-medium';
+
 function Item({ item }: { item: WaitingItem }) {
+  const route = useCurrentRoute();
+  const current = route.beadId === item.id;
   return (
-    <a className={cn(row, 'group')} href={boardHref(item.id)}>
+    <a className={cn(row, 'group', current && open)} href={beadHref(route, item.id)} data-bead-id={item.id} aria-current={current ? 'true' : undefined}>
       <span className={idCol}>{item.id}</span>
       <span className="min-w-[120px] flex-1 group-hover:underline">{item.title}</span>
       {item.priority !== undefined && <PriorityPill priority={item.priority} />}
@@ -57,6 +63,7 @@ function BriefCard({ title, count, children }: { title: string; count?: number; 
 }
 
 export function BriefView({ onError }: { onError: (e: unknown) => void }) {
+  const route = useCurrentRoute();
   const { data, reload } = useApi(loadBrief, 'brief', onError);
   usePoll(reload, POLL_MS);
   useOnChanged(reload);
@@ -99,9 +106,9 @@ export function BriefView({ onError }: { onError: (e: unknown) => void }) {
         <BriefCard title="Blocked" count={brief.blocked.length}>
           {brief.blocked.length === 0 && <span className={none}>Nothing blocked.</span>}
           {brief.blocked.map((b) => (
-            <div key={b.id} className={row}>
-              <a className={cn(idCol, 'no-underline')} href={boardHref(b.id)}>{b.id}</a>
-              <a className={titleCol} href={boardHref(b.id)}>{b.title}</a>
+            <div key={b.id} className={cn(row, route.beadId === b.id && open)}>
+              <a className={cn(idCol, 'no-underline')} href={beadHref(route, b.id)} data-bead-id={b.id} aria-current={route.beadId === b.id ? 'true' : undefined}>{b.id}</a>
+              <a className={titleCol} href={beadHref(route, b.id)}>{b.title}</a>
               <span className="inline-flex flex-wrap items-center gap-1">
                 {b.blockers.length ? (
                   <>
@@ -146,7 +153,7 @@ export function BriefView({ onError }: { onError: (e: unknown) => void }) {
         <BriefCard title="Live sessions" count={brief.sessions.length}>
           {brief.sessions.length === 0 && <span className={none}>No live Claude Code sessions.</span>}
           {brief.sessions.map((s) => (
-            <a key={s.sessionId} className={cn(row, 'group')} href={boardHref(s.beadId)}>
+            <a key={s.sessionId} className={cn(row, 'group', route.beadId === s.beadId && open)} href={beadHref(route, s.beadId)} data-bead-id={s.beadId} aria-current={route.beadId === s.beadId ? 'true' : undefined}>
               <SessionLight state="working" label="session live" />
               <span className={idCol}>{s.beadId}</span>
               <span className="min-w-[120px] flex-1 group-hover:underline">{byId.get(s.beadId)?.title ?? ''}</span>

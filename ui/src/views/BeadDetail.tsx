@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { cn } from 'cn';
 import { createPortal } from 'react-dom';
 import type { BeadCard, BeadDetail as Detail } from '../../../src/cockpit/model.ts';
@@ -42,9 +42,11 @@ import type { Drawer, Drawers } from '../lib/drawer.ts';
 import { firstEnabled, liveBeadIds, liveElsewhere, sessionButtons, terminalsOf } from '../lib/terminal.ts';
 import { dropVerdict } from '../lib/views.ts';
 import { DETAIL_TABS, EDIT_TABS, LEAVE_DRAFT, milestoneHref, tabLeavesDraft, type DetailTab } from '../lib/route.ts';
-import { FlagIcon } from 'lucide-react';
+import { FlagIcon, XIcon } from 'lucide-react';
+import { closeBead, dropBead, isDeleted, useCurrentRoute } from '../useRoute.ts';
 import { messageOf } from '../lib/errors.ts';
 import { useApi } from '../useApi.ts';
+import { useOnChanged } from '../changes.ts';
 import { usePoll } from '../usePoll.ts';
 
 // xterm is about 340 KB: it loads when the first terminal is shown, not with the board.
@@ -53,12 +55,14 @@ const TerminalPane = lazy(() => import('../components/TerminalPane.tsx').then((m
 /** Same 15 s visible-only poll as the board (the server cache TTL). */
 const POLL_MS = 15_000;
 
+/** The drawer's edge, and its outline when F6 puts focus on it. */
+const frame = 'border-t outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring';
+
 type P = {
   id: string;
   cards: Map<string, BeadCard>;
   /** The cockpit's terminal list (undefined until the first answer). */
   terminals: TerminalList | undefined;
-  onTerminalsChanged: () => void;
   /** A terminal the server just started, to show before the next fetch. */
   onTerminalStarted: (t: TerminalInfo) => void;
   drawers: Drawers;
@@ -70,14 +74,24 @@ type P = {
   onError: (e: unknown) => void;
 };
 
-export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTerminalStarted, drawers, onToggleDrawer, onExpandForSession, onEditDirty, onChanged, onError }: P) {
+/**
+ * The bead in the drawer: its detail, session and terminal. App mounts one under the page and keeps it across pages, so
+ * the terminal keeps its socket and scrollback.
+ */
+export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, onToggleDrawer, onExpandForSession, onEditDirty, onChanged, onError }: P) {
+  const route = useCurrentRoute();
   const [failed, setFailed] = useState<string>();
-  // The edit form holds a draft that differs from the bead (told by EditBead). Shown on the collapsed details strip.
-  const [dirty, setDirtyState] = useState(false);
-  const setDirty = (d: boolean) => {
-    setDirtyState(d);
-    onEditDirty(d);
-  };
+  // Unsaved text: a draft in the edit form or a change request (told by BeadText), or a comment. The comment is kept
+  // here, so another tab does not lose it. Shown on the collapsed details strip.
+  const [dirty, setDirty] = useState(false);
+  const [typed, setTyped] = useState({ id, text: '' });
+  const comment = typed.id === id ? typed.text : '';
+  const unsaved = dirty || comment.trim() !== '';
+  const tellDirty = useRef(onEditDirty);
+  tellDirty.current = onEditDirty;
+  // Layout effects: the guard knows before the next key or press.
+  useLayoutEffect(() => tellDirty.current(unsaved), [unsaved]);
+  useLayoutEffect(() => () => tellDirty.current(false), []);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const bodyId = useId();
   const leftId = useId();
@@ -113,33 +127,32 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
     },
   );
   usePoll(reload, POLL_MS);
+  // Any write, on the page above too. A bead just deleted has nothing to read.
+  useOnChanged(useCallback(() => void (isDeleted(id) || reload()), [id, reload]));
   const [tab, setTab] = useState<DetailTab>('story');
-  // Leaving Story, Criteria and Spec unmounts the edit form: an unsaved draft asks first, as a route change does.
+  // Leaving Story, Criteria and Spec unmounts the edit form and the change request: unsaved text asks first, as a route change does.
   const switchTab = (next: DetailTab) => {
     if (tabLeavesDraft(dirty, tab, next) && !confirm(LEAVE_DRAFT)) return;
     setTab(next);
   };
   if (!data || data.id !== id) {
     return failed === id ? (
-      <section className="detail empty" role="alert">
-        <p className="text-destructive">
+      <section tabIndex={-1} className={`detail empty ${frame}`} aria-label={`Bead ${id}`}>
+        <p className="text-destructive" role="alert">
           Could not load {id}.{' '}
-          <Button type="button" variant="outline" size="xs" onClick={reload}>Retry</Button>
+          <Button type="button" variant="outline" size="xs" onClick={reload}>Retry</Button>{' '}
+          <Button type="button" variant="outline" size="xs" onClick={closeBead}>Close</Button>
         </p>
       </section>
     ) : (
-      <section className="detail empty" aria-busy="true">
+      <section tabIndex={-1} className={`detail empty ${frame}`} aria-label={`Bead ${id}`} aria-busy="true">
         <p className="text-xs text-muted-foreground">Loading {id}…</p>
       </section>
     );
   }
-  const refresh = () => {
-    onChanged();
-    reload();
-  };
   const termOpen = liveBeadIds(terminals?.terminals ?? []).has(id);
   return (
-    <section className="detail" aria-label={`Bead ${id}`}>
+    <section tabIndex={-1} className={`detail ${frame}`} aria-label={`Bead ${id}: ${data.title}`}>
       <div className="panelbar border-b bg-card">
         <span className="font-mono text-xs">{data.id}</span>
         <span className="pbtitle text-xs font-medium" title={data.title}>{data.title}</span>
@@ -154,7 +167,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
         )}
         {/* Hide details gives the session the width. This gives the drawer the height. */}
         {!drawers.panel && (
-          <Hint text={drawers.wide ? 'Give the board its normal height back' : 'Give this drawer 80% of the view'}>
+          <Hint text={drawers.wide ? 'Give the page its normal height back' : 'Give this drawer 80% of the view'}>
             <Button type="button" variant="outline" size="xs" aria-pressed={drawers.wide} onClick={() => toggleDrawer('wide')}>
               {drawers.wide ? 'Shrink' : 'Expand'}
             </Button>
@@ -162,6 +175,9 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
         )}
         <Button ref={panelBtn} type="button" variant="outline" size="xs" aria-expanded={!drawers.panel} aria-controls={bodyId} onClick={() => toggleDrawer('panel')}>
           {drawers.panel ? 'Expand' : 'Collapse'}
+        </Button>
+        <Button type="button" variant="ghost" size="icon-xs" aria-label="Close the bead" title="Close. A live session keeps running." onClick={closeBead}>
+          <XIcon aria-hidden="true" />
         </Button>
       </div>
       <div id={bodyId} ref={bodyEl} className={`pbody${drawers.details ? ' dcol' : ''}${drawers.panel ? ' pcol' : ''}`} inert={drawers.panel}>
@@ -173,7 +189,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
               </Button>
             </Hint>
             <span className="stripid font-mono text-xs text-muted-foreground">{data.id}</span>
-            {dirty && <SessionLight state="dirty" label="Unsaved edits" />}
+            {unsaved && <SessionLight state="dirty" label="Unsaved edits" />}
           </div>
         )}
       <div id={leftId} ref={leftEl} className="left border-r max-[900px]:border-r-0 max-[900px]:border-b" inert={drawers.details}>
@@ -190,7 +206,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
             {data.branch && <Pill className="font-mono" title="Branch">⎇ {data.branch}</Pill>}
             {data.repo && <Pill className="font-mono" title="Primary repo">repo: {data.repo}</Pill>}
             {data.milestone && (
-              <a href={milestoneHref(data.milestone)} className="no-underline" title={`Milestone ${data.milestone}`}>
+              <a href={milestoneHref(route, data.milestone)} className="no-underline" title={`Milestone ${data.milestone}`}>
                 <Pill>
                   <FlagIcon aria-hidden="true" className="size-3" /> {data.milestoneTitle ?? data.milestone}
                 </Pill>
@@ -212,14 +228,13 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
             </TabsList>
             <span className="spacer" />
             <span className="flex flex-none flex-wrap items-center gap-1.5">
-              <RelationsDialog d={data} cards={cards} onChanged={refresh} />
+              <RelationsDialog d={data} cards={cards} onChanged={onChanged} />
               <BeadActions
                 d={data}
                 live={termOpen}
-                onChanged={refresh}
+                onChanged={onChanged}
                 onDeleted={() => {
-                  // The bead is gone: back to the board, which no longer shows its card.
-                  location.hash = '#/board';
+                  dropBead(id);
                   onChanged();
                 }}
               />
@@ -228,9 +243,9 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
             </span>
           </div>
           {/* One BeadText for the three tabs, so the edit form and the save messages stay while moving among them. */}
-          {EDIT_TABS.has(tab) && <BeadText key={data.id} d={data} tab={tab} slot={slot} onApproved={refresh} onError={onError} onDirty={setDirty} />}
+          {EDIT_TABS.has(tab) && <BeadText key={data.id} d={data} tab={tab} slot={slot} onApproved={onChanged} onError={onError} onDirty={setDirty} />}
           <TabsContent value="activity" className="dbody">
-            <ActivityTab d={data} onCommented={refresh} />
+            <ActivityTab d={data} text={comment} onText={(text) => setTyped({ id, text })} onCommented={onChanged} />
           </TabsContent>
           <TabsContent value="artefacts" className="dbody">
             <Artefacts key={id} beadId={id} artefacts={data.artefacts} onError={onError} />
@@ -246,10 +261,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalsChanged, onTermina
         list={terminals}
         onStarted={onTerminalStarted}
         onExpand={onExpandForSession}
-        onChanged={() => {
-          onTerminalsChanged();
-          refresh();
-        }}
+        onChanged={onChanged}
       />
       </div>
     </section>
@@ -304,11 +316,21 @@ function BeadText({ d, tab, slot, onApproved, onError, onDirty }: { d: Detail; t
   const [warn, setWarn] = useState<string>();
   const [approveError, setApproveError] = useState<string>();
   const [asking, setAsking] = useState(false);
+  // Kept here, so a look at the story or the spec does not lose it.
+  const [note, setNote] = useState('');
+  const [editDirty, setEditDirty] = useState(false);
+  const unsaved = editDirty || (asking && note.trim() !== '');
+  const tellDirty = useRef(onDirty);
+  tellDirty.current = onDirty;
+  // Layout effects: the guard knows before the next key or press.
+  useLayoutEffect(() => tellDirty.current(unsaved), [unsaved]);
+  useLayoutEffect(() => () => tellDirty.current(false), []);
   const [sent, setSent] = useState(false);
   const askBtn = useRef<HTMLButtonElement>(null);
   // The form unmounts on Cancel and on success; put focus back on the button that opened it.
   const closeAsking = () => {
     setAsking(false);
+    setNote('');
     requestAnimationFrame(() => askBtn.current?.focus());
   };
   const [editing, setEditing] = useState(false);
@@ -366,7 +388,7 @@ function BeadText({ d, tab, slot, onApproved, onError, onDirty }: { d: Detail; t
         )}
       <TabsContent value={tab} className="dbody">
         {/* The edit form is a sheet over the page; the tab stays as it is behind it. */}
-        {editing && <EditBead d={d} onClose={closeEditing} onDirty={onDirty} />}
+        {editing && <EditBead d={d} onClose={closeEditing} onDirty={setEditDirty} />}
         {saved && <p className="text-success" role="status">{saved}</p>}
         {tab === 'story' &&
           (d.description?.trim() ? <Clamped text={d.description} lines={DESCRIPTION_LINES} /> : <p className={none}>No description written yet.</p>)}
@@ -439,6 +461,8 @@ function BeadText({ d, tab, slot, onApproved, onError, onDirty }: { d: Detail; t
             {asking && (
               <RequestChanges
                 id={d.id}
+                note={note}
+                onNote={setNote}
                 onDone={() => {
                   closeAsking();
                   setSent(true);
@@ -460,8 +484,7 @@ function BeadText({ d, tab, slot, onApproved, onError, onDirty }: { d: Detail; t
   );
 }
 
-function RequestChanges({ id, onDone, onCancel }: { id: string; onDone: () => void; onCancel: () => void }) {
-  const [note, setNote] = useState('');
+function RequestChanges({ id, note, onNote, onDone, onCancel }: { id: string; note: string; onNote: (note: string) => void; onDone: () => void; onCancel: () => void }) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const field = useId();
@@ -482,7 +505,7 @@ function RequestChanges({ id, onDone, onCancel }: { id: string; onDone: () => vo
         className="mb-1 field-sizing-fixed resize-y"
         id={field}
         value={note}
-        onChange={(e) => (setNote(e.target.value), setError(undefined))}
+        onChange={(e) => (onNote(e.target.value), setError(undefined))}
         rows={4}
         maxLength={NOTE_MAX}
         placeholder="What should change in the spec or the criteria"
@@ -498,7 +521,7 @@ function RequestChanges({ id, onDone, onCancel }: { id: string; onDone: () => vo
   );
 }
 
-function ActivityTab({ d, onCommented }: { d: Detail; onCommented: () => void }) {
+function ActivityTab({ d, text, onText, onCommented }: { d: Detail; text: string; onText: (text: string) => void; onCommented: () => void }) {
   const comments = newestFirst(d.comments);
   return (
     <>
@@ -508,7 +531,7 @@ function ActivityTab({ d, onCommented }: { d: Detail; onCommented: () => void })
       </section>
       <section aria-label="Comments">
         <h4 className={sectionHead}>Comments</h4>
-        <AddComment key={d.id} id={d.id} onAdded={onCommented} />
+        <AddComment key={d.id} id={d.id} text={text} onText={onText} onAdded={onCommented} />
         {comments.length === 0 ? <p className={none}>No comments yet.</p> : <CommentTable comments={comments} />}
       </section>
     </>
@@ -535,8 +558,7 @@ function SessionTable({ sessions }: { sessions: Detail['sessions'] }) {
   );
 }
 
-function AddComment({ id, onAdded }: { id: string; onAdded: () => void }) {
-  const [text, setText] = useState('');
+function AddComment({ id, text, onText, onAdded }: { id: string; text: string; onText: (text: string) => void; onAdded: () => void }) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const field = useId();
@@ -549,7 +571,7 @@ function AddComment({ id, onAdded }: { id: string; onAdded: () => void }) {
     addComment(id, text)
       .then(
         () => {
-          setText('');
+          onText('');
           onAdded();
         },
         (err) => setError(messageOf(err)),
@@ -565,7 +587,7 @@ function AddComment({ id, onAdded }: { id: string; onAdded: () => void }) {
         rows={2}
         maxLength={COMMENT_MAX}
         value={text}
-        onChange={(e) => (setText(e.target.value), setError(undefined))}
+        onChange={(e) => (onText(e.target.value), setError(undefined))}
         aria-invalid={!!error}
         aria-describedby={error ? errId : undefined}
       />

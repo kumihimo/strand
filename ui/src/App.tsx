@@ -1,4 +1,7 @@
+import { cn } from 'cn';
+import { flushSync } from 'react-dom';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { BeadCard } from '../../src/cockpit/model.ts';
 import type { TerminalInfo } from '../../src/host/terminal-api.ts';
 import { ApiError, getBoard, getSetup, getTerminals, type TerminalList } from './api.ts';
 import { notifyChanged, useOnChanged } from './changes.ts';
@@ -7,18 +10,20 @@ import { NewBead } from './components/NewBead.tsx';
 import { Alert, AlertAction, AlertDescription } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
 import { TooltipProvider } from './components/ui/tooltip.tsx';
-import { boardHref } from './lib/route.ts';
 import { acceptResult } from './lib/detail.ts';
 import { liveChats, type OpenChat } from './lib/chat.ts';
 import { layoutClasses } from './lib/drawer.ts';
 import { withTerminal } from './lib/terminal.ts';
 import { useDrawers } from './useDrawers.ts';
+import { useNarrow } from './useNarrow.ts';
+import { usePanes } from './usePanes.ts';
 import { SIDEBAR_KEY, headerCounts, readSidebarOpen, sidebarPinToggle, sidebarToggle } from './lib/views.ts';
 import { useUnloadGuard } from './useUnloadGuard.ts';
-import { useRoute } from './useRoute.ts';
+import { RouteContext, openBead, useRoute } from './useRoute.ts';
 import { usePoll } from './usePoll.ts';
 import { SessionsMenu } from './components/SessionsMenu.tsx';
 import { Board, focusTerminalOf } from './views/Board.tsx';
+import { BeadDetail } from './views/BeadDetail.tsx';
 import { BriefView } from './views/Brief.tsx';
 import { EpicsView } from './views/Epics.tsx';
 import { MilestonesView } from './views/Milestones.tsx';
@@ -97,42 +102,70 @@ export function App() {
   }, []);
   // Sessions run in the session host and outlive the window: only an unsaved edit guards an unload.
   useUnloadGuard(editDirty);
-  const [drawers, toggleDrawer, expandForSession] = useDrawers();
-  // Bead titles for the Sessions menu, from the same board fetch as the counts.
-  const [cards, setCards] = useState<{ id: string; title: string }[]>([]);
+  const [drawers, toggleDrawer, expandPanel] = useDrawers();
+  // The chat and the drawer under each other (900 px and narrower) leave the page no room. The one opened or used last
+  // is shown; the other is only its bar.
+  const [chat, setChat] = useState<OpenChat>();
+  const [front, setFront] = useState<'drawer' | 'chat'>('drawer');
+  const stacked = useNarrow() && chat !== undefined && route.beadId !== undefined;
+  const drawerBar = stacked && front === 'chat';
+  const shownDrawers = drawerBar ? { ...drawers, panel: true } : drawers;
+  const expandForSession = useCallback(() => {
+    setFront('drawer');
+    expandPanel();
+  }, [expandPanel]);
+  useEffect(() => {
+    if (route.beadId) setFront('drawer');
+  }, [route.beadId]);
+  // The beads by id, for the drawer's relations and the Sessions menu's titles, from the same board fetch as the counts.
+  const [cards, setCards] = useState<BeadCard[]>([]);
+  const cardsById = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const stopFocus = useRef<() => void>(undefined);
   useEffect(() => () => stopFocus.current?.(), []);
   // The panel is expanded before focus is sent: a collapsed panel is inert.
   const openSession = useCallback(
     (beadId: string) => {
       expandForSession();
-      location.hash = boardHref(beadId);
+      openBead(beadId);
       stopFocus.current?.();
       stopFocus.current = focusTerminalOf(beadId, () => sessionsBtn.current?.focus());
     },
     [expandForSession],
   );
 
+  // The drawer closed: focus goes to the bead's row on the page, else to the page. Not when something else took it.
+  const page = useRef<HTMLElement>(null);
+  const lastBead = useRef(route.beadId);
+  useEffect(() => {
+    const was = lastBead.current;
+    lastBead.current = route.beadId;
+    if (!was || route.beadId || document.activeElement !== document.body) return;
+    // preventScroll: the page keeps its place.
+    (page.current?.querySelector<HTMLElement>(`[data-bead-id="${CSS.escape(was)}"]`) ?? page.current)?.focus({ preventScroll: true });
+  }, [route.beadId]);
+
   // The manager chat beside the page. It stays open across views; closing it leaves the chat running and gives focus
   // back to what opened it.
-  const [chat, setChat] = useState<OpenChat>();
   const chatOpener = useRef<Element>(null);
   const openChat = useCallback((c: OpenChat) => {
     stopFocus.current?.();
     if (!document.activeElement?.closest('.chatpane')) chatOpener.current = document.activeElement;
     setChat(c);
+    setFront('chat');
   }, []);
   const closeChat = useCallback(() => {
     setChat(undefined);
     const el = chatOpener.current;
     requestAnimationFrame(() => (el instanceof HTMLElement && el.isConnected && el !== document.body ? el : sessionsBtn.current)?.focus());
   }, []);
+  usePanes();
+  const openTitle = route.beadId && cardsById.get(route.beadId)?.title;
   const chatsLive = useMemo(() => liveChats(terminals?.terminals ?? []), [terminals]);
 
   const refreshCount = useCallback(() => {
     getBoard().then((b) => {
       setCounts(headerCounts(b.cards));
-      setCards(b.cards.map((c) => ({ id: c.id, title: c.title })));
+      setCards(b.cards);
     }, onError);
     refreshTerminals();
   }, [onError, refreshTerminals]);
@@ -159,7 +192,7 @@ export function App() {
         return;
       }
       close();
-      location.hash = boardHref(id);
+      openBead(id);
       notifyChanged();
     },
     [close],
@@ -205,6 +238,7 @@ export function App() {
   });
 
   return (
+    <RouteContext value={route}>
     <TooltipProvider delayDuration={300}>
       <SidebarProvider open={sidebarOpen || peek} onOpenChange={onSidebarChange} className={peek && !sidebarOpen ? 'peek min-h-0 flex-1 flex-col [&_[data-slot=sidebar-container]]:shadow-lg' : 'min-h-0 flex-1 flex-col'}>
         <header className="appbar border-b bg-card">
@@ -226,27 +260,40 @@ export function App() {
                 </AlertAction>
               </Alert>
             )}
-            <div className={chat ? 'approw chatting' : 'approw'}>
-            <main className={route.view === 'board' ? ['boardview', ...(route.beadId ? layoutClasses(drawers, true) : ['nosel'])].join(' ') : undefined}>
-              {route.view === 'brief' && <BriefView onError={onError} />}
-              {route.view === 'board' && (
-                <Board
-                  selected={route.beadId}
-                  onError={onError}
-                  terminals={terminals}
-                  onTerminalsChanged={refreshTerminals}
-                  onTerminalStarted={terminalStarted}
-                  drawers={drawers}
-                  onToggleDrawer={toggleDrawer}
-                  onExpandForSession={expandForSession}
-                  onEditDirty={setEditDirty}
-                />
-              )}
-              {route.view === 'epics' && <EpicsView selected={route.epicId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} />}
-              {route.view === 'milestones' && <MilestonesView selected={route.milestoneId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} />}
-              {route.view === 'review' && <ReviewView onError={onError} />}
-              {route.view === 'settings' && <SettingsView onError={onError} />}
-            </main>
+            <div
+              className={chat ? 'approw chatting' : 'approw'}
+              onFocus={(e) => {
+                // Side by side, the pane in use is the one to keep if the window gets narrow.
+                if (!stacked && e.target.closest('.detail, .chatpane')) setFront(e.target.closest('.chatpane') ? 'chat' : 'drawer');
+              }}
+            >
+              <div className={['pagecol', ...(route.beadId ? ['drawer', ...layoutClasses(shownDrawers, true)] : [])].join(' ')}>
+                <main ref={page} tabIndex={-1} className={cn('outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring', route.view === 'board' && (route.beadId ? 'boardview' : 'boardview nosel'))}>
+                  {route.view === 'brief' && <BriefView onError={onError} />}
+                  {route.view === 'board' && (
+                    <Board selected={route.beadId} onError={onError} terminals={terminals} onTerminalsChanged={refreshTerminals} onTerminalStarted={terminalStarted} onExpandForSession={expandForSession} />
+                  )}
+                  {route.view === 'epics' && <EpicsView selected={route.epicId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} />}
+                  {route.view === 'milestones' && <MilestonesView selected={route.milestoneId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} />}
+                  {route.view === 'review' && <ReviewView onError={onError} />}
+                  {route.view === 'settings' && <SettingsView onError={onError} />}
+                </main>
+                {/* Outside the page, so a move to another page keeps it mounted: its terminal, draft and tab stay. */}
+                {route.beadId && (
+                  <BeadDetail
+                    id={route.beadId}
+                    cards={cardsById}
+                    terminals={terminals}
+                    onTerminalStarted={terminalStarted}
+                    drawers={shownDrawers}
+                    onToggleDrawer={(which) => (drawerBar && which === 'panel' ? expandForSession() : toggleDrawer(which))}
+                    onExpandForSession={expandForSession}
+                    onEditDirty={setEditDirty}
+                    onChanged={notifyChanged}
+                    onError={onError}
+                  />
+                )}
+              </div>
               {chat && (
                 <ChatPanel
                   key={chat.scope}
@@ -254,6 +301,8 @@ export function App() {
                   list={terminals}
                   onTerminalsChanged={refreshTerminals}
                   onTerminalStarted={terminalStarted}
+                  collapsed={stacked && front === 'drawer'}
+                  onExpand={() => flushSync(() => setFront('chat'))}
                   onClose={closeChat}
                   onError={onError}
                 />
@@ -262,7 +311,10 @@ export function App() {
           </div>
         </div>
       </SidebarProvider>
+      {/* Focus stays on the row that was pressed, so say what opened and how to get there. */}
+      <p className="sr-only" role="status">{route.beadId ? `Bead ${route.beadId} opened${openTitle ? `: ${openTitle}` : ''}. F6 moves between the page and the bead.` : ''}</p>
       {creating && <NewBead onClose={close} onCreated={created} />}
     </TooltipProvider>
+    </RouteContext>
   );
 }

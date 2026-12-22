@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { cn } from 'cn';
 import { XIcon } from 'lucide-react';
 import type { TerminalInfo } from '../../../src/host/terminal-api.ts';
 import { chatName, manageArgs } from '../../../src/core/chats.ts';
@@ -32,6 +33,9 @@ type P = {
   onTerminalsChanged: () => void;
   /** A terminal the server just started, to show before the next fetch. */
   onTerminalStarted: (t: TerminalInfo) => void;
+  /** Only the title bar shows, because the bead drawer has the room. The chat stays mounted. */
+  collapsed: boolean;
+  onExpand: () => void;
   onClose: () => void;
   onError: (e: unknown) => void;
 };
@@ -40,7 +44,7 @@ type P = {
  * A manager chat beside the page: Start chat, Stop, Resume, Release and the terminal. Closing it leaves the chat
  * running. App gives it a key per chat, so nothing of one chat shows on another.
  */
-export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, onClose, onError }: P) {
+export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, collapsed, onExpand, onClose, onError }: P) {
   const { scope } = chat;
   const name = chatName(scope, chat.title);
   const terminals = list?.terminals ?? [];
@@ -110,13 +114,30 @@ export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, o
 
   const command = chat.kind && ['strand manage', ...manageArgs({ kind: chat.kind, scope })].join(' ');
   return (
-    <aside ref={aside} tabIndex={-1} aria-labelledby={heading} className="session chatpane border-l bg-muted text-sm outline-none max-[900px]:border-t max-[900px]:border-l-0">
-      <div className="mb-2 flex items-center gap-2">
+    <aside ref={aside} tabIndex={-1} aria-labelledby={heading} className={cn('session chatpane border-l bg-muted text-sm outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-[900px]:border-t max-[900px]:border-l-0', collapsed && 'chatbar')}>
+      <div className={cn('flex items-center gap-2', !collapsed && 'mb-2')}>
         <h3 id={heading} className="min-w-0 flex-1 truncate font-semibold" title={name}>{name}</h3>
+        {collapsed && (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            aria-expanded={false}
+            aria-label="Expand the chat"
+            onClick={() => {
+              onExpand();
+              // The button goes, so focus moves to the panel.
+              aside.current?.focus();
+            }}
+          >
+            Expand
+          </Button>
+        )}
         <Button type="button" variant="ghost" size="icon-sm" aria-label="Close the chat panel" title="Close. A live chat keeps running." onClick={onClose}>
           <XIcon aria-hidden="true" />
         </Button>
       </div>
+      <div className="chatbody">
       {!list && <p className="text-muted-foreground">Checking…</p>}
       {list && !list.available && (command ? <CopyCommand command={command} what="this chat" reason={list.reason} /> : <p className="text-muted-foreground">Terminal unavailable: {list.reason}</p>)}
       {list?.available && (
@@ -158,6 +179,7 @@ export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, o
           )}
         </>
       )}
+      </div>
     </aside>
   );
 }

@@ -13,9 +13,13 @@ main { flex: 1; overflow: auto; padding: 14px 16px; }
 :root { --header-height: 45px; }
 .appbody { display: flex; flex: 1; min-height: 0; }
 .appcol { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
-/* The page, and beside it the manager chat when one is open. */
+/* The page with the bead drawer under it, and beside both the manager chat when one is open. The page is its own
+   scroller, so its last row can be brought above the open drawer. */
 .approw { display: flex; flex: 1; min-width: 0; min-height: 0; }
-.approw > main { min-width: 0; }
+.pagecol { display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; min-height: 0; }
+.pagecol.drawer { grid-template-rows: minmax(200px, 40%) minmax(0, 1fr); }
+.pagecol.drawer.panel-wide { grid-template-rows: minmax(0, 20%) minmax(0, 1fr); }
+.pagecol.drawer.panel-off { grid-template-rows: minmax(0, 1fr) auto; }
 .chatpane { flex: none; width: clamp(360px, 42%, 760px); }
 .approw.chatting .board { grid-template-columns: repeat(7, minmax(170px, 1fr)); }
 .cardwrap { position: relative; }
@@ -46,14 +50,10 @@ html[data-desktop="darwin"] .appbar { padding-left: 80px; }
   .sessbtn.has .sesslabel { display: none; }
 }
 
-/* board view: board on top, detail below */
-main.boardview { padding: 0; overflow: hidden; display: grid; grid-template-rows: minmax(200px, 40%) minmax(0, 1fr); min-height: 0; }
+/* board view: the columns scroll, not the page; with no bead open, a line under them says what to do */
+main.boardview { padding: 0; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; }
 main.boardview.nosel { grid-template-rows: minmax(0, 1fr) auto; }
 main.boardview.nosel .detail.empty { padding: 6px 14px; }
-main.boardview.panel-off { grid-template-rows: minmax(0, 1fr) auto; }
-@media (min-width: 901px) {
-  main.boardview.panel-wide { grid-template-rows: minmax(0, 20%) minmax(0, 1fr); }
-}
 .boardpane { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .board { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; padding: 10px 14px; overflow: auto; }
 .boardpane .board { flex: 1; min-height: 0; }
@@ -73,9 +73,10 @@ main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
 /* detail */
 .detail { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; }
 .detail.empty { display: flex; align-items: center; justify-content: center; }
-.panelbar { display: flex; align-items: center; gap: 8px; padding: 3px 14px; min-width: 0; }
+/* The title gives way first, then the bar wraps, so its buttons are never cut off. */
+.panelbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 3px 14px; min-width: 0; }
 .panelbar > * { flex: none; }
-.panelbar .pbtitle { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panelbar .pbtitle { flex: 1000 1 0; min-width: 60px; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panelbar .spacer { flex: 1 1 0; }
 .pbody { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); min-height: 0; min-width: 0; }
 /* The hidden parts stay mounted (the terminal keeps its socket and scrollback). */
@@ -86,14 +87,17 @@ main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
 .pbody.dcol .strip { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 0; min-height: 0; overflow: hidden; }
 .strip .stripid { writing-mode: vertical-rl; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 0; }
 .left { display: flex; flex-direction: column; min-height: 0; }
-.tabbar { display: flex; align-items: center; gap: 8px; padding: 0 14px; }
+/* a narrow drawer (the chat beside it) puts the buttons on a line of their own */
+.tabbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 0 14px; }
 .dbody { padding: 6px 14px; overflow: auto; flex: 1; min-height: 0; }
 
 /* session pane and terminal: the controls keep their height and the terminal takes the rest, so the pane does not
    scroll (it can only when the drawer is too short for the terminal's minimum) */
 .session { display: flex; flex-direction: column; padding: 12px 14px; overflow: auto; min-height: 0; }
-.session > * { flex: none; }
-.session > .termwrap { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+.session > *, .chatbody > * { flex: none; }
+.chatbody { display: contents; }
+.chatbar .chatbody { display: none; }
+.session > .termwrap, .chatbody > .termwrap { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
 .termhost { flex: 1 1 0; min-height: 120px; padding: 6px; overflow: hidden; }
 
 /* artefacts */
@@ -109,11 +113,11 @@ main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
 .epics { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 14px; min-height: 0; }
 
 @media (max-width: 900px) {
-  main.boardview { overflow: auto; display: block; }
-  .board { grid-template-columns: repeat(7, minmax(170px, 1fr)); max-height: 60vh; }
-  main.boardview.nosel { display: grid; overflow: hidden; }
-  main.boardview.nosel .board { max-height: none; }
-  .pbody, .pbody.dcol { grid-template-columns: minmax(0, 1fr); }
+  .board { grid-template-columns: repeat(7, minmax(170px, 1fr)); }
+  /* one column: the drawer's body scrolls through the details, then the session */
+  .pbody, .pbody.dcol { grid-template-columns: minmax(0, 1fr); grid-template-rows: max-content max-content; overflow: auto; }
+  .pbody:not(.dcol) > .session { overflow: visible; }
+  .pbody:not(.dcol) .termwrap { flex: none; }
   /* a collapsed details drawer is a one-line bar above the terminal */
   .pbody.dcol .strip { flex-direction: row; padding: 4px 14px; justify-content: flex-start; }
   .strip .stripid { writing-mode: horizontal-tb; }
@@ -121,7 +125,11 @@ main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
   /* the chat sits under the page, which keeps the upper part */
   .approw { flex-direction: column; }
   .chatpane { width: auto; height: 60%; }
-  /* the board view scrolls as one page here, so the terminal has a set height */
-  .termhost { flex: none; height: min(60vh, 520px); min-height: 240px; }
+  /* with a bead open too, the drawer or the chat is only its bar (App.tsx) */
+  .chatpane.chatbar { height: auto; padding: 4px 14px; }
+  /* under the details the terminal has a set height; with the details hidden it fills the drawer */
+  .termhost { flex: none; height: min(45vh, 420px); min-height: 240px; }
+  .pbody.dcol { grid-template-rows: auto minmax(0, 1fr); }
+  .pbody.dcol .termhost { flex: 1 1 0; height: auto; min-height: 120px; }
   .chatpane .termhost { flex: 1 1 0; height: auto; min-height: 120px; }
 }

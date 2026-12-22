@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { FlagIcon, GitPullRequestIcon, LayersIcon, MessagesSquareIcon, NewspaperIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SquareKanbanIcon, type LucideIcon } from 'lucide-react';
+import { viewHref } from '../lib/route.ts';
+import { useCurrentRoute } from '../useRoute.ts';
 import { SIDEBAR_VIEWS, navCount, type SidebarView } from '../lib/views.ts';
 import { Dot } from './SessionLight.tsx';
 import {
@@ -26,13 +28,14 @@ const ICONS: Record<SidebarView, LucideIcon> = {
 type P = { current: string; counts: { review: number; approve: number } | undefined };
 
 function Item({ view, label, current, counts }: P & { view: SidebarView; label: string }) {
+  const route = useCurrentRoute();
   const Icon = ICONS[view];
   const count = navCount(view, counts);
   const active = current === view;
   return (
     <SidebarMenuItem>
       <SidebarMenuButton asChild isActive={active} tooltip={count ? `${label} (${count.title})` : label}>
-        <a href={`#/${view}`} aria-current={active ? 'page' : undefined}>
+        <a href={viewHref(route, view)} aria-current={active ? 'page' : undefined}>
           <Icon />
           <span>{label}</span>
         </a>

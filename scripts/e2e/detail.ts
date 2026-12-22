@@ -85,7 +85,7 @@ async function shot(page: Page, name: string): Promise<void> {
 
 async function openBead(page: Page, id: string): Promise<void> {
   await page.evaluate((h) => void (location.hash = h), `#/board/${encodeURIComponent(id)}`);
-  await page.locator(`section[aria-label="Bead ${id}"] .panelbar`).waitFor({ timeout: 20_000 });
+  await page.locator(`section[aria-label^="Bead ${id}:"] .panelbar`).waitFor({ timeout: 20_000 });
   await page.waitForTimeout(300);
 }
 
@@ -293,7 +293,8 @@ async function main(): Promise<void> {
     await title.fill(`${was} changed`);
     await page.locator('[role="tab"]', { hasText: 'Diff' }).dispatchEvent('mousedown', { button: 0 });
     await page.waitForTimeout(200);
-    if (dialogs.splice(0).join('|') !== LEAVE_DRAFT) fail('switching to Diff did not ask about the unsaved draft');
+    const asked = dialogs.splice(0).join('|');
+    if (asked !== LEAVE_DRAFT) fail(`switching to Diff with an unsaved draft asked ${JSON.stringify(asked)}`);
     if ((await page.locator('[role="tab"][aria-selected="true"]').textContent()) !== 'Story' || (await title.inputValue()) !== `${was} changed`) fail('refusing to leave did not keep the draft');
     await title.fill(was);
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -399,13 +400,14 @@ async function main(): Promise<void> {
     await page.waitForTimeout(400);
     const collapsed = await page.evaluate(() => {
       const main = document.querySelector('main.boardview')!;
+      const col = document.querySelector('.pagecol')!;
       const board = document.querySelector('.board')!;
       const bar = document.querySelector('.panelbar')!.getBoundingClientRect();
       return {
         mainScrolls: main.scrollHeight > main.clientHeight + 1,
         boardScrolls: board.scrollHeight > board.clientHeight + 1,
         overlap: board.getBoundingClientRect().bottom - bar.top,
-        barGap: main.getBoundingClientRect().bottom - bar.bottom,
+        barGap: col.getBoundingClientRect().bottom - bar.bottom,
       };
     });
     if (collapsed.mainScrolls) fail('collapsed: the board view scrolls');

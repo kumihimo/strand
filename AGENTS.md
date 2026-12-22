@@ -13,7 +13,7 @@ Commits in this repo use the project identity `The Strand Authors <authors@stran
 An LLM-assisted SDLC system for one engineer, run the engineer's way (RFC 0003):
 
 - **`strand` CLI + Claude Code plugin** (done): every task is a Beads bead, captured with a title, a type and a parent epic; before its spec is approved it gets a user story and acceptance criteria that name their checks. The engineer approves the spec (plan approval, the cockpit, or `/strand:approve`); Claude ticks each criterion with `(verified: ...)` evidence; the bead closes when its PR merges. Branch and PR are linked to the bead by labels, and bead ids never leave the PC. Six Claude Code hooks enforce the workflow and fail open. Stage is derived from facts; WIP limits warn by default; transcripts are archived per bead.
-- **Cockpit** (done): a local web UI over the same data, in the Strand desktop app (Electron, ADR 0022): Brief, Board (six stages, sort, filter, drag to Specify) with bead detail, Criteria panel, Edit and a Claude Code terminal pane, Epics, Review queue, New bead, Approve spec and Request changes, open artefacts, and manager chats beside any view: a Claude session for the workspace, an epic or a milestone that works no bead (ADR 0041). One server per user (RFC 0002, ADRs 0016, 0017 and 0022).
+- **Cockpit** (done): a local web UI over the same data, in the Strand desktop app (Electron, ADR 0022): Brief, Board (six stages, sort, filter, drag to Specify), Epics, Milestones, Review queue, New bead, Approve spec and Request changes, open artefacts, a bead drawer under every view (detail, Criteria panel, Edit and a Claude Code terminal pane, ADR 0045), and manager chats beside any view: a Claude session for the workspace, an epic or a milestone that works no bead (ADR 0041). One server per user (RFC 0002, ADRs 0016, 0017 and 0022).
 
 Design authority: RFC 0001 and RFC 0003, plus the ADRs.
 
@@ -64,7 +64,7 @@ ui/src/          React app: views/, components/ (AppMenubar, AppSidebar, ChatPan
                  DiffTab, DiffCode (the lazy @pierre/diffs renderer), ...),
                  components/ui/ (shadcn/ui, from ui/components.json), hooks/ (shadcn hooks), index.css (theme), layout.css,
                  lib/ (pure, unit-tested: filter, terminal, chat, detail, diff, drawer, views, ...), useStoredView, useDrawers,
-                 useUnloadGuard, api.ts
+                 useUnloadGuard, usePanes (F6 between page, drawer and chat), useNarrow, useRoute (the address, and the one way code opens or closes a bead), api.ts
 commands/, skills/strand-work/, hooks/hooks.json, .claude-plugin/   the Claude Code plugin
 installer/       setup.ts (+ install.ps1 / install.sh wrappers)
 scripts/seed-demo.ts   demo workspace for trying the cockpit; scripts/demo.ts (npm run app:demo) seeds it into .demo/ and opens the app
@@ -86,6 +86,7 @@ npm install
 npm test            # node --test --import ./test/setup.ts "test/**/*.test.ts"; integration tests skip when bd/but are absent
 npm run typecheck   # tsc --noEmit
 npm run test:browser  # build the UI, then scripts/e2e/detail.ts: the bead detail in the desktop app (Linux, needs a display)
+npm run test:drawer  # build the UI, then scripts/e2e/drawer.ts: the bead drawer on every page in the desktop app (Linux, needs a display)
 npm run test:worktree  # build the UI, then scripts/e2e/worktree.ts: git worktree mode in the desktop app (Linux, needs a display)
 npm run test:chats  # build the UI, then scripts/e2e/chats.ts: manager chats in the desktop app (Linux, needs a display)
 npm run build:ui    # ui -> dist/ui

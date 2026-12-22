@@ -37,6 +37,14 @@ export function onSessionStart(d: Drawers): Drawers {
   return d.panel ? { ...d, panel: false } : d;
 }
 
+export type Pane = 'page' | 'drawer' | 'chat';
+
+/** Where F6 (`back`: Shift+F6) goes from pane `from`, round the ones on screen. With focus in none, it enters at an end. */
+export function nextPane(panes: readonly Pane[], from: Pane | undefined, back: boolean): Pane {
+  const at = from === undefined ? (back ? 0 : -1) : panes.indexOf(from);
+  return panes[(at + (back ? -1 : 1) + panes.length) % panes.length]!;
+}
+
 /** Class names for `main` while a bead is selected. None when no bead is selected. */
 export function layoutClasses(d: Drawers, selected: boolean): string[] {
   if (!selected) return [];

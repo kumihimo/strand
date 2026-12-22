@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_DRAWERS, layoutClasses, onSessionStart, parseDrawers, toggle } from '../ui/src/lib/drawer.ts';
+import { DEFAULT_DRAWERS, layoutClasses, nextPane, onSessionStart, parseDrawers, toggle } from '../ui/src/lib/drawer.ts';
 import { DRAWERS_KEY, readDrawers, writeDrawers } from '../ui/src/useDrawers.ts';
 
 test('parseDrawers: absent, bad JSON and wrong shapes mean both open and not wide', () => {
@@ -94,4 +94,17 @@ test('storage: a throwing or bad store gives defaults and never throws', () => {
   assert.deepEqual(readDrawers(boom), DEFAULT_DRAWERS);
   assert.doesNotThrow(() => writeDrawers({ details: true, panel: true, wide: false }, boom));
   assert.deepEqual(readDrawers(fakeStorage('garbage')), DEFAULT_DRAWERS);
+});
+
+test('nextPane: F6 goes page, drawer, chat and round; Shift+F6 the other way', () => {
+  const all = ['page', 'drawer', 'chat'] as const;
+  assert.equal(nextPane(all, 'page', false), 'drawer');
+  assert.equal(nextPane(all, 'chat', false), 'page');
+  assert.equal(nextPane(all, 'page', true), 'chat');
+  assert.equal(nextPane(['page', 'chat'], 'page', false), 'chat');
+});
+
+test('nextPane: from the header or the sidebar, F6 starts at the page and Shift+F6 at the last pane', () => {
+  assert.equal(nextPane(['page', 'drawer'], undefined, false), 'page');
+  assert.equal(nextPane(['page', 'drawer'], undefined, true), 'drawer');
 });

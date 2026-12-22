@@ -20,7 +20,8 @@ import { stageLabel } from '../lib/format.ts';
 import { STAGE_ORDER } from '../lib/filter.ts';
 import { epicColour } from '../lib/lanes.ts';
 import { addCandidates, dueText, newMilestoneProblems } from '../lib/milestones.ts';
-import { milestoneHref } from '../lib/route.ts';
+import { milestoneHref, parseRoute } from '../lib/route.ts';
+import { useCurrentRoute } from '../useRoute.ts';
 import { useApi } from '../useApi.ts';
 import { usePoll } from '../usePoll.ts';
 
@@ -160,10 +161,11 @@ function AddBeads({ m, milestoneTitles, onClose, onError }: { m: Milestone; mile
 }
 
 function BeadRow({ c, onRemove, busy }: { c: BeadCard; onRemove: () => void; busy: boolean }) {
+  const open = useCurrentRoute().beadId === c.id;
   return (
-    <TableRow>
+    <TableRow data-state={open ? 'selected' : undefined}>
       <TableCell><EpicDot epic={c.parent} /></TableCell>
-      <TableCell><BeadLink id={c.id} /></TableCell>
+      <TableCell><BeadLink id={c.id} row /></TableCell>
       <TableCell><PriorityPill priority={c.priority} /></TableCell>
       <TableCell className="whitespace-normal">{c.title}</TableCell>
       <TableCell><Pill>{c.type}</Pill></TableCell>
@@ -179,6 +181,7 @@ function BeadRow({ c, onRemove, busy }: { c: BeadCard; onRemove: () => void; bus
 }
 
 export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { selected?: string; onError: (e: unknown) => void } & ChatProps) {
+  const route = useCurrentRoute();
   const { data, reload } = useApi(getMilestones, 'milestones', onError);
   usePoll(reload, POLL_MS);
   useOnChanged(reload);
@@ -205,7 +208,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { s
       <p className="mb-3.5 text-muted-foreground">
         A milestone is a release target, such as MVP. It takes beads from any epic and leaves their priority alone. On the Board, Group by milestone shows one lane per milestone.
       </p>
-      <NewMilestone onCreated={(id) => (location.hash = milestoneHref(id))} />
+      <NewMilestone onCreated={(id) => (location.hash = milestoneHref(parseRoute(location.hash), id))} />
       {!data && <p className="text-xs text-muted-foreground">Loading…</p>}
       {data && data.length === 0 && <p className="text-xs text-muted-foreground">No milestones yet.</p>}
       {data && m && (
@@ -213,7 +216,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { s
           <nav className="elist" aria-label="Milestone list">
             {data.map((x) => (
               <div key={x.id} className="cardwrap mb-2">
-                <a className="block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={milestoneHref(x.id)} aria-current={x.id === m.id ? 'true' : undefined}>
+                <a className="block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={milestoneHref(route, x.id)} aria-current={x.id === m.id ? 'true' : undefined}>
                   <Card size="sm" className={cn('gap-0.5 px-3 py-2.5 hover:ring-foreground/25', x.id === m.id && 'ring-2 ring-primary hover:ring-primary', x.status === 'closed' && 'opacity-70')}>
                     <div className="flex items-center gap-1 pr-20 text-xs">
                       <FlagIcon aria-hidden="true" className="size-3.5 flex-none text-muted-foreground" />

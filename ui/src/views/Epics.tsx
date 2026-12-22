@@ -14,6 +14,7 @@ import { canSelectChild, selectionNumber, toggleSelection } from '../lib/queue.t
 import type { ChatProps } from '../lib/chat.ts';
 import { stageLabel } from '../lib/format.ts';
 import { epicHref } from '../lib/route.ts';
+import { useCurrentRoute } from '../useRoute.ts';
 import { epicColour } from '../lib/lanes.ts';
 import { epicSegments, selectedEpic } from '../lib/views.ts';
 import { ViewControls } from '../components/ViewControls.tsx';
@@ -69,6 +70,7 @@ function Summary({ epic }: { epic: Epic }) {
 }
 
 export function EpicsView({ selected, onError, liveChats, onOpenChat }: { selected?: string; onError: (e: unknown) => void } & ChatProps) {
+  const route = useCurrentRoute();
   const { data, reload: reloadEpics } = useApi(getEpics, 'epics', onError);
   const { data: queueState, reload: reloadQueue } = useApi(getQueue, 'queue', onError);
   const reload = useCallback(() => {
@@ -135,7 +137,7 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
             {filtering && <p className="text-xs text-muted-foreground">Counts are for the whole epic.</p>}
             {shown.map((e) => (
               <div key={e.id} className="cardwrap mb-2">
-                <a className="block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={epicHref(e.id)} aria-current={e.id === epic.id ? 'true' : undefined}>
+                <a className="block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={epicHref(route, e.id)} aria-current={e.id === epic.id ? 'true' : undefined}>
                   <Card size="sm" className={cn('gap-0.5 border-l-4 px-3 py-2.5 hover:ring-foreground/25', e.id === epic.id && 'ring-2 ring-primary hover:ring-primary')} style={{ borderLeftColor: epicColour(e.id) }}>
                     <div className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
                       {e.id} · <PriorityPill priority={e.priority} />
@@ -199,7 +201,7 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
                 </TableHeader>
                 <TableBody>
                   {epic.children.map((c) => (
-                    <TableRow key={c.id}>
+                    <TableRow key={c.id} data-state={route.beadId === c.id ? 'selected' : undefined}>
                       <TableCell className="whitespace-nowrap">
                         {pickable.has(c.id) ? (
                           <label className={qpick}>
@@ -215,7 +217,7 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
                           <span className={qpick} title="Place in the queue">queued #{queue.indexOf(c.id) + 1}</span>
                         ) : null}
                       </TableCell>
-                      <TableCell><BeadLink id={c.id} /></TableCell>
+                      <TableCell><BeadLink id={c.id} row /></TableCell>
                       <TableCell><PriorityPill priority={c.priority} /></TableCell>
                       <TableCell className="whitespace-normal">{c.title}</TableCell>
                       <TableCell><Pill>{c.type}</Pill></TableCell>

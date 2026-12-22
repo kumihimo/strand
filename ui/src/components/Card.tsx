@@ -3,6 +3,8 @@ import { cn } from 'cn';
 import type { BeadCard } from '../../../src/cockpit/model.ts';
 import { sessionLight } from '../lib/format.ts';
 import { epicColour } from '../lib/lanes.ts';
+import { beadHref } from '../lib/route.ts';
+import { useCurrentRoute } from '../useRoute.ts';
 import { ExtraPills, Pill, PriorityPill, StatusPill } from './Pill.tsx';
 import { SessionLight } from './SessionLight.tsx';
 import { Card as UiCard } from './ui/card.tsx';
@@ -15,12 +17,13 @@ type Drag = { onDragStart: (e: DragEvent<HTMLAnchorElement>) => void; onDragEnd:
  * `drag`: the board makes the card draggable. It stays a link, so keyboard and click work as before.
  */
 export function Card({ card, selected, terminal = false, drag, dragging = false }: { card: BeadCard; selected: boolean; terminal?: boolean; drag?: Drag; dragging?: boolean }) {
+  const route = useCurrentRoute();
   const light = sessionLight(card, terminal);
   const stripe = epicColour(card.parent);
   return (
     <a
       className={cn('mb-2 block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring', drag && 'cursor-grab', dragging && 'opacity-50')}
-      href={`#/board/${encodeURIComponent(card.id)}`}
+      href={beadHref(route, card.id)}
       data-bead-id={card.id}
       aria-current={selected ? 'true' : undefined}
       draggable={drag ? true : undefined}

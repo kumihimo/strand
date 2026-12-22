@@ -15,8 +15,7 @@ import { boardColumns, optionsFrom, pruneView } from '../lib/filter.ts';
 import { milestoneLanes } from '../lib/lanes.ts';
 import { dueText } from '../lib/milestones.ts';
 import type { BeadCard } from '../../../src/cockpit/model.ts';
-import type { Drawer, Drawers } from '../lib/drawer.ts';
-import { boardHref } from '../lib/route.ts';
+import { openBead } from '../useRoute.ts';
 import { BEAD_DRAG_TYPE, dropVerdict, hasBeadDrag } from '../lib/views.ts';
 import { ViewControls } from '../components/ViewControls.tsx';
 import { useStoredView } from '../useStoredView.ts';
@@ -24,7 +23,6 @@ import { useApi } from '../useApi.ts';
 import { usePoll } from '../usePoll.ts';
 import { notifyChanged, useOnChanged } from '../changes.ts';
 import { liveBeadIds } from '../lib/terminal.ts';
-import { BeadDetail } from './BeadDetail.tsx';
 
 /** Matches the server's 15 s cache TTL. */
 const POLL_MS = 15_000;
@@ -34,18 +32,15 @@ const REFUSED_MS = 4_000;
 const ALERT_MS = 8_000;
 
 type P = {
+  /** The bead in the drawer: its card is marked. */
   selected?: string;
   onError: (e: unknown) => void;
   /** The terminal list. App fetches it with its own poll, so the unload guard works on every view. */
   terminals: TerminalList | undefined;
   onTerminalsChanged: () => void;
   onTerminalStarted: (t: TerminalInfo) => void;
-  drawers: Drawers;
-  onToggleDrawer: (which: Drawer) => void;
   /** A session started: open the panel so the terminal can be seen. */
   onExpandForSession: () => void;
-  /** The edit form holds unsaved changes (or no longer does). */
-  onEditDirty: (dirty: boolean) => void;
 };
 
 /** A message on a column: `status` is a reason (polite), `alert` is a server refusal. */
@@ -76,6 +71,7 @@ export function focusTerminalOf(beadId: string, onGiveUp?: () => void): () => vo
     const el = document.querySelector<HTMLElement>(selector);
     if (el) {
       el.focus();
+      el.closest('.termhost')?.scrollIntoView({ block: 'end' });
       return stop();
     }
     if (++tries >= 30) {
@@ -87,7 +83,7 @@ export function focusTerminalOf(beadId: string, onGiveUp?: () => void): () => vo
   return stop;
 }
 
-export function Board({ selected, onError, terminals, onTerminalsChanged, onTerminalStarted, drawers, onToggleDrawer, onExpandForSession, onEditDirty }: P) {
+export function Board({ selected, onError, terminals, onTerminalsChanged, onTerminalStarted, onExpandForSession }: P) {
   const { data, reload: reloadBoard } = useApi(getBoard, 'board', onError);
   const { data: queueState, reload: reloadQueue } = useApi(getQueue, 'queue', onError);
   const reload = useCallback(() => {
@@ -243,7 +239,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
             onTerminalStarted(terminal);
             onExpandForSession();
             onTerminalsChanged();
-            location.hash = boardHref(id);
+            openBead(id);
             notifyChanged();
             stopFocus.current?.();
             stopFocus.current = focusTerminalOf(id);
@@ -316,7 +312,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
     <>
       <div className="boardpane">
         <ViewControls view={view} options={options} onChange={setView} onClear={clearView} showEpic showMilestone compact={!!selected} trailing={legend} />
-        <section className={cn('board border-b bg-muted', lanes && 'lanes')} aria-label="Board" aria-busy={!data}>
+        <section className={cn('board bg-muted', !selected && 'border-b', lanes && 'lanes')} aria-label="Board" aria-busy={!data}>
           {COLUMNS.map((col) => {
             const { shown: items, total } = cols.get(col.key)!;
             const hidden = items.length !== total;
@@ -381,9 +377,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
           })}
         </section>
       </div>
-      {selected ? (
-        <BeadDetail id={selected} cards={cards} terminals={terminals} onTerminalsChanged={onTerminalsChanged} onTerminalStarted={onTerminalStarted} drawers={drawers} onToggleDrawer={onToggleDrawer} onExpandForSession={onExpandForSession} onEditDirty={onEditDirty} onChanged={notifyChanged} onError={onError} />
-      ) : (
+      {!selected && (
         <section className="detail empty">
           <p className="text-xs text-muted-foreground">{data ? `${data.cards.length} beads — select a card to see its spec, relations and artefacts.` : 'Loading…'}</p>
         </section>
