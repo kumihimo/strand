@@ -2,16 +2,16 @@ import { createReadStream } from 'node:fs';
 import { basename } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../cli/ctx.ts';
-import { SpecProblemsError, approveSpec, requestChanges } from '../core/approve.ts';
+import { SpecProblemsError, requestChanges } from '../core/approve.ts';
 import { BdError } from '../core/bd.ts';
 import { ActionError } from '../core/bead-rules.ts';
 import { BEAD_ID, createBead } from '../core/create-bead.ts';
 import { releaseClaim } from '../core/release.ts';
-import { dialogOpen } from '../core/sessions.ts';
-import { StaleEditError, beadVersion, editBead, editProblem, type BeadEdit } from '../core/edit-bead.ts';
+import { StaleEditError, editBead, editProblem, type BeadEdit } from '../core/edit-bead.ts';
 import type { RepoCache } from '../core/repos.ts';
 import { checkUrl, contentTypeFor, resolveArtefact } from './actions.ts';
 import { openTarget, type TargetOpener } from './open.ts';
+import { APPROVED_LINE, STALE, approveShown, changesLine, typeInto } from './shared-actions.ts';
 import type { CockpitTerminals } from '../host/client.ts';
 import type { CockpitModel } from './server.ts';
 
@@ -40,8 +40,6 @@ function isFilingMessage(m: string): boolean {
   );
 }
 
-const STALE = 'This bead changed since you opened it.';
-
 const asObject = (b: unknown): Record<string, unknown> => (typeof b === 'object' && b !== null && !Array.isArray(b) ? (b as Record<string, unknown>) : {});
 
 /** Write and launch endpoints: approve, create, open, artefact bytes. */
@@ -57,25 +55,6 @@ export function registerActionRoutes(
   app.get('/api/repos', async () => repos.list());
   app.post('/api/repos/refresh', async () => repos.refresh());
 
-  /**
-   * Type a line into the bead's live terminals. The gate is already written, so a failure here is logged and counts
-   * as 0. Nothing is typed while a session of the bead shows a Claude Code dialog: Enter would answer it, and on a
-   * plan approval that approves the plan.
-   */
-  const typeInto = async (id: string, line: string): Promise<number> => {
-    if (!terminals) return 0;
-    try {
-      if (dialogOpen(ctx.config.trackerDir, id)) {
-        ctx.err(`cockpit: ${id} shows a Claude Code dialog, so nothing was typed into its terminal`);
-        return 0;
-      }
-      return await terminals.typeLine(id, line);
-    } catch (e) {
-      ctx.err(`cockpit: could not type into the terminal: ${e instanceof Error ? e.message : String(e)}`);
-      return 0;
-    }
-  };
-
   app.post('/api/beads/:id/approve', async (req, reply) => {
     const id = (req.params as { id: string }).id;
     if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'bead not found' });
@@ -84,13 +63,11 @@ export function registerActionRoutes(
     const { version } = asObject(req.body);
     if (version !== undefined && (typeof version !== 'string' || !version)) return reply.code(400).send({ error: 'version must be text' });
     try {
-      if (version !== undefined && beadVersion(await ctx.beads.show(id)) !== version) {
-        return reply.code(409).send({ error: STALE, current: await model.detail(id) });
-      }
-      const r = await approveSpec(ctx, id, { by: 'cockpit' });
-      const typed = await typeInto(id, 'Spec approved. Start Build.');
+      const r = await approveShown(ctx, id, version);
+      const typed = await typeInto(ctx, terminals, id, APPROVED_LINE);
       return r.warn ? { approved: true, warn: r.warn, typed } : { approved: true, typed };
     } catch (e) {
+      if (e instanceof StaleEditError) return reply.code(409).send({ error: STALE, current: await model.detail(id) });
       const m = e instanceof Error ? e.message : String(e);
       if (m === `bead ${id} not found` || (e instanceof BdError && /no issue found matching/.test(e.message + e.stderr))) {
         return reply.code(404).send({ error: `bead ${id} not found` });
@@ -164,7 +141,7 @@ export function registerActionRoutes(
     }
     try {
       await requestChanges(ctx, id, note);
-      return { ok: true, typed: await typeInto(id, `Changes requested: ${note}`) };
+      return { ok: true, typed: await typeInto(ctx, terminals, id, changesLine(note)) };
     } catch (e) {
       if (e instanceof BdError && /no issue found matching/.test(e.message + e.stderr)) return reply.code(404).send({ error: `bead ${id} not found` });
       throw e;

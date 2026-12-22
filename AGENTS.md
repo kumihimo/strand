@@ -20,7 +20,7 @@ Design authority: RFC 0001 and RFC 0003, plus the ADRs.
 ## Stack and layout
 
 - **Node ≥ 24, TypeScript run directly by Node's type stripping**: no build step for server and CLI code (ADR 0007). Erasable syntax only: no `enum`, `namespace`, parameter properties; imports use explicit `.ts` extensions; `import type` for types.
-- **UI:** React 19 + Vite 8 in `ui/`, built to `dist/ui` (git-ignored). Components are shadcn/ui on Tailwind v4 and Radix with shadcn's default theme, unmodified (ADR 0026): `ui/components.json`, the copied components in `ui/src/components/ui/` (imports made relative with `.tsx` extensions; no `@/` alias), the theme in `ui/src/index.css` and layout only in `ui/src/layout.css`. UI code may import *types* from `src/` and pure modules with no Node imports (e.g. `src/core/spec.ts`, `src/core/facts.ts`, `src/core/stage.ts`), never server code.
+- **UI:** React 19 + Vite 8 in `ui/`, built to `dist/ui` (git-ignored). Components are shadcn/ui on Tailwind v4 and Radix with shadcn's default theme, unmodified (ADR 0026): `ui/components.json`, the copied components in `ui/src/components/ui/` (imports made relative with `.tsx` extensions; no `@/` alias), the theme in `ui/src/index.css` and layout only in `ui/src/layout.css`. UI code may import *types* from `src/` and pure modules with no Node imports (e.g. `src/core/spec.ts`, `src/core/facts.ts`, `src/core/stage.ts`), never server code. `src/tui/` imports `ui/src/lib/` and the package ships it as source: keep those modules free of React, the DOM at load time and packages.
 - **Runtime deps:** `@napi-rs/keyring`, `cross-spawn`, `fastify`, `@fastify/static`, `@fastify/websocket`, `node-pty` (pinned exactly at 1.2.0-beta.19, see ADR 0017 and ADR 0040), `open`, `react`, `react-dom`, `react-markdown` and `remark-gfm` (the bead text as Markdown), `@pierre/diffs` (pinned exactly at 1.7.3; draws the Diff tab's files with highlighted code, unified or split, and loads its languages one at a time from the app's own files, ADR 0042), `@xterm/xterm`, `@xterm/addon-fit`, `@xterm/addon-web-links`, and for the UI `radix-ui`, `class-variance-authority`, `cn`, `lucide-react`, `tw-animate-css`, `@fontsource-variable/geist`. Dev only, beside the type packages, TypeScript and Vite: `tailwindcss` and `@tailwindcss/vite` (the UI's CSS), `shadcn` (its CLI and theme CSS), `ws` (a WebSocket client for the tests), `playwright-core` (pinned; the end-to-end checks in `scripts/e2e/` launch the desktop app through its Electron launcher), `electron` (pinned exactly at 45.5.0, the desktop app's runtime, whose Node 24 runs `electron/main.ts` by type stripping) and `electron-builder` (pinned, packaging). Adding one needs a reason in the commit message.
 
 ```
@@ -47,10 +47,13 @@ src/host/        the session host (RFC 0005): terminals + ring (node-pty session
                  sweep of a dead host's), records (session index ends), log, main + run (the detached process),
                  messages (the message router between sessions, never imports terminals), session-client (one
                  session-role request, for the bridge and hooks), mcp-bridge (the stdio MCP server strand-messages, ADR 0038)
-src/cockpit/     Fastify server, auth, routes, actions (open), read model; app-server.ts (the server as the app runs it: tracker,
+src/cockpit/     Fastify server, auth, routes, actions (open), read model; shared-actions.ts (what the routes and the TUI do around the core functions); app-server.ts (the server as the app runs it: tracker,
                  host client, work queue, listen and close); terminal-routes.ts (session routes, WebSocket);
                  diff-routes.ts (a bead's git diff);
                  chat-routes.ts (manager chats: start, resume, state, release)
+src/tui/         the text UI `strand tui` (ADR 0044): state (keys and events -> next state and effects) + views (state -> lines),
+                 both pure; text (cleaning, width, wrapping), keys (input decoding), edit (text entry), source (the cockpit's
+                 Model and core functions), screen + app (the terminal and the loop). View rules come from ui/src/lib
 electron/        the desktop app's main process: main.ts (runs the cockpit server in-process via
                  src/cockpit/app-server.ts, sets the cookie, the window, the menu) + handoff.ts (pure, unit-tested:
                  cookie, env, profile folder, navigation rules)
@@ -74,7 +77,7 @@ README.md, CONTRIBUTING.md   the product page (what Strand is, features, screens
                  build from source, tests, packaging and the release steps
 ```
 
-CLI commands (`node src/cli/strand.ts help`): `new`, `work` (`--specify`, `--resume <session-id>`, `--session-id <session-id>`), `manage` (a manager chat for the workspace, or `--epic <id>` or `--milestone <id>`; `--resume`, `--session-id` as for `work`), `approve`, `criteria accept`, `pr`, `none`, `worktree <id>` (make and print the bead's git worktree), `audit`, `migrate`, `migrate-prefix` (`<old> <new> [--apply]`), `keep`, `brief`, `archive`. The cockpit runs only inside the desktop app (ADR 0036).
+CLI commands (`node src/cli/strand.ts help`): `new`, `work` (`--specify`, `--resume <session-id>`, `--session-id <session-id>`), `manage` (a manager chat for the workspace, or `--epic <id>` or `--milestone <id>`; `--resume`, `--session-id` as for `work`), `approve`, `criteria accept`, `pr`, `none`, `worktree <id>` (make and print the bead's git worktree), `audit`, `migrate`, `migrate-prefix` (`<old> <new> [--apply]`), `keep`, `brief`, `archive`, `tui` (the cockpit as text, for SSH; no server). The cockpit's server and web UI run only inside the desktop app (ADR 0036).
 
 ## Commands
 

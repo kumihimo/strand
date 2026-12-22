@@ -99,6 +99,7 @@
       "electron/preload.cjs",
       "electron/icon.png",
       "src/**/*.ts",
+      "ui/src/lib/**/*.ts",
       "dist/ui/**/*",
       "RELEASE-KEY.asc",
       "LICENSE",

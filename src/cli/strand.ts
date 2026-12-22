@@ -13,6 +13,7 @@ const COMMANDS: Record<string, () => Promise<{ main: Command; needsCtx?: boolean
   work: () => import('./commands/work.ts'),
   worktree: () => import('./commands/worktree.ts'),
   manage: () => import('./commands/manage.ts'),
+  tui: () => import('./commands/tui.ts'),
   approve: () => import('./commands/approve.ts'),
   criteria: () => import('./commands/criteria.ts'),
   pr: () => import('./commands/pr.ts'),
@@ -37,6 +38,8 @@ const USAGE = `usage: strand <command> [options]
       Make the bead's git worktree unless it is there, and print its folder (Branches: worktree).
   manage [--epic <id> | --milestone <id>] [--resume <session-id> | --session-id <session-id>] [--json]
       A manager chat for the workspace, an epic or a milestone.
+  tui
+      Strand's views and actions as text in this terminal, for SSH: Brief, Board, Epics, Milestones and Review. ? lists the keys.
   approve <bead-id>
   criteria accept <bead-id>
   pr <bead-id> --title <title> (--body <text> | --body-file <file>) [--base <branch>] [--json]

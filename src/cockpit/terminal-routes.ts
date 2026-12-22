@@ -3,12 +3,12 @@ import type { WebSocket } from 'ws';
 import type { Ctx } from '../cli/ctx.ts';
 import { repoDirFor } from '../cli/commands/work.ts';
 import { BEAD_ID } from '../core/create-bead.ts';
-import { loadSnapshot, localStage } from '../core/snapshot.ts';
-import { isHeld } from '../core/stage.ts';
+import { loadSnapshot } from '../core/snapshot.ts';
 import { BdError } from '../core/bd.ts';
 import { SESSION_ID, TERMINAL_MODES, validCols, validRows } from '../core/naming.ts';
 import { MAX_INPUT_BYTES, TerminalBusyError, TerminalLimitError, oneLine, type TerminalMode } from '../host/terminal-api.ts';
 import { HostSkewError, type CockpitTerminals } from '../host/client.ts';
+import { specifyProblem } from './shared-actions.ts';
 
 /** A socket that holds more unsent output than this is closed; the client reattaches and gets the scrollback. */
 const MAX_BUFFERED_BYTES = 2 * 1024 * 1024;
@@ -99,8 +99,8 @@ export function registerTerminalRoutes(app: FastifyInstance, ctx: Ctx, terminals
     if (!bead) return reply.code(404).send({ error: `bead ${id} not found` });
     // The board can be 15 s old: only a bead that is in Backlog now may start specifying. Other modes are not gated.
     if (body.mode === 'specify') {
-      if (localStage(bead) !== 'backlog') return reply.code(409).send({ error: `bead ${id} is not in Backlog` });
-      if (isHeld(bead.status)) return reply.code(409).send({ error: `bead ${id} is on hold` });
+      const problem = specifyProblem(bead);
+      if (problem) return reply.code(409).send({ error: problem });
     }
     let cwd: string;
     try {
