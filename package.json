@@ -31,6 +31,7 @@
     "test:resize": "npm run build:ui && node scripts/e2e/resize.ts",
     "test:sort": "npm run build:ui && node scripts/e2e/sort.ts",
     "test:worktree": "npm run build:ui && node scripts/e2e/worktree.ts",
+    "test:window": "npm run build:ui && node scripts/e2e/window.ts",
     "test:dev-ui": "node scripts/e2e/dev-ui.ts",
     "app": "electron .",
     "app:demo": "node scripts/demo.ts",

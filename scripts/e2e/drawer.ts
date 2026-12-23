@@ -17,7 +17,7 @@ import type { Page } from 'playwright-core';
 import { LEAVE_DRAFT } from '../../ui/src/lib/route.ts';
 import { readHostFile } from '../../src/host/hostfile.ts';
 import { hostDir, hostFile } from '../../src/host/paths.ts';
-import { ROOT, api, fail, launchApp, quitApp, run, sandbox, standIn, stopHost, until, type Launched } from './sandbox.ts';
+import { ROOT, api, expectWindowFit, fail, launchApp, quitApp, run, sandbox, standIn, stopHost, until, type Launched } from './sandbox.ts';
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 640, height: 800 };
@@ -107,8 +107,9 @@ async function checkPage(page: Page, view: PageName): Promise<void> {
   // The bar's buttons fit at a narrow width too, beside a PR button when the bead has one.
   await page.setViewportSize(NARROW);
   await page.waitForTimeout(200);
-  const cut = await page.evaluate(() => ({ by: document.querySelector('button[aria-label="Close the bead"]')!.getBoundingClientRect().right - innerWidth, sideways: document.scrollingElement!.scrollWidth > innerWidth }));
-  if (cut.by > 0 || cut.sideways) fail(`${view}: at ${NARROW.width} px the drawer's bar does not fit: ${JSON.stringify(cut)}`);
+  const cut = await page.evaluate(() => ({ by: document.querySelector('button[aria-label="Close the bead"]')!.getBoundingClientRect().right - innerWidth }));
+  await expectWindowFit(page, `${view} with the drawer at ${NARROW.width} px`);
+  if (cut.by > 0) fail(`${view}: at ${NARROW.width} px the drawer's bar does not fit: ${JSON.stringify(cut)}`);
   await page.setViewportSize(WIDE);
   await shot(page, `${view}-open`);
   await page.evaluate((q) => void (document.querySelector(q)!.scrollTop = 70), sel);
@@ -126,6 +127,7 @@ async function checkPage(page: Page, view: PageName): Promise<void> {
       el.scrollTop = was;
       return gap;
     }, sel);
+    await expectWindowFit(page, `${view}: after ${press ?? 'opening'}`);
     if (gap < 0) fail(`${view}: after ${press ?? 'opening'}, the last row stays ${-gap} px under the drawer`);
   }
 
@@ -298,6 +300,7 @@ async function checkDetails(c: Ctx): Promise<void> {
     const expectShare = async (what: string, bar: 1 | 2) => {
       const h = await heights();
       said.push(`${what} ${h.join('/')}`);
+      await expectWindowFit(page, what);
       if (h[0]! < 240 || h[bar]! > 60 || h[3 - bar]! < 300) fail(`${what}: page, drawer and chat are ${h.join(', ')} px high`);
       if (!(await page.evaluate(() => [...document.querySelectorAll('main .board [data-bead-id]')].some((e) => e.getBoundingClientRect().bottom <= document.querySelector('main')!.getBoundingClientRect().bottom)))) fail(`${what}: no whole card shows`);
     };
@@ -505,6 +508,7 @@ async function main(): Promise<void> {
         const over = (a: DOMRect, b: DOMRect) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
         return { overlap: over(main, detail) || over(detail, chat) || over(main, chat), heights: [main.height, detail.height, chat.height].map(Math.round), off: Math.max(detail.right, chat.right) > innerWidth + 1 || chat.bottom > innerHeight + 1 || detail.bottom > innerHeight + 1 };
       });
+      await expectWindowFit(page, `chat and drawer at ${name} px`);
       if (o.overlap || o.off || Math.min(...o.heights) < 90) fail(`${name}: page, drawer and chat do not fit: ${JSON.stringify(o)}`);
       for (const b of ['Relations', 'Actions', 'Edit']) {
         const clipped = await drawer(page, build).getByRole('button', { name: b, exact: true }).evaluate((el) => el.getBoundingClientRect().right - el.closest('.left')!.getBoundingClientRect().right);

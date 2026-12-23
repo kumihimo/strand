@@ -7,6 +7,10 @@ body { height: 100vh; }
 #root { height: 100%; display: flex; flex-direction: column; }
 .spacer { flex: 1; }
 main { flex: 1; overflow: auto; padding: 14px 16px; }
+/* All that scroll here are positioned. What is placed in them (a screen reader's words, sr-only, are absolute) then
+   scrolls and is cut with them. Else it is placed against the document, and a long text makes that longer than the
+   window: a blank strip under the app. The drawer is positioned to stay over the page in a window too short for both. */
+main, .board, .detail, .pbody, .left, .dbody, .session { position: relative; }
 
 /* Title bar on top, then the sidebar (VS Code style, collapsed to icons by default) beside the page. The sidebar
    is fixed below the title bar, so the title bar has a set height (--header-height). */

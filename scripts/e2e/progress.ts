@@ -15,7 +15,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
 import { themeClasses, type Theme } from '../../src/core/theme.ts';
-import { ROOT, api, fail, launchApp, quitApp, run, sandbox, stopHost, until, type Launched } from './sandbox.ts';
+import { ROOT, api, fail, launchApp, quitApp, run, sandbox, stopHost, until, windowFit, type Launched } from './sandbox.ts';
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 640, height: 800 };
@@ -115,7 +115,6 @@ const contrasts = (page: Page) =>
 async function checkFit(page: Page, name: string): Promise<void> {
   const bad = await page.evaluate(() => {
     const out: string[] = [];
-    if (document.scrollingElement!.scrollWidth > innerWidth) out.push('the window scrolls sideways');
     const main = document.querySelector('main')!;
     if (main.scrollWidth > main.clientWidth) out.push('the page scrolls sideways');
     const bars = [...main.querySelectorAll('[role="progressbar"]')];
@@ -129,6 +128,7 @@ async function checkFit(page: Page, name: string): Promise<void> {
     }
     return out;
   });
+  bad.push(...(await windowFit(page)));
   if (bad.length) fail(`${name}: ${bad.join('; ')}`);
 }
 

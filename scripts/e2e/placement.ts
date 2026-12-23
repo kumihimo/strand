@@ -16,7 +16,7 @@ import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
 import { readHostFile } from '../../src/host/hostfile.ts';
 import { hostDir, hostFile } from '../../src/host/paths.ts';
-import { ROOT, api, fail, launchApp, quitApp, run, sandbox, stopHost, until, type Launched } from './sandbox.ts';
+import { ROOT, api, fail, launchApp, quitApp, run, sandbox, stopHost, until, windowFit, type Launched } from './sandbox.ts';
 
 const SIZES = [['wide', { width: 1280, height: 800 }], ['narrow', { width: 640, height: 800 }]] as const;
 const WIDE = SIZES[0][1];
@@ -117,7 +117,6 @@ function rules(): string[] {
       if (right - box(last).right > 18) out.push(`${name(last)}: ${Math.round(right - box(last).right)} px from the right edge`);
     }
   }
-  if (document.scrollingElement!.scrollWidth > innerWidth) out.push('the window scrolls sideways');
   // The drawer's bar is one line, and nothing of the details lies under the session.
   const close = document.querySelector('.panelbar button:has(.lucide-x)');
   if (!modal && close && box(close).top - box(close.closest('.panelbar')!).top > 8) out.push('the X of the drawer is on a second line');
@@ -132,13 +131,15 @@ function rules(): string[] {
   return out;
 }
 
+const measured = async (page: Page) => [...(await page.evaluate(rules)), ...(await windowFit(page))];
+
 /** Look at one surface at both widths: the rules, and light and dark screenshots. */
 async function look(page: Page, name: string): Promise<void> {
   const dir = process.env.STRAND_E2E_SHOTS;
   for (const [size, viewport] of SIZES) {
     await page.setViewportSize(viewport);
     await page.waitForTimeout(250);
-    note(`${name} ${size}`, await page.evaluate(rules));
+    note(`${name} ${size}`, await measured(page));
     if (!dir) continue;
     mkdirSync(dir, { recursive: true });
     for (const theme of ['light', 'dark'] as const) {
@@ -164,7 +165,7 @@ async function between(page: Page, name: string): Promise<void> {
     if (pinned) await pin('Expand');
     await page.mouse.move(width / 2, 20);
     await page.waitForTimeout(500);
-    note(`${name} ${size}`, await page.evaluate(rules));
+    note(`${name} ${size}`, await measured(page));
     if (process.env.STRAND_E2E_SHOTS) await page.screenshot({ path: path.join(process.env.STRAND_E2E_SHOTS, `${name}-${size}-light.png`) });
     for (const tab of ['Criteria', 'Spec', 'Activity', 'Artefacts', 'Diff', 'Story']) {
       const t = page.getByRole('tab', { name: tab, exact: true });
@@ -282,7 +283,7 @@ async function main(): Promise<void> {
       await page.waitForTimeout(400);
     };
     await toggle();
-    note('narrow sidebar', await page.evaluate(rules));
+    note('narrow sidebar', await measured(page));
     if (process.env.STRAND_E2E_SHOTS) await page.screenshot({ path: path.join(process.env.STRAND_E2E_SHOTS, 'sidebar-narrow-light.png') });
     await sheet.getByRole('link', { name: /^Epics/ }).click();
     await sheet.waitFor({ state: 'detached', timeout: 3_000 });
@@ -325,7 +326,7 @@ async function main(): Promise<void> {
     await look(page, 'dialog-new-bead');
     await page.setViewportSize({ width: 640, height: 420 });
     await page.waitForTimeout(250);
-    note('dialog-new-bead short', await page.evaluate(rules));
+    note('dialog-new-bead short', await measured(page));
     await dialog.evaluate((e) => void (e.scrollTop = e.scrollHeight));
     await look(page, 'dialog-new-bead-end');
     await closeTo('New bead', () => dialog.getByRole('button', { name: 'Close', exact: true }).click(), '+ New bead');
@@ -534,7 +535,7 @@ async function main(): Promise<void> {
         await page.keyboard.press(key);
         await page.waitForTimeout(400);
         const what = `all-pinned-${width}-${key}`;
-        note(what, await page.evaluate(rules));
+        note(what, await measured(page));
         if (process.env.STRAND_E2E_SHOTS) await page.screenshot({ path: path.join(process.env.STRAND_E2E_SHOTS, `${what}.png`) });
         for (const tab of ['Criteria', 'Diff', 'Story']) {
           const t = page.getByRole('tab', { name: tab, exact: true });

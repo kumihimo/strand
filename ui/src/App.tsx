@@ -265,7 +265,8 @@ export function App() {
           <div className="appcol">
             {error && (
               <Alert variant="destructive" className="rounded-none border-x-0 border-t-0 px-3.5">
-                <AlertDescription className="text-destructive">{error}</AlertDescription>
+                {/* A long error scrolls in its place. The browser gives a scroller with nothing to press in it a tab stop. */}
+                <AlertDescription className="max-h-[min(15vh,120px)] overflow-auto text-destructive [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">{error}</AlertDescription>
                 <AlertAction className="top-1">
                   <Button variant="outline" size="xs" type="button" onClick={() => setError(undefined)}>Dismiss</Button>
                 </AlertAction>

@@ -14,7 +14,7 @@ import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { readHostFile } from '../../src/host/hostfile.ts';
 import { hostDir, hostFile } from '../../src/host/paths.ts';
-import { ROOT, api, fail, launchApp, quitApp, run, sandbox, stopHost, until, type Launched, type Sandbox } from './sandbox.ts';
+import { ROOT, api, expectWindowFit, fail, launchApp, quitApp, run, sandbox, stopHost, until, type Launched, type Sandbox } from './sandbox.ts';
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 640, height: 800 };
@@ -26,6 +26,8 @@ async function shots(page: Page, name: string): Promise<void> {
   mkdirSync(dir, { recursive: true });
   for (const [size, viewport] of [['wide', WIDE], ['narrow', NARROW]] as const) {
     await page.setViewportSize(viewport);
+    await page.waitForTimeout(300);
+    await expectWindowFit(page, `${name} ${size}`);
     for (const theme of ['light', 'dark'] as const) {
       await page.evaluate((dark) => void document.documentElement.classList.toggle('dark', dark), theme === 'dark');
       await page.waitForTimeout(300);
@@ -74,8 +76,7 @@ async function startFrom(page: Page, s: Sandbox, opener: string, pane: string): 
   const c = await claudeStarted(s);
   if (c.cwd !== s.ws) fail(`the chat runs in ${c.cwd}, not the workspace root ${s.ws}`);
   if (valueOf(c, '--name') !== pane) fail(`the session is named ${valueOf(c, '--name')}, not ${pane}`);
-  const main = await page.evaluate(() => document.scrollingElement!.scrollHeight > document.scrollingElement!.clientHeight + 1);
-  if (main) fail('the document scrolls with the chat open');
+  await expectWindowFit(page, `${pane} open`);
   return c;
 }
 

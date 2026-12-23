@@ -151,6 +151,62 @@ export async function api(page: Page, apiPath: string, init: { method?: string; 
 }
 
 /**
+ * How the app fits its window: nothing in the list when it fills it exactly and the document does not scroll, by a
+ * script or a focus either. Every layout check uses this one. What is placed against the document and not its pane is
+ * named even while it is in view, since a longer text would push it out and lengthen the document.
+ */
+export function windowFit(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    const [html, body] = [document.documentElement, document.body];
+    if (html.clientWidth !== innerWidth || html.clientHeight !== innerHeight) out.push(`the window shows a scroll bar of its own: ${html.clientWidth}x${html.clientHeight} of ${innerWidth}x${innerHeight}`);
+    for (const el of [html, body]) {
+      const name = el === html ? 'the document' : 'the body';
+      if (el.scrollHeight > innerHeight || el.scrollWidth > innerWidth) out.push(`${name} is ${el.scrollWidth}x${el.scrollHeight} in a window of ${innerWidth}x${innerHeight}`);
+      const was = [el.scrollLeft, el.scrollTop] as const;
+      el.scrollTo({ left: 1e6, top: 1e6, behavior: 'instant' });
+      if (el.scrollLeft || el.scrollTop) out.push(`${name} can be scrolled by ${el.scrollLeft}, ${el.scrollTop}`);
+      el.scrollTo({ left: was[0], top: was[1], behavior: 'instant' });
+      if (was[0] || was[1]) out.push(`${name} is scrolled by ${was.join(', ')}`);
+    }
+    const ends = (what: string, el: Element | null | undefined, bottom: number) => {
+      const at = el?.getBoundingClientRect().bottom;
+      if (at === undefined) out.push(`no ${what}`);
+      else if (Math.abs(at - bottom) >= 1) out.push(`${what} ends at ${at}, not ${bottom}`);
+    };
+    for (const sel of ['#root', '[data-slot="sidebar-wrapper"]', '.appbody', '.approw']) ends(sel, document.querySelector(sel), innerHeight);
+    // The sidebar, unless the window is narrow: there it is a sheet.
+    for (const sel of ['[data-slot="sidebar-container"]', '[data-slot="sidebar-inner"]']) {
+      const bar = document.querySelector(`.appbody ${sel}`);
+      if (bar?.checkVisibility()) ends(sel, bar, innerHeight);
+    }
+    // Beside a chat both reach the bottom; over it the page and the drawer end where the next one starts.
+    const [row, col] = [document.querySelector('.approw'), document.querySelector('.pagecol')];
+    const [main, drawer] = [document.querySelector('.pagecol > main'), document.querySelector('.pagecol > .detail')];
+    const stacked = row && getComputedStyle(row).flexDirection === 'column';
+    const next = (el: Element | null | undefined, end: number) => el?.nextElementSibling?.getBoundingClientRect().top ?? end;
+    const bottom = stacked ? next(col, innerHeight) : innerHeight;
+    ends('.pagecol', col, bottom);
+    ends('main', main, next(main, bottom));
+    if (drawer) {
+      ends('.detail', drawer, bottom);
+      ends('the last part of .detail', drawer.lastElementChild, bottom);
+    }
+    if (document.querySelector('.chatpane')) ends('.chatpane', document.querySelector('.chatpane'), innerHeight);
+    const [first, last] = [document.querySelector('.appbar')?.getBoundingClientRect(), row?.getBoundingClientRect()];
+    if (first?.top !== 0 || first.left !== 0 || Math.abs(first.right - innerWidth) >= 1 || !last || Math.abs(last.right - innerWidth) >= 1) out.push('the app does not reach the top or a side of the window');
+    const loose = [...document.querySelectorAll<HTMLElement>('.approw *')].filter((el) => el.offsetParent === body && getComputedStyle(el).position === 'absolute');
+    if (loose.length) out.push(`placed against the document: ${[...new Set(loose.map((el) => `"${el.textContent!.trim().slice(0, 20)}" in ${['dbody', 'session', 'detail', 'board'].find((c) => el.closest(`.${c}`)) ?? 'the page'}`))].join(', ')}`);
+    return out;
+  });
+}
+
+export async function expectWindowFit(page: Page, what: string): Promise<void> {
+  const bad = await windowFit(page);
+  if (bad.length) fail(`${what}: ${bad.join('; ')}`);
+}
+
+/**
  * Quit the app as the user does (its quit closes the cockpit server first) and wait for its process to exit.
  * Playwright's own close can hang once the app has quit itself, so the process is the signal.
  */

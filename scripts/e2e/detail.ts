@@ -16,7 +16,7 @@ import type { Page } from 'playwright-core';
 import { LEAVE_DRAFT } from '../../ui/src/lib/route.ts';
 import { readHostFile } from '../../src/host/hostfile.ts';
 import { hostDir, hostFile } from '../../src/host/paths.ts';
-import { ROOT, api, fail, launchApp, quitApp, run, sandbox, stopHost, type Launched } from './sandbox.ts';
+import { ROOT, api, expectWindowFit, fail, launchApp, quitApp, run, sandbox, stopHost, type Launched } from './sandbox.ts';
 
 const STORY = `## Why
 
@@ -43,10 +43,8 @@ const SPEC = [
 
 const FILLERS = 24;
 
-type Overflow = { doc: boolean; scrolling: string[] };
-
-/** Every visible element that shows a vertical scroll bar now, and whether the document itself scrolls. */
-function overflowing(page: Page): Promise<Overflow> {
+/** Every visible element that shows a vertical scroll bar now. */
+function overflowing(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const name = (el: Element) => {
       const cls = [...el.classList].slice(0, 3).join('.');
@@ -64,16 +62,17 @@ function overflowing(page: Page): Promise<Overflow> {
         scrolling.push(el.closest('.termhost') ? 'terminal' : el.classList.contains('board') ? 'board' : el.classList.contains('dbody') ? 'tab body' : name(el));
       }
     }
-    const d = document.scrollingElement!;
-    return { doc: d.scrollHeight > d.clientHeight + 1, scrolling: [...new Set(scrolling)] };
+    return [...new Set(scrolling)];
   });
 }
 
-function expectOnly(what: string, o: Overflow, allowed: RegExp): void {
-  if (o.doc) fail(`${what}: the document scrolls`);
-  const extra = o.scrolling.filter((s) => !allowed.test(s));
+/** The app fills the window, and only what is allowed to scroll does. */
+async function expectOnly(page: Page, what: string, allowed: RegExp): Promise<void> {
+  await expectWindowFit(page, what);
+  const scrolling = await overflowing(page);
+  const extra = scrolling.filter((s) => !allowed.test(s));
   if (extra.length) fail(`${what}: unexpected scroll bars on ${extra.join(', ')}`);
-  console.log(`${what}: scroll bars only on ${o.scrolling.join(', ') || 'nothing'}`);
+  console.log(`${what}: scroll bars only on ${scrolling.join(', ') || 'nothing'}`);
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -145,8 +144,7 @@ async function checkDiff(page: Page, resize: (width: number) => Promise<void>, o
   const code = files.find((f) => f.path === 'src/orders.ts')!;
   if (!code.text.includes('const PAGE_SIZE = 100;') || code.colours < 4 || code.split) fail(`src/orders.ts is not highlighted unified code: ${JSON.stringify(code)}`);
   if (files.some((f) => f.path === 'notes.txt')) fail('the branch shows an uncommitted file');
-  expectOnly('Diff', await overflowing(page), /^(board|tab body)$/);
-  if (await page.evaluate(() => document.documentElement.clientWidth < innerWidth)) fail('the page itself shows a scroll bar beside the diff');
+  await expectOnly(page, 'Diff', /^(board|tab body)$/);
   await shot(page, 'diff-unified');
   await page.getByRole('button', { name: 'Split', exact: true }).click();
   await page.waitForFunction(() => [...document.querySelectorAll('diffs-container')].some((c) => c.shadowRoot?.querySelector('[data-diff-type="split"]')), undefined, { timeout: 10_000 });
@@ -340,7 +338,7 @@ async function main(): Promise<void> {
     console.log('AT-8: the spec is clamped; Show more and Show less toggle the tail');
 
     // AT-1: drawer open, no stray scroll bars.
-    expectOnly('AT-1 (no terminal)', await overflowing(page), /^(board|tab body)$/);
+    await expectOnly(page, 'AT-1 (no terminal)', /^(board|tab body)$/);
     await shot(page, 'drawer-open');
 
     await checkDiff(page, resize, { noBranch: specify, withBranch: verify, repo: path.join(s.ws, 'orders-service') });
@@ -376,7 +374,7 @@ async function main(): Promise<void> {
       });
     const normal = await fill();
     if (normal.scrolls || normal.gap > 60) fail(`normal: the session pane scrolls or the terminal stops short: ${JSON.stringify(normal)}`);
-    expectOnly('AT-1 (terminal open)', await overflowing(page), /^(board|tab body|terminal)$/);
+    await expectOnly(page, 'AT-1 (terminal open)', /^(board|tab body|terminal)$/);
     await shot(page, 'terminal');
     await page.getByRole('button', { name: 'Expand', exact: true }).click();
     await page.waitForTimeout(400);
@@ -403,8 +401,8 @@ async function main(): Promise<void> {
           }
           await page.waitForTimeout(250);
           const what = `${width}x${height}, drawer ${drawerKey}, chat ${chatKey}`;
-          expectOnly(what, await overflowing(page), /^(board|tab body|terminal|div\.left\..*|div\.pbody.*|aside\.session\..*)$/);
-          const sideways = await page.evaluate(() => [...document.querySelectorAll('html, main, .pagecol, .approw, .detail, .left, .session')].filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'hidden').map((el) => el.className || el.tagName));
+          await expectOnly(page, what, /^(board|tab body|terminal|div\.left\..*|div\.pbody.*|aside\.session\..*)$/);
+          const sideways = await page.evaluate(() => [...document.querySelectorAll('main, .pagecol, .approw, .detail, .left, .session')].filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'hidden').map((el) => el.className || el.tagName));
           if (sideways.length) fail(`${what}: ${sideways.join(', ')} scrolls sideways`);
         }
       }
@@ -444,7 +442,7 @@ async function main(): Promise<void> {
     if (collapsed.mainScrolls) fail('collapsed: the board view scrolls');
     if (!collapsed.boardScrolls) fail(`collapsed: the board does not overflow with ${FILLERS} extra cards, so the check proves nothing`);
     if (collapsed.overlap > 1 || collapsed.barGap > 1) fail(`collapsed: the board and the panel bar do not fit: ${JSON.stringify(collapsed)}`);
-    expectOnly('AT-2', await overflowing(page), /^board$/);
+    await expectOnly(page, 'AT-2', /^board$/);
     await shot(page, 'collapsed');
     await page.getByRole('button', { name: 'Expand', exact: true }).click();
 

@@ -89,6 +89,7 @@ npm run test:browser  # build the UI, then scripts/e2e/detail.ts: the bead detai
 npm run test:drawer  # build the UI, then scripts/e2e/drawer.ts: the bead drawer on every page in the desktop app (Linux, needs a display)
 npm run test:sort   # build the UI, then scripts/e2e/sort.ts: sorting every table by its headings in the desktop app (Linux, needs a display)
 npm run test:resize  # build the UI, then scripts/e2e/resize.ts: the size of the drawer, the chat and the Edit sheet in the desktop app (Linux, needs a display)
+npm run test:window  # build the UI, then scripts/e2e/window.ts: the desktop app fills its window and the document never scrolls, whatever is open (Linux, needs a display)
 npm run test:progress  # build the UI, then scripts/e2e/progress.ts: the percent on epics and milestones in the desktop app (Linux, needs a display)
 npm run test:placement  # build the UI, then scripts/e2e/placement.ts: where icons and controls sit in every view of the desktop app (Linux, needs a display)
 npm run test:worktree  # build the UI, then scripts/e2e/worktree.ts: git worktree mode in the desktop app (Linux, needs a display)

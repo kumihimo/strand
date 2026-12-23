@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
-import { ROOT, api, fail, launchApp, quitApp, run, sandbox, stopHost, until, type Launched } from './sandbox.ts';
+import { ROOT, api, fail, launchApp, quitApp, run, sandbox, stopHost, until, windowFit, type Launched } from './sandbox.ts';
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 640, height: 800 };
@@ -149,7 +149,6 @@ async function checkTable(page: Page, name: string, table: Locator, cells = colu
 async function checkFit(page: Page, name: string, tables = true): Promise<void> {
   const bad = await page.evaluate((tables) => {
     const out: string[] = [];
-    if (document.scrollingElement!.scrollWidth > innerWidth) out.push('the window scrolls sideways');
     for (const pane of document.querySelectorAll('main, .dbody')) if (pane.scrollWidth > pane.clientWidth) out.push(`${pane.className || pane.tagName} scrolls sideways`);
     for (const box of document.querySelectorAll('[data-slot="table-container"]')) {
       if (!box.clientWidth || !tables) continue;
@@ -165,6 +164,7 @@ async function checkFit(page: Page, name: string, tables = true): Promise<void> 
     }
     return out;
   }, tables);
+  bad.push(...(await windowFit(page)));
   if (bad.length) fail(`${name}: ${bad.join('; ')}`);
 }
 

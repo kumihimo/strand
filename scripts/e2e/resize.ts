@@ -16,7 +16,7 @@ import type { Page } from 'playwright-core';
 import { EDGES, type Edge } from '../../ui/src/lib/size.ts';
 import { readHostFile } from '../../src/host/hostfile.ts';
 import { hostDir, hostFile } from '../../src/host/paths.ts';
-import { ROOT, fail, launchApp, quitApp, run, sandbox, standIn, stopHost, until, type Launched } from './sandbox.ts';
+import { ROOT, fail, launchApp, quitApp, run, sandbox, standIn, stopHost, until, windowFit, type Launched } from './sandbox.ts';
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 640, height: 800 };
@@ -67,15 +67,16 @@ async function expectSize(page: Page, e: Edge, want: number, what: string): Prom
   if (Math.abs(v.now - want) > 1) fail(`${e}: ${what}: the edge says ${v.now}, the pane has ${want}`);
 }
 
-/** The panes are in the window, none over another, and nothing but the panes' own parts scrolls. */
+/** The app fills the window, the panes are in it, none over another, and nothing but the panes' own parts scrolls. */
 async function expectFits(page: Page, what: string): Promise<void> {
   const o = await page.evaluate(() => {
     const at = [...document.querySelectorAll('.pagecol > main, .pagecol > .detail, .chatpane, .approw > .paneedge, .pagecol > .paneedge')].map((el) => ({ n: el.className.split(' ')[0] || el.tagName, r: el.getBoundingClientRect() }));
     const bad = at.filter((a) => a.r.right > innerWidth + 1 || a.r.bottom > innerHeight + 1 || a.r.width < 1 || a.r.height < 1).map((a) => `${a.n} is off the window`);
     at.forEach((a, i) => at.slice(i + 1).forEach((b) => a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1 && bad.push(`${a.n} is over ${b.n}`)));
-    for (const el of document.querySelectorAll('html, body, #root, .appbody, .appcol, .approw, .pagecol')) if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) bad.push(`${el.tagName}.${el.className} overflows`);
+    for (const el of document.querySelectorAll('.appbody, .appcol, .approw, .pagecol')) if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) bad.push(`${el.tagName}.${el.className} overflows`);
     return bad;
   });
+  o.push(...(await windowFit(page)));
   if (o.length) fail(`${what}: ${o.join(', ')}`);
 }
 

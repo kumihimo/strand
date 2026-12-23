@@ -106,8 +106,7 @@ function FileSection({ f, view, open, onToggle, listOnly }: { f: DiffFile; view:
   const reason = listOnly ? undefined : noCodeReason(f);
   const name = f.from === undefined ? f.path : `${f.from} → ${f.path}`;
   return (
-    // relative: the sr-only words are absolute, and without it they lengthen the document.
-    <section className="relative mb-2 overflow-hidden rounded-lg border" aria-label={f.path} data-diff-file={f.path}>
+    <section className="mb-2 overflow-hidden rounded-lg border" aria-label={f.path} data-diff-file={f.path}>
       <div className="flex items-center gap-2 bg-muted px-2 py-1 text-xs">
         {f.patch !== undefined && (
           <IconButton icon={open ? ChevronDownIcon : ChevronRightIcon} label={`${open ? 'Hide' : 'Show'} ${f.path}`} aria-expanded={open} aria-controls={open ? body : undefined} onClick={onToggle} />
