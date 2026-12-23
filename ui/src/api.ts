@@ -6,6 +6,7 @@ import type { OfferedTool } from '../../src/core/offered.ts';
 import type { LinkKind } from '../../src/core/bead-rules.ts';
 import type { ContainerAction, ContainerKind, ContainerPlan } from '../../src/core/container-rules.ts';
 import type { BeadDiff, DiffKind } from '../../src/core/diff.ts';
+import type { ReviewTier, ReviewView } from '../../src/core/review.ts';
 import { ApiError, errorFromResponse } from './lib/errors.ts';
 import type { ChatState } from '../../src/cockpit/chat-routes.ts';
 import type { TerminalInfo } from '../../src/host/terminal-api.ts';
@@ -100,6 +101,13 @@ export const getBoard = () => call<Board>('/api/board');
 export const getBead = (id: string) => call<BeadDetail>(`/api/beads/${enc(id)}`);
 /** The git diff of the bead's work: its branch, or its repo folder's uncommitted changes. */
 export const getDiff = (id: string, which: DiffKind) => call<BeadDiff>(`/api/beads/${enc(id)}/diff/${which}`);
+/** The review of the bead's pull request by agents (ADR 0058). Only `startReview` starts one: call it from the engineer's press. */
+export const getReview = (id: string) => call<ReviewView>(`/api/beads/${enc(id)}/review`);
+export const chooseReviewTier = (id: string, tier: ReviewTier) => call<ReviewView>(`/api/beads/${enc(id)}/review/tier`, { method: 'PUT', body: { tier } });
+export const startReview = (id: string, tier: ReviewTier) => call<ReviewView>(`/api/beads/${enc(id)}/review/start`, { method: 'POST', body: { tier } });
+export const stopReview = (id: string) => call<{ stopping: true }>(`/api/beads/${enc(id)}/review/stop`, { method: 'POST', body: {} });
+/** `run` is the review on screen: a newer one is not sent unseen. */
+export const sendReview = (id: string, run: string) => call<{ sent: true }>(`/api/beads/${enc(id)}/review/send`, { method: 'POST', body: { run } });
 export const getEpics = () => call<Epic[]>('/api/epics');
 export const getEpicTree = (id: string) => call<EpicTree>(`/api/epics/${enc(id)}/tree`);
 export const getMilestones = () => call<Milestone[]>('/api/milestones');

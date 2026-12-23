@@ -11,6 +11,7 @@ import type { Model } from './model.ts';
 import { registerActionRoutes, registerReadRoutes } from './routes.ts';
 import { registerBeadActionRoutes } from './bead-routes.ts';
 import { registerDiffRoutes } from './diff-routes.ts';
+import { registerReviewRoutes, type Reviews } from './review-routes.ts';
 import { registerChatRoutes } from './chat-routes.ts';
 import { registerTerminalRoutes } from './terminal-routes.ts';
 import { registerQueueRoutes } from './queue-routes.ts';
@@ -60,6 +61,8 @@ export type ServerOptions = {
   terminals?: CockpitTerminals;
   /** The work queue (ADR 0023). Without it GET /api/queue says it is unavailable and edits are 503. */
   queue?: WorkQueue;
+  /** The reviews by agents (ADR 0058). Without it their routes are not there. */
+  reviews?: Reviews;
   /** The workspace repo list; defaults to one read from the config's workspace root. */
   repos?: RepoCache;
   /** Filled with the requests whose handler has not answered yet, for a close that lets them finish. */
@@ -160,6 +163,7 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
     registerActionRoutes(app, o.model, o.ctx, repos, o.opener, o.terminals);
     registerBeadActionRoutes(app, o.model, o.ctx, o.terminals, o.queue, turns);
     registerDiffRoutes(app, o.ctx);
+    if (o.reviews) registerReviewRoutes(app, o.ctx, o.model, o.reviews, o.terminals);
   }
   registerTerminalRoutes(app, o.ctx, o.terminals);
   registerChatRoutes(app, o.ctx, o.terminals, turns);

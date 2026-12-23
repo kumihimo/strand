@@ -12,6 +12,8 @@ import { initBeads, type BdRun } from '../core/tracker.ts';
 import { HostTerminals, type CockpitTerminals } from '../host/client.ts';
 import { pruneOtherCopies, sweepIfDead } from '../host/launch.ts';
 import { oneLine } from '../host/terminal-api.ts';
+import { ReviewRuns } from '../review/runs.ts';
+import { sweepReviews } from '../review/start.ts';
 import { Model } from './model.ts';
 import { NewsWatch } from './news-watch.ts';
 import { WorkQueue } from './queue-runner.ts';
@@ -131,9 +133,12 @@ export async function startAppServer(o: AppServerOptions): Promise<AppServer> {
   const queue = cockpitQueue(ctx, terminals, model);
   const news = new NewsWatch({ config: ctx.config, pulls: () => model.pulls(), answers: model.answers, terminals, onChange: () => model.readNews(), warn: ctx.err });
   model.newsWithPrompt = (id) => news.withPrompt(id);
+  const runs = new ReviewRuns({ root: hostRoot, node: o.hostNode, env: hostEnv });
+  // What a review left when the app was killed: its agents and its folder. Every start does the same first.
+  void sweepReviews(ctx.config.trackerDir, env, ctx.err).catch((e) => ctx.err(`strand: could not clear a stopped review: ${oneLine(e)}`));
   const allowedHosts: string[] = [];
   const busy = new Set<unknown>();
-  const app = await createServer({ ctx, token: o.token, uiDir: o.uiDir, allowedHosts, model, terminals, queue, busy });
+  const app = await createServer({ ctx, token: o.token, uiDir: o.uiDir, allowedHosts, model, terminals, queue, busy, reviews: { runs, pullHead: (id) => model.pullHead(id) } });
   // For close: every connection, and every request that is still on its way in or out.
   const sockets = new Set<Socket>();
   let open = 0;
@@ -150,6 +155,8 @@ export async function startAppServer(o: AppServerOptions): Promise<AppServer> {
     closed ??= (async () => {
       queue.stop();
       news.stop();
+      // A review does not outlive the app: its agents end now.
+      const reviewsEnded = runs.close();
       // Only this server's connection to the host closes; the sessions keep running.
       terminals.close();
       // Open WebSockets would hold the port: close them with the server.
@@ -160,7 +167,7 @@ export async function startAppServer(o: AppServerOptions): Promise<AppServer> {
       const end = Date.now() + (o.closeMs ?? CLOSE_MS);
       while ((open > 0 || busy.size > 0) && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
       for (const s of sockets) s.destroy();
-      await done;
+      await Promise.all([done, reviewsEnded]);
     })();
     return closed;
   };

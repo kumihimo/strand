@@ -766,6 +766,40 @@ test('strand approve run by Claude is denied, in Bash and PowerShell', async () 
   }
 });
 
+test('AT-1 a review by agents is started, stopped and chosen by the engineer: Claude may only read one', async () => {
+  const t = setup();
+  try {
+    for (const c of [
+      'strand review start sub-a1b --tier deep',
+      'strand review --tier deep start sub-a1b',
+      'node "/x/src/cli/strand.ts" review start sub-a1b',
+      'echo hi; strand review stop sub-a1b',
+      'strand review tier sub-a1b deep',
+      'strand review',
+      '$STRAND review start sub-a1b --tier deep',
+      '"${STRAND}" review tier sub-a1b deep',
+      'timeout 600 strand review start sub-a1b',
+      'timeout -s KILL 10m strand review start sub-a1b',
+      'setsid -f strand review start sub-a1b',
+      'eval "strand review start sub-a1b"',
+      'eval strand review start sub-a1b',
+      'bd update sub-a1b --add-label review:deep',
+      'bd update sub-a1b --set-labels=repo:x,review:standard',
+      'bd -C /t update sub-a1b --remove-label review:deep',
+      'bd label add sub-a1b review:deep',
+    ]) assert.match((await bash(t.deps, c)).deny ?? '', /^A review by agents is the engineer's to start/, c);
+    assert.match((await gate(t.deps, 'PowerShell', { command: 'strand review start sub-a1b' })).deny ?? '', /^A review by agents/);
+    for (const c of ['strand review show sub-a1b', '$STRAND review show sub-a1b', 'timeout 5 strand review show sub-a1b', 'bd list --label review:deep', 'bd update sub-a1b --add-label preview:deep', 'eval echo strand review start']) {
+      assert.deepEqual(await bash(t.deps, c), {}, c);
+    }
+    for (const c of ['$STRAND approve sub-a1b', 'timeout 5 strand approve sub-a1b', 'setsid strand approve sub-a1b', 'eval "strand approve sub-a1b"']) {
+      assert.match((await bash(t.deps, c)).deny ?? '', /^Approving the spec is the engineer's decision/, c);
+    }
+  } finally {
+    t.done();
+  }
+});
+
 // --- WIP refuse mode --------------------------------------------------------------------------
 
 function building(n: number): ListedBead[] {

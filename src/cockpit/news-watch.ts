@@ -6,12 +6,11 @@ import { beadIdsIn } from '../core/facts.ts';
 import type { Checks, Forge } from '../core/forge.ts';
 import type { PullInfo } from '../core/gitea.ts';
 import { beadLike, checkNames, newsLine, newsReady, passed, pullLink, pullNumber, type News } from '../core/news.ts';
-import { addNews, allNews, beadsWithNews, changeNews, forgetNews, readNews, readSeen, recoverNews, returnNews, takeNews, toldNews, worksOn, writeSeen, type Seen } from '../core/news-store.ts';
-import { dialogWaits, entryFor, liveSessions, type AnyEntry, type SessionEntry } from '../core/sessions.ts';
-import { BUSY, DIALOG } from '../host/idle.ts';
-import { oneLine, type IdleRequest } from '../host/terminal-api.ts';
+import { addNews, allNews, beadsWithNews, changeNews, forgetNews, readNews, readSeen, recoverNews, returnNews, takeNews, toldNews, writeSeen, type Seen } from '../core/news-store.ts';
+import { oneLine } from '../host/terminal-api.ts';
 import type { CockpitTerminals } from '../host/client.ts';
 import type { ForgeAnswers } from './forge-answers.ts';
+import { sessionsOn, wayTo, type Way } from './idle-session.ts';
 
 export const WATCH_MS = 30_000;
 /** The first look, soon after the app started: something may have happened while it was closed. */
@@ -27,8 +26,6 @@ const COMMENTS_IN_A_ROW = 5;
 const CI_IN_A_ROW = 10;
 /** A prompt this soon after a message is the message itself. */
 const OWN_PROMPT_MS = 60_000;
-/** The mark that Claude waits must be this old: Claude Code still draws its last answer. */
-const SETTLED_MS = 5_000;
 /** What is remembered of one pull request beside the comments that stand there: those that do not any more, and commits. */
 const MAX_GONE = 5_000;
 const MAX_COMMITS = 50;
@@ -230,52 +227,9 @@ export class NewsWatch {
     next.commits = [...next.commits, sha].slice(-MAX_COMMITS);
   }
 
-  /** The bead's live sessions, newest first; else those on its epic. A manager chat works no bead. */
-  #sessions(id: string, parent: string | undefined): SessionEntry[] {
-    const { trackerDir } = this.#d.config;
-    const live = liveSessions(trackerDir).reverse().map((e) => ({ e, ...worksOn(trackerDir, e) }));
-    const own = live.filter((x) => x.bead === id);
-    return (own.length > 0 ? own : live.filter((x) => parent !== undefined && (x.bead === parent || x.epic === parent))).map((x) => x.e);
-  }
-
-  /**
-   * The session and those it took over from by a /clear. A terminal is known by the session it began with, which is any of
-   * them: a session that was resumed began its own. The host finds the one that runs it.
-   */
-  #chain(e: SessionEntry): IdleRequest['sessions'] {
-    const chain: IdleRequest['sessions'] = [{ sessionId: e.sessionId }];
-    const seen = new Set([e.sessionId]);
-    for (let x: AnyEntry | undefined = e; x?.replaces !== undefined && !seen.has(x.replaces); x = entryFor(this.#d.config.trackerDir, x.replaces)) {
-      seen.add(x.replaces);
-      const before = Date.parse(x.startedAt);
-      chain.push({ sessionId: x.replaces, ...(Number.isFinite(before) ? { before } : {}) });
-    }
-    return chain;
-  }
-
   /** Whether the news of a bead comes only with the engineer's next prompt, by the last look: nothing can be typed before it. */
   withPrompt(id: string): boolean {
     return this.#withPrompt.has(id);
-  }
-
-  /** What stands between a session and a typed line: nothing now, its work or a dialog, or something only a prompt takes away. */
-  async #way(e: SessionEntry, ids: string[], full: boolean, now: number): Promise<{ way: 'now' | 'idle' | 'prompt'; ask?: IdleRequest }> {
-    // Not run by the session host, told often enough, or with text queued.
-    if (!e.host || full || e.prompt?.empty === false) return { way: 'prompt' };
-    const ask: IdleRequest = {
-      sessions: this.#chain(e),
-      beadIds: ids,
-      ...(e.prompt ? { prompts: [...(e.prompt.sent ?? []), e.prompt.at].map((t) => Date.parse(t)) } : {}),
-      // One that is not over is only looked at: nothing is typed then.
-      ...(e.dialogs ? { dialogs: e.dialogs.map((d) => ({ at: Date.parse(d.at), over: d.over === undefined ? now : Date.parse(d.over) })) } : {}),
-    };
-    const why = await this.#d.terminals.typeIdle(ask);
-    if (why === BUSY || why === DIALOG) return { way: 'idle' };
-    if (why !== undefined) return { way: 'prompt' };
-    if (e.needsYou === undefined) return { way: 'idle' };
-    // Nothing on screen, and no hook told that the dialog is over: Esc ended the turn.
-    if (e.dialog || dialogWaits(e)) return { way: 'prompt' };
-    return passed(Date.parse(e.needsYou), SETTLED_MS, now) ? { way: 'now', ask } : { way: 'idle' };
   }
 
   /** Type the news of a bead into its session, when all of it is ready and the session is idle. */
@@ -287,14 +241,15 @@ export class NewsWatch {
     if (!waiting || newsLine(waiting) === undefined) return;
     const ready = newsReady(waiting, now) && (waiting.checks !== undefined || now - (this.#toldAt.get(id) ?? -Infinity) >= GAP_MS);
     let hope = false;
-    for (const e of this.#sessions(id, parent)) {
+    for (const e of sessionsOn(trackerDir, id, parent)) {
       const promptAt = e.prompt && Date.parse(e.prompt.at);
       const last = this.#row.get(e.sessionId);
       const engineer = last !== undefined && promptAt !== undefined && promptAt > last.at + OWN_PROMPT_MS;
       const row = last && !engineer ? last : { comments: 0, ci: 0, at: now };
       const full = waiting.checks ? row.ci >= CI_IN_A_ROW : row.comments >= COMMENTS_IN_A_ROW;
       // Asked first, so the news is out of its file only for the typing itself.
-      const { way, ask } = await this.#way(e, parent === undefined ? [id] : [id, parent], full, now);
+      // Told often enough: only a prompt of the engineer changes that.
+      const { way, ask }: Way = full ? { way: 'prompt' } : await wayTo(e, parent === undefined ? [id] : [id, parent], { trackerDir, terminals: this.#d.terminals, now });
       if (way !== 'prompt') hope = true;
       if (!ask || !ready) continue;
       const taken = takeNews(trackerDir, id, now);

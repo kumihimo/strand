@@ -50,6 +50,7 @@ export const DETAIL_TABS = [
   ['activity', 'Activity'],
   ['artefacts', 'Artefacts'],
   ['files', 'Files'],
+  ['review', 'Review'],
 ] as const;
 export type DetailTab = (typeof DETAIL_TABS)[number][0];
 

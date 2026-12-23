@@ -7,7 +7,7 @@ const TOOLS = new Set(['but', 'git', 'bd', 'strand']);
 // sdlc.ts, reads as `strand`, so the gate keeps denying its `approve` and track still sees its `none`.
 const LEGACY_CLI = 'sdlc';
 // Words that run another command, so the next word may start one.
-const SKIPPED_PREFIXES = new Set(['time', 'env', 'command', 'builtin', 'exec', 'nohup', 'sudo', 'xargs']);
+const SKIPPED_PREFIXES = new Set(['time', 'env', 'command', 'builtin', 'exec', 'nohup', 'sudo', 'xargs', 'timeout', 'setsid']);
 // Shell keywords. The word after one may start a command.
 const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '!', '{', '}']);
 // Prefix words that take flags before the command, and the flags that take a value.
@@ -17,6 +17,8 @@ const PREFIX_VALUE_FLAGS: Record<string, string[]> = {
   time: ['-f', '-o', '--format', '--output'],
   sudo: ['-u', '-g', '-h', '-p', '-C', '-U', '-r', '-t'],
   nohup: [],
+  setsid: [],
+  timeout: ['-s', '--signal', '-k', '--kill-after'],
   xargs: ['-I', '-n', '-P', '-d', '-L', '-s', '-E', '-a'],
 };
 // Prefix flags that describe the next word instead of running it: `command -v git` runs nothing.
@@ -267,6 +269,8 @@ function fallbackTokens(line: string): Token[] {
 function baseName(word: string): string {
   const base = word.replace(/\\/g, '/').split('/').pop()!.toLowerCase();
   // npm link makes strand.cmd and strand.ps1; Windows tools also come as .exe and .bat.
+  // The skill's shorthand for the CLI, which a session may have made a variable of.
+  if (/^\$(?:strand|\{strand\})$/.test(base)) return 'strand';
   return base.replace(/\.(exe|cmd|bat|ps1)$/, '');
 }
 
@@ -403,11 +407,17 @@ function parse(line: string, from: string[] | undefined): Call[] {
         shellString = value ? [value] : [];
       } else if (prefix && PREFIX_QUERY_FLAGS[prefix]?.includes(token.text)) {
         atStart = false;
+      } else if (prefix === 'timeout' && /^[\d.]+[smhd]?$/.test(token.text)) {
+        // how long: the command comes after it
       } else if (prefix && token.text.startsWith('-')) {
         skipPrefixValue = PREFIX_VALUE_FLAGS[prefix].includes(token.text);
       } else if (token.text.includes('=') || KEYWORDS.has(token.text)) {
         // an assignment or a keyword: the next word may start a command
         if (/^GIT_(DIR|WORK_TREE)=/.test(token.text)) elsewhere = true;
+      } else if (base === 'eval') {
+        // Its words are a line of their own.
+        shell = 'env';
+        shellString = [];
       } else if (SKIPPED_PREFIXES.has(base)) {
         prefix = base in PREFIX_VALUE_FLAGS ? base : undefined;
       } else if (TOOLS.has(base) || base === LEGACY_CLI) {

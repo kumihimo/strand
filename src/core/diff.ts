@@ -102,19 +102,20 @@ const CONFIG = [
   ['diff.suppressBlankEmpty', 'false'],
 ].flatMap(([k, v]) => ['-c', `${k}=${v}`]);
 
-type GitOptions = { input?: string; env?: Record<string, string>; maxOutput?: number };
+type GitOptions = { input?: string; env?: Record<string, string>; maxOutput?: number; encoding?: 'latin1' };
 
 /** Run git in `dir`. Any exit code is returned; a git that cannot start or times out is a DiffError. */
 async function git(dir: string, args: string[], o: GitOptions = {}): Promise<RunResult> {
   try {
-    return await runTool('git', [...CONFIG, ...args], { cwd: dir, timeoutMs: TIMEOUT_MS, input: o.input, maxOutput: o.maxOutput, env: { ...ENV, ...o.env } });
+    return await runTool('git', [...CONFIG, ...args], { cwd: dir, timeoutMs: TIMEOUT_MS, input: o.input, maxOutput: o.maxOutput, encoding: o.encoding, env: { ...ENV, ...o.env } });
   } catch (e) {
     if (e instanceof OutputLimitError) throw e;
     throw new DiffError(e instanceof Error ? e.message : String(e));
   }
 }
 
-async function gitOk(dir: string, args: string[], o: GitOptions = {}): Promise<string> {
+/** `git`, or a DiffError when it refuses. */
+export async function gitOk(dir: string, args: string[], o: GitOptions = {}): Promise<string> {
   const r = await git(dir, args, o);
   if (r.code !== 0) throw new DiffError(reason(r.stderr) ?? `git ${args[0]} exited ${r.code}`);
   return r.stdout;
@@ -277,23 +278,83 @@ async function tipOf(dir: string, branch: string, base: string): Promise<{ tip?:
   return { tip: tips[0], work: false };
 }
 
-async function branchDiff(dir: string, repo: string, labels: string[], names: string[], l: DiffLimits): Promise<BeadDiff> {
+/** Two commits to compare: where a branch left the remote default branch, and its tip. Or why there are none. */
+export type BranchRange = { branch: string; base: string; from: string; to: string; others: string[] } | { message: string; others: string[] };
+
+/** `head` is the commit of the branch when the caller knows better than the refs here. */
+async function branchRange(dir: string, repo: string, labels: string[], names: string[], tipFor: typeof tipOf, head?: string): Promise<BranchRange> {
   const base = (await defaultRemoteBranch(dir)).replace(/^remotes\//, '');
   const baseCommit = await commitOf(dir, `refs/remotes/${base}`);
-  if (!baseCommit) return none(`${repo} has no ${base} to compare with. Fetch from its remote first.`);
+  if (!baseCommit) return { message: `${repo} has no ${base} to compare with. Fetch from its remote first.`, others: [] };
   const tips = new Map<string, { tip?: string; work: boolean }>();
-  for (const n of names) tips.set(n, await tipOf(dir, n, baseCommit));
+  for (const n of names) tips.set(n, await tipFor(dir, n, baseCommit));
   // The rule used everywhere, the first open branch or else the last, where open here counts work that is only on origin.
   const branch = beadBranch({ labels }, (n) => tips.get(n)!.work)!;
   const others = names.filter((n) => n !== branch);
-  const tip = tips.get(branch)!.tip;
-  if (!tip) return none(`The branch ${branch} is not in ${repo}, here or on its remote. It may have been merged and deleted.`, others);
+  const tip = head ?? tips.get(branch)!.tip;
+  if (!tip) return { message: `The branch ${branch} is not in ${repo}, here or on its remote. It may have been merged and deleted.`, others };
   const merge = await git(dir, ['merge-base', baseCommit, tip]);
-  if (merge.code === 1) return none(`The branch ${branch} shares no history with ${base}.`, others);
+  if (merge.code === 1) return { message: `The branch ${branch} shares no history with ${base}.`, others };
   if (merge.code !== 0) throw new DiffError(reason(merge.stderr) ?? `git merge-base exited ${merge.code}`);
-  const d = await readDiff(dir, ['diff-tree'], [merge.stdout.trim(), tip], l);
+  return { branch, base, from: merge.stdout.trim(), to: tip, others };
+}
+
+async function branchDiff(dir: string, repo: string, labels: string[], names: string[], l: DiffLimits): Promise<BeadDiff> {
+  const r = await branchRange(dir, repo, labels, names, tipOf);
+  if ('message' in r) return none(r.message, r.others);
+  const { branch, base, others } = r;
+  const d = await readDiff(dir, ['diff-tree'], [r.from, r.to], l);
   if (d.total === 0) return none(`The branch ${branch} has no changes of its own. Nothing is committed on it yet, or it is already in ${base}.`, others);
   return { state: 'diff', repo, branch, base, ...(others.length ? { others } : {}), ...d };
+}
+
+/** The branch as it was pushed, else as it is here. What others see of a pull request is what was pushed. */
+async function pushedTip(dir: string, branch: string, base: string): Promise<{ tip?: string; work: boolean }> {
+  const pushed = await commitOf(dir, `refs/remotes/origin/${branch}`);
+  return pushed ? { tip: pushed, work: (await gitOk(dir, ['rev-list', '--max-count=1', `${base}..${pushed}`, '--'])).trim() !== '' } : tipOf(dir, branch, base);
+}
+
+/** A commit a forge named, when that is a commit's name. Anything else is as if it had said nothing. */
+export const validSha = (sha: string | undefined): string | undefined => (sha !== undefined && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha) ? sha : undefined);
+
+/**
+ * The commits a review of a bead looks at (ADR 0058). `head` is the commit the forge says its pull request has: it must be
+ * in the repo. Without a valid one, the pushed branch when the bead has a pull request, else the branch.
+ */
+export async function reviewRange(bead: { labels: string[]; repo: string; branches: string[]; dir: string; pr: boolean }, head?: string): Promise<BranchRange> {
+  if (bead.branches.length === 0) return { message: 'This bead has no branch yet.', others: [] };
+  const top = await git(bead.dir, ['rev-parse', '--show-cdup']);
+  if (top.code !== 0 || top.stdout.trim() !== '') return { message: `${bead.repo} is not a git repository.`, others: [] };
+  const known = validSha(head);
+  if (known) {
+    if ((await git(bead.dir, ['cat-file', '-e', `${known}^{commit}`])).code !== 0) {
+      return { message: `The commit ${known.slice(0, 8)} of the pull request is not in ${bead.repo}. Fetch from its remote first.`, others: [] };
+    }
+  }
+  return branchRange(bead.dir, bead.repo, bead.labels, bead.branches, bead.pr ? pushedTip : tipOf, known);
+}
+
+/** Older ones do not know GIT_ATTR_SOURCE and say nothing, so the code's own attributes could hide a file. */
+const GIT_NEEDED = [2, 41] as const;
+
+export const gitIsEnough = (said: string): boolean => {
+  const m = /(\d+)\.(\d+)/.exec(said);
+  return m !== null && (Number(m[1]) > GIT_NEEDED[0] || (Number(m[1]) === GIT_NEEDED[0] && Number(m[2]) >= GIT_NEEDED[1]));
+};
+
+/** Throw unless this git can read a diff without the attributes of the code. */
+export async function checkGit(dir: string): Promise<void> {
+  const said = (await gitOk(dir, ['version'])).trim();
+  if (!gitIsEnough(said)) throw new DiffError(`A review needs git ${GIT_NEEDED.join('.')} or newer. This is ${reason(said) ?? 'an unknown version'}.`);
+}
+
+/**
+ * What changed between two commits, for a review. The attributes of the code itself count for nothing here: with
+ * `* -diff` in a .gitattributes, its author could hide a file from the reviewers as binary.
+ */
+export async function reviewDiff(dir: string, from: string, to: string, limits: DiffLimits): Promise<{ files: DiffFile[]; total: number; tooLarge?: true }> {
+  const empty = (await gitOk(dir, ['hash-object', '-t', 'tree', '--stdin'])).trim();
+  return readDiff(dir, ['diff-tree'], [from, to], limits, { GIT_ATTR_SOURCE: empty, GIT_NO_REPLACE_OBJECTS: '1' });
 }
 
 /**

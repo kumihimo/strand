@@ -18,6 +18,7 @@ import { storyStart } from '../core/story-start.ts';
 import { deriveStage, isHeld, type Stage, type StageFacts } from '../core/stage.ts';
 import { cardNews, type CardNews } from '../core/news.ts';
 import { allNews } from '../core/news-store.ts';
+import { runningReview } from '../core/review-store.ts';
 import { isWorkItem, localFacts, parentOf, snapshotOf } from '../core/snapshot.ts';
 import { wipCounts, type WipCounts } from '../core/wip.ts';
 import { originOf } from '../cli/commands/work.ts';
@@ -58,13 +59,15 @@ export type BeadCard = {
   pr?: { owner: string; repo: string; number: number; url?: string };
   /** News of its pull request that no session was told yet (ADR 0057). */
   news?: CardNews;
+  /** Agents review its pull request now (ADR 0058). */
+  reviewing?: true;
   /** The bead's `created_at`. */
   createdAt?: string;
   /** The bead's `updated_at`, for sorting. */
   updatedAt?: string;
   /** The milestone the bead is in: its `milestone:` label, when that names a milestone bead. */
   milestone?: string;
-  /** Labels other than `repo:`, `context:`, `branch:`, `pr:`, `milestone:` and `colour:`, which the card has in other fields. */
+  /** Labels other than `repo:`, `context:`, `branch:`, `pr:`, `milestone:`, `colour:` and `review:`, which the card has in other fields. */
   labels: string[];
 };
 
@@ -376,6 +379,11 @@ export class Model {
     return { open: s.pulls, over: (id) => s.over.has(id), gone: (id) => (s.beads.get(id)?.status ?? 'closed') === 'closed', prefixes, ids };
   }
 
+  /** The commit the forge says the bead's open pull request has, when it was asked and answered. */
+  async pullHead(id: string): Promise<string | undefined> {
+    return (await this.snapshot()).pulls.find((p) => p.id === id)?.pull.headSha;
+  }
+
   /** Put the news that waits on the cards, again after it changed. */
   readNews(s = this.snap): void {
     if (!s) return;
@@ -388,9 +396,19 @@ export class Model {
     }
   }
 
+  /** Say on its card which bead agents review now. One small file, so it is read each time. */
+  private readReview(s: Snapshot): void {
+    const reviewed = this.guard('the running review', () => runningReview(this.ctx.config.trackerDir), undefined);
+    for (const card of s.cards.values()) {
+      if (card.id === reviewed) card.reviewing = true;
+      else delete card.reviewing;
+    }
+  }
+
   async board(): Promise<Board> {
     const s = await this.snapshot();
     const cards = [...s.cards.values()].filter((c) => !isContainerType(c.type));
+    this.readReview(s);
     const c = this.wipOf(s);
     const { build, review, mode } = this.ctx.config.wip;
     return { cards, milestones: milestoneRefs(s), wip: { build: c.build, review: c.review, limits: { build, review }, mode } };
@@ -471,6 +489,7 @@ export class Model {
     } catch (e) {
       throw unavailable(e);
     }
+    this.readReview(s);
     const card = s.cards.get(id)!;
     const relations: Relations = {
       children: [...(s.children.get(id) ?? [])].sort(),
@@ -741,7 +760,7 @@ export class Model {
           context: contextOf(b.labels),
           awaitingApproval: false,
           ciUnknown: false,
-          labels: b.labels.filter((l) => !/^(repo|context|branch|pr|milestone|colour):/.test(l)),
+          labels: b.labels.filter((l) => !/^(repo|context|branch|pr|milestone|colour|review):/.test(l)),
         };
         const milestone = milestoneOf(b.labels);
         if (milestone && beads.get(milestone)?.issue_type === MILESTONE_TYPE) card.milestone = milestone;

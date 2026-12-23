@@ -63,10 +63,10 @@ export function useDiff(id: string, shown: boolean) {
     folded: seen.folded,
     fold: (key: string) => change({ folded: toggled(seen.folded, key) }),
     current: seen.current,
-    /** Open a file in the Diff tab and go to it. */
-    show: (path: string) => {
+    /** Open a file in the Diff tab and go to it, in the changes on screen or in those of `kind`. */
+    show: (path: string, kind: DiffKind = which) => {
       wanted.current = path;
-      change({ current: path, open: { ...seen.open, [which]: new Set(open).add(path) } });
+      change({ which: kind, current: path, open: { ...seen.open, [kind]: new Set(seen.open[kind]).add(path) } });
     },
     /** The file to go to, once. */
     takeWanted: () => {

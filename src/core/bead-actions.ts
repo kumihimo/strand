@@ -3,6 +3,7 @@ import type { ListedBead } from './bd.ts';
 import { ActionError, actionFacts, closeReasonProblem, closeVerdict, commentProblem, deleteVerdict, reopenVerdict, type ActionFacts, type Verdict } from './bead-rules.ts';
 import { unbindBead } from './binding.ts';
 import { isContainerType, planApprovedAt } from './facts.ts';
+import { forgetReview } from './review-store.ts';
 import { loadSnapshot } from './snapshot.ts';
 import { beginBead } from './worktree.ts';
 
@@ -31,6 +32,7 @@ const notContainer = (rule: (f: ActionFacts) => Verdict) => (f: ActionFacts): Ve
 export async function deleteBead(ctx: ActionCtx, id: string, o: Live): Promise<{ unbound: number; failed: number }> {
   await checked(ctx, id, o.hasLiveTerminal, notContainer(deleteVerdict));
   await ctx.beads.delete(id);
+  forgetReview(ctx.config.trackerDir, id);
   return unbindBead(ctx.config.trackerDir, id);
 }
 

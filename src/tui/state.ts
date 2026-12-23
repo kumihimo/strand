@@ -1,6 +1,7 @@
 // The TUI's state and what each event does to it. Pure: `update` gives the next state and the effects to run.
 import type { BeadCard, BeadDetail, Board, Epic, Milestone } from '../cockpit/model.ts';
 import type { ContainerAction, ContainerKind } from '../core/container-rules.ts';
+import { REVIEW_TIERS, tierLines, tierName, type ReviewTier, type ReviewView, type RunTier } from '../core/review.ts';
 import { EPIC_COLOURS, colourName } from '../core/epic-colour.ts';
 import type { TerminalInfo } from '../host/terminal-api.ts';
 import { DEFAULT_VIEW, type ViewState } from '../../ui/src/lib/filter.ts';
@@ -16,14 +17,14 @@ import { bodyRows, confirmLines, detailLines, helpLines, pageRows, rowsOf, textC
 
 export const VIEWS = ['board', 'epics', 'milestones'] as const;
 export type View = (typeof VIEWS)[number];
-export const TABS = ['story', 'criteria', 'spec', 'activity'] as const;
+export const TABS = ['story', 'criteria', 'spec', 'activity', 'review'] as const;
 export type Tab = (typeof TABS)[number];
 
 /** One refresh of everything the views show, all from one `bd list`. */
 export type Data = { board: Board; epics: Epic[]; milestones: Milestone[]; queue: string[]; repos: string[]; at: number };
 
 /** A bead's detail with the terminals of the desktop app's session host. */
-export type Opened = { detail: BeadDetail; terminals: TerminalInfo[]; hostProblem?: string };
+export type Opened = { detail: BeadDetail; terminals: TerminalInfo[]; hostProblem?: string; /** Absent for an epic and a milestone. */ review?: ReviewView };
 
 export type StartMode = { mode: 'work' | 'specify'; sessionId?: undefined } | { mode: 'resume'; sessionId: string };
 
@@ -43,6 +44,8 @@ export type Effect =
   | { do: 'reopen'; id: string }
   /** Put beads in an epic or a milestone, or take one out (`into` null). `from` is where the screen had each. */
   | { do: 'place'; kind: ContainerKind; ids: string[]; into: string | null; from: Record<string, string | null> }
+  /** The review by agents: choose a tier, start one with the tier that was on screen, or stop it (ADR 0058). */
+  | { do: 'review'; id: string; act: { set: ReviewTier } | { start: RunTier } | 'stop' }
   | { do: 'redraw' }
   | { do: 'suspend' }
   | { do: 'quit' };
@@ -67,6 +70,7 @@ export type Overlay =
   | { kind: 'help'; top: number }
   | { kind: 'confirm'; title: string; lines: string[]; yes: string; effect: Effect; shown?: boolean; /** The first line shown, when they do not all fit. */ top?: number }
   | { kind: 'resume'; id: string; pick: Picker }
+  | { kind: 'tier'; id: string; pick: Picker }
   | { kind: 'note'; id: string; edit: Edit; error?: string }
   /** Tick beads to put in an epic or a milestone, on the list as it was when this opened. */
   | { kind: 'add'; to: Target; cards: BeadCard[]; closed: boolean; query: string; index: number; ticked: string[]; error?: string }
@@ -151,7 +155,7 @@ export function initialState(cols: number, rows: number): State {
 
 type Command =
   | 'view-1' | 'view-2' | 'view-3' | 'next' | 'previous' | 'up' | 'down' | 'page-up' | 'page-down' | 'first' | 'last'
-  | 'open' | 'fold' | 'fold-all' | 'closed' | 'filter' | 'back' | 'start' | 'resume' | 'approve' | 'changes' | 'new' | 'new-container' | 'edit' | 'close' | 'reopen' | 'delete' | 'add' | 'take-out' | 'refresh' | 'help' | 'suspend' | 'quit';
+  | 'open' | 'fold' | 'fold-all' | 'closed' | 'filter' | 'back' | 'start' | 'resume' | 'approve' | 'changes' | 'review' | 'new' | 'new-container' | 'edit' | 'close' | 'reopen' | 'delete' | 'add' | 'take-out' | 'refresh' | 'help' | 'suspend' | 'quit';
 type Where = 'all' | 'list' | 'bead';
 export type Binding = { command: Command; keys: string[]; show: string; help: string; where: Where };
 
@@ -190,6 +194,7 @@ export const BINDINGS: readonly Binding[] = [
   { command: 'resume', keys: ['r'], show: 'r', help: 'Resume a session', where: 'bead' },
   { command: 'approve', keys: ['a'], show: 'a', help: 'Approve the spec (asks first)', where: 'bead' },
   { command: 'changes', keys: ['c'], show: 'c', help: 'Request changes to the spec', where: 'bead' },
+  { command: 'review', keys: ['v'], show: 'v', help: 'Review by agents: choose a tier and start, or stop it', where: 'bead' },
 ];
 
 export function commandFor(key: Key, where: 'list' | 'bead'): Command | undefined {
@@ -483,6 +488,16 @@ function beadCommand(s: State, b: OpenBead, c: Command): Step {
     case 'changes':
       if (!approveState(d).show) return say(s, 'Changes can be requested while a bead is in Specify.');
       return only({ ...s, over: { kind: 'note', id: d.id, edit: editOf() } });
+    case 'review': {
+      const { review } = b.opened;
+      if (!review) return say(s, 'Only a bead with code of its own has a review.');
+      const at: State = { ...s, bead: b.tab === 'review' ? b : toTab(b, 'review') };
+      if (review.run?.state === 'running') {
+        return only({ ...at, over: { kind: 'confirm', title: `Stop the review of ${d.id}?`, lines: ['Its agents end now, and it has no result.'], yes: 'stop', effect: { do: 'review', id: d.id, act: 'stop' } } });
+      }
+      const items = REVIEW_TIERS.map((t) => ({ value: t, label: tierName(t) }));
+      return only({ ...at, over: { kind: 'tier', id: d.id, pick: { title: `Review tier of ${d.id}`, items, query: '', index: REVIEW_TIERS.indexOf(review.tier) } } });
+    }
     default:
       return only(s);
   }
@@ -519,6 +534,7 @@ const touched = (o: Overlay): boolean => (o.kind === 'note' ? o.edit.text.trim()
 const BUSY: Partial<Record<Effect['do'], string>> = { approve: 'Approving', changes: 'Sending', create: 'Creating it', start: 'Starting the session', 'edit-form': 'Reading it', edit: 'Saving', reopen: 'Reopening' };
 /** Start a write: the state says what runs, so it is not started twice. */
 const run = (s: State, effect: Effect): Step => {
+  if (effect.do === 'review') return only({ ...s, busy: effect.act === 'stop' ? 'Stopping the review' : 'start' in effect.act ? 'Starting the review' : 'Saving' }, effect);
   const busy = effect.do === 'end' ? (effect.action === 'close' ? 'Closing' : 'Deleting') : effect.do === 'place' ? (effect.into === null ? 'Taking it out' : 'Adding') : BUSY[effect.do];
   return only({ ...s, busy }, effect);
 };
@@ -556,6 +572,15 @@ function overlayKey(s: State, o: Overlay, k: Key): Step {
         return item ? run({ ...s, over: undefined }, { do: 'start', id: o.id, start: { mode: 'resume', sessionId: item.value } }) : only(s);
       }
       return show({ ...o, pick: pickKey(o.pick, k) });
+    }
+    case 'tier': {
+      if (k.name === 'esc') return show(undefined);
+      if (k.name !== 'enter') return show({ ...o, pick: pickKey(o.pick, k) });
+      const tier = picked(o.pick)[o.pick.index]?.value as ReviewTier | undefined;
+      if (!tier) return only(s);
+      if (tier === 'none') return run({ ...s, over: undefined }, { do: 'review', id: o.id, act: { set: tier } });
+      // What it runs and costs is on screen before the yes that starts it.
+      return show({ kind: 'confirm', title: `Start a ${tierName(tier)} review of ${o.id}?`, lines: tierLines(tier), yes: 'start', effect: { do: 'review', id: o.id, act: { start: tier } } });
     }
     case 'filter': {
       if (k.name === 'enter') return show(undefined);

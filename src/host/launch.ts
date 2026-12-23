@@ -165,7 +165,7 @@ function releaseLock(file: string, body: string): void {
  * cleared the same stale lock and taken its own meanwhile, so the lock is first renamed aside and
  * read: a different body is put back (without overwriting a newer lock) and counts as not cleared.
  */
-function clearStale(file: string, judged: string): boolean {
+export function clearStale(file: string, judged: string): boolean {
   const aside = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.stale`;
   try {
     renameSync(file, aside);

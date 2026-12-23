@@ -20,6 +20,7 @@ A session may also be started from the cockpit (a card dragged to Specify, or **
 - Bound to a bead: `Strand bead <id>: <title>`, then `Type: ...; stage: ...; spec format: ...`, a `WIP:` line, a `Commit with:` or `Branch: none yet` line (after a `Worktree:` line when the bead has a git worktree of its own), the `Tracker:` line, the acceptance criteria and the spec (`design`).
 - Every prompt: a `Bead workflow:` reminder with the stage. `Stage changed: specify -> build. The spec is approved. Start Build.` means the engineer approved the spec (in the cockpit or with `/strand:approve`).
 - News of the pull request: a line that starts with `Strand: news on pull request <number> of this work.` It says that CI failed or that somebody reviewed or commented, with a link. Strand typed it or a hook added it, not the engineer. Read `pr-news.md` before you act on it.
+- A review by agents: a line that starts with `Read the review of this bead's pull request with:`. The engineer pressed a button that typed it. Read `review.md` before you act on it.
 - Not bound: a `Bead workflow: no bead is bound` reminder. Questions and read-only work need no bead. For new work, enter plan mode before the first file edit and put one line in the plan: `Bead: <id>` for an existing bead (`bd -C "<tracker dir>" search <words>`, `bd -C "<tracker dir>" ready`, `bd -C "<tracker dir>" list --status=in_progress`), `Bead: new` to file one once the plan is approved, or `Bead: none`. A large feature: name its epic in the plan and list its child beads as the tasks. A one-line change may skip plan mode: confirm the bead with the engineer, then claim it with `bd -C "<tracker dir>" update <id> --claim`. If the engineer says no bead is needed, run `$STRAND none`.
 
 ## Stages
@@ -32,7 +33,7 @@ Find the `stage:` in the context and follow its row.
 | specify | Read `specify.md`. Write the spec to the bead, then stop for the engineer's approval. File edits are refused until then, except under `docs/rfc/` and `docs/adr/`. |
 | build | The spec is approved. Read `build.md`. Work that changes a repo makes its branch first, before the first file edit. Then `verify.md` as the criteria's checks pass. Never tick the last criterion while the bead has repo changes and no branch. |
 | verify | Every criterion is verified and there is no PR yet. Read `verify.md` and open the PR with `$STRAND pr`. A bead with no branch closes by itself instead. |
-| review | A PR is open. Wait for the engineer's review. Fix CI failures or review comments only, on the same branch (`pr-news.md`). Never open a second PR. When the Stop hook asks the close-and-learn question, read `close.md`. The bead closes when its PR merges. |
+| review | A PR is open. Wait for the engineer's review. Fix CI failures, review comments or findings of a review by agents only, on the same branch (`pr-news.md`, `review.md`). Never open a second PR. When the Stop hook asks the close-and-learn question, read `close.md`. The bead closes when its PR merges. |
 | done | The bead is closed; nothing to do. Tell the engineer and stop. |
 
 ## Rules for every stage

@@ -133,6 +133,13 @@ test('AT-4 after /clear the new session is the same chat, linked to the one befo
   assert.deepEqual(t.calls, ['archive'], 'no bead comment');
 });
 
+test('AT-1 a manager chat starts no review by agents', async () => {
+  const t = setup();
+  assert.match((await t.bash('strand review start sub-a1 --tier deep')) ?? '', /^A review by agents is the engineer's to start/);
+  assert.match((await t.bash('bd update sub-a1 --add-label review:deep')) ?? '', /^A review by agents is the engineer's to start/);
+  assert.equal(await t.bash('strand review show sub-a1'), undefined);
+});
+
 test('a manager chat claims no bead through /strand:work, a plan, a claim seen after the fact or strand none', async () => {
   const t = setup();
   const r = await onUserPromptSubmit({ session_id: SID, prompt: '/strand:work sub-b1', cwd: ROOT }, t.deps, {});

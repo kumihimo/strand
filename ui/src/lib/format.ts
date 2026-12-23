@@ -67,6 +67,7 @@ export type ExtraPill ={ label: string; className: string; title: string };
 /** Pills shown next to the status pill. */
 export function extraPills(c: BeadCard): ExtraPill[] {
   return [
+    ...(c.reviewing ? [{ label: 'reviewing', className: 'st-reviewing', title: 'Agents review its pull request' }] : []),
     ...(c.ciUnknown ? [{ label: 'CI unknown', className: 'st-ci-unknown', title: 'The forge did not report CI for this PR' }] : []),
     ...newsLabels(c).map((label) => ({ label, className: label === CI_FAILED ? 'st-ci-failed' : 'st-comments', title: newsNote(c)! })),
   ];

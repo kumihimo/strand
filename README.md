@@ -22,6 +22,7 @@ Keep development organised, make progress visible, and put human approval where 
 - **Text UI for SSH**: See the board, approve specs, manage epics and milestones and start sessions in a terminal with `strand tui`, with no display.
 - **Manager chats**: Plan, file and manage related tasks in one Claude chat for the whole workspace, a milestone or an epic.
 - **Pull request news**: When CI fails or somebody comments on a pull request, the task's Claude session is told and can work on it. With no session, the board shows it.
+- **Review by agents**: Have specialist agents review a task's pull request, only when you ask. They look apart from each other for bugs, security problems, unmet criteria, weak tests and broken rules, and another agent tries to prove each finding wrong.
 - **Git integration**: Connect tasks, branches and pull requests throughout the workflow. Each task gets a git worktree of its own by default. GitButler is optional.
 - **Files and diff**: See the files a task changed as a tree beside its spec, on its branch or not committed yet. Press one to read its diff in a tab beside the session.
 - **Automatic updates** — Keep the desktop application up to date with verified releases.

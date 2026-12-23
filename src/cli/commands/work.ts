@@ -127,16 +127,19 @@ export function pluginArgs(ctx: Pick<Ctx, 'env' | 'err' | 'pluginRoot'>): string
   return ['--plugin-dir', plugin, ...(bridge ? ['--mcp-config', bridge] : [])];
 }
 
+/** The model and the effort of the config, for a session and for an agent of a review. `default` means no flag. */
+export function modelArgs(config: Pick<Ctx['config'], 'claudeModel' | 'claudeEffort'>): string[] {
+  const model = config.claudeModel ?? DEFAULT_CLAUDE_MODEL;
+  const effort = config.claudeEffort ?? DEFAULT_CLAUDE_EFFORT;
+  return [...(model === CLAUDE_DEFAULT ? [] : ['--model', model]), ...(effort === CLAUDE_DEFAULT ? [] : ['--effort', effort])];
+}
+
 /**
  * Model, effort and permission mode come from the config and the environment only, never from a request or a bead
  * (ADR 0017). `default` means no flag.
  */
 export function claudeConfigArgs(config: Ctx['config']): string[] {
-  const out: string[] = [];
-  const model = config.claudeModel ?? DEFAULT_CLAUDE_MODEL;
-  const effort = config.claudeEffort ?? DEFAULT_CLAUDE_EFFORT;
-  if (model !== CLAUDE_DEFAULT) out.push('--model', model);
-  if (effort !== CLAUDE_DEFAULT) out.push('--effort', effort);
+  const out = modelArgs(config);
   const permissionMode = config.claudePermissionMode ?? CLAUDE_DEFAULT;
   if (permissionMode !== CLAUDE_DEFAULT) out.push('--permission-mode', permissionMode);
   return out;

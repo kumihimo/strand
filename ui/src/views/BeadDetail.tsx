@@ -23,6 +23,7 @@ import { EditBead, type EditOutcome } from '../components/EditBead.tsx';
 import { EpicDot } from '../components/EpicDot.tsx';
 import { ExtraPills, Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
 import { PrButton } from '../components/PrButton.tsx';
+import { ReviewTab } from '../components/ReviewTab.tsx';
 import { RelationChips } from '../components/RelationChips.tsx';
 import { RelationsDialog } from '../components/RelationsDialog.tsx';
 import { SessionLight } from '../components/SessionLight.tsx';
@@ -160,7 +161,10 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
   usePoll(reload, POLL_MS);
   // Any write, on the page above too. A bead just deleted has nothing to read.
   useOnChanged(useCallback(() => void (isDeleted(id) || reload()), [id, reload]));
-  const [tab, setTab] = useState<DetailTab>('story');
+  const [picked, setTab] = useState<DetailTab>('story');
+  // An epic and a milestone have no code of their own, so no Review tab.
+  const contains = data?.id === id && isContainer(data.type);
+  const tab = contains && picked === 'review' ? 'story' : picked;
   // Session or Diff, until another bead is shown: each opens on its session, this one too when it comes back.
   const [beside, setBeside] = useState<{ id: string; tab: SessionTab }>({ id, tab: 'session' });
   if (beside.id !== id) setBeside({ id, tab: 'session' });
@@ -281,7 +285,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
         <Tabs value={tab} onValueChange={(v) => switchTab(v as DetailTab)} className="min-h-0 flex-1 gap-0">
           <div className="tabbar border-b">
             <TabsList variant="line" aria-label="Bead" className="max-w-full flex-wrap justify-start py-0 group-data-horizontal/tabs:h-auto">
-              {DETAIL_TABS.map(([k, label]) => (
+              {DETAIL_TABS.filter(([k]) => !(contains && k === 'review')).map(([k, label]) => (
                 <TabsTrigger key={k} value={k} className={TAB}>{label}</TabsTrigger>
               ))}
             </TabsList>
@@ -306,6 +310,9 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
           </TabsContent>
           <TabsContent value="files" className="dbody">
             <FilesTab key={id} diff={diff} onFile={(path) => (diff.show(path), setBeside({ id, tab: 'diff' }))} />
+          </TabsContent>
+          <TabsContent value="review" className="dbody">
+            <ReviewTab key={id} id={id} onChanged={onChanged} onFile={(path) => (diff.show(path, 'branch'), setBeside({ id, tab: 'diff' }))} />
           </TabsContent>
         </Tabs>
       </div>

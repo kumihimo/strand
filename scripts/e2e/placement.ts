@@ -178,7 +178,7 @@ async function between(page: Page, name: string): Promise<void> {
     await page.waitForTimeout(500);
     note(`${name} ${size}`, await measured(page));
     if (process.env.STRAND_E2E_SHOTS) await page.screenshot({ path: path.join(process.env.STRAND_E2E_SHOTS, `${name}-${size}-light.png`) });
-    for (const tab of ['Criteria', 'Spec', 'Activity', 'Artefacts', 'Files', 'Diff', 'Session', 'Story']) {
+    for (const tab of ['Criteria', 'Spec', 'Activity', 'Artefacts', 'Files', 'Review', 'Diff', 'Session', 'Story']) {
       const t = page.getByRole('tab', { name: tab, exact: true });
       await t.click({ timeout: 2_000 }).catch(() => undefined);
       if ((await t.getAttribute('aria-selected')) !== 'true') note(`${name} ${size}`, [`a click on ${tab} does not reach it`]);
@@ -385,9 +385,9 @@ async function main(): Promise<void> {
     // The drawer: every tab, on the page with the most controls.
     await go(`#/board?bead=${specify}`);
     const seenAt = new Set<string>();
-    for (const tab of ['Story', 'Criteria', 'Spec', 'Activity', 'Artefacts', 'Files', 'Diff']) {
+    for (const tab of ['Story', 'Criteria', 'Spec', 'Activity', 'Artefacts', 'Files', 'Review', 'Diff']) {
       await page.getByRole('tab', { name: tab, exact: true }).click();
-      await page.waitForTimeout(tab === 'Files' || tab === 'Diff' ? 1000 : 200);
+      await page.waitForTimeout(tab === 'Files' || tab === 'Review' || tab === 'Diff' ? 1000 : 200);
       seenAt.add(`${await at(page, 'Relations')} ${await at(page, 'Actions')}`);
       await look(page, `drawer-${tab.toLowerCase()}`);
     }

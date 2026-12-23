@@ -258,7 +258,7 @@ async function main(): Promise<void> {
     // AT-5: the tabs, their content and Edit.
     await openBead(page, specify);
     const names = await page.getByRole('tablist', { name: 'Bead' }).getByRole('tab').allInnerTexts();
-    if (names.join('|') !== 'Story|Criteria|Spec|Activity|Artefacts|Files') fail(`tabs read ${names.join('|')}`);
+    if (names.join('|') !== 'Story|Criteria|Spec|Activity|Artefacts|Files|Review') fail(`tabs read ${names.join('|')}`);
     const edit = page.getByRole('button', { name: 'Edit', exact: true });
     for (const t of ['Story', 'Criteria', 'Spec']) {
       await tab(page, t).click();
@@ -270,7 +270,7 @@ async function main(): Promise<void> {
     if (!(await panel(page).getByText('Spec · gwt').isVisible())) fail('the Spec tab does not name its format');
     await tab(page, 'Activity').click();
     if (await edit.isVisible()) fail('Edit shows on Activity');
-    console.log('AT-5: tabs Story|Criteria|Spec|Activity|Artefacts|Files; Edit on the first three; Approve spec on Criteria');
+    console.log('AT-5: tabs Story|Criteria|Spec|Activity|Artefacts|Files|Review; Edit on the first three; Approve spec on Criteria');
 
     // AT-5: Edit opens the edit sheet over the tab, which stays as it is behind it.
     for (const t of ['Story', 'Spec']) {

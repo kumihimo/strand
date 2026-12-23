@@ -21,7 +21,7 @@ export const PILL_WRAPS = '@max-[900px]:whitespace-normal @max-[900px]:[&_[data-
 export const TITLE_GIVES = 'min-w-14 wrap-anywhere';
 
 /** A tab of the drawer. Windows' contrast themes drop the line under the one in use, so there it has a thick border. */
-export const TAB = 'h-8 flex-none px-2 text-xs forced-colors:data-active:border-3 forced-colors:data-active:border-[Highlight]';
+export const TAB = 'h-8 flex-none px-1.5 text-xs forced-colors:data-active:border-3 forced-colors:data-active:border-[Highlight]';
 
 /** One choice of a toggle group, as tall as the buttons beside it. The one chosen is grey with bold text. Windows' contrast themes drop the grey, so there it has a thick border. */
 export const CHOICE = 'h-6 px-2 text-xs data-[state=on]:bg-secondary data-[state=on]:font-semibold data-[state=on]:text-secondary-foreground forced-colors:data-[state=on]:border-3 forced-colors:data-[state=on]:border-[Highlight]';

@@ -15,6 +15,7 @@ const COMMANDS: Record<string, () => Promise<{ main: Command; needsCtx?: boolean
   manage: () => import('./commands/manage.ts'),
   tui: () => import('./commands/tui.ts'),
   approve: () => import('./commands/approve.ts'),
+  review: () => import('./commands/review.ts'),
   criteria: () => import('./commands/criteria.ts'),
   pr: () => import('./commands/pr.ts'),
   none: () => import('./commands/none.ts'),
@@ -41,6 +42,11 @@ const USAGE = `usage: strand <command> [options]
   tui
       Strand's views and actions as text in this terminal, for SSH: Board, Epics and Milestones. ? lists the keys.
   approve <bead-id>
+  review show <bead-id> [--json]
+  review start <bead-id> [--tier standard | deep]
+      Agents review the pull request. It costs more: \`review show\` says what the tier runs. Ctrl+C stops it.
+  review stop <bead-id>
+  review tier <bead-id> none | standard | deep
   criteria accept <bead-id>
   pr <bead-id> --title <title> (--body <text> | --body-file <file>) [--base <branch>] [--json]
   none

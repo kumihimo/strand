@@ -41,6 +41,7 @@
     "test:questions": "npm run build:ui && node scripts/e2e/questions.ts",
     "test:views": "npm run build:ui && node scripts/e2e/views.ts",
     "test:news": "npm run build:ui && node scripts/e2e/news.ts",
+    "test:review": "npm run build:ui && node scripts/e2e/review.ts",
     "test:dev-ui": "node scripts/e2e/dev-ui.ts",
     "app": "electron .",
     "app:demo": "node scripts/demo.ts",

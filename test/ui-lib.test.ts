@@ -86,8 +86,8 @@ test('tabLeavesDraft: leaving Story, Criteria or Spec for another tab with an un
   assert.equal(tabLeavesDraft(true, 'activity', 'spec'), false);
 });
 
-test('DETAIL_TABS: Story, Criteria, Spec, Activity, Artefacts, Files; Edit shows on the first three', () => {
-  assert.deepEqual(DETAIL_TABS.map(([, label]) => label), ['Story', 'Criteria', 'Spec', 'Activity', 'Artefacts', 'Files']);
+test('DETAIL_TABS: Story, Criteria, Spec, Activity, Artefacts, Files, Review; Edit shows on the first three', () => {
+  assert.deepEqual(DETAIL_TABS.map(([, label]) => label), ['Story', 'Criteria', 'Spec', 'Activity', 'Artefacts', 'Files', 'Review']);
   assert.deepEqual(DETAIL_TABS.filter(([k]) => EDIT_TABS.has(k)).map(([k]) => k), ['story', 'criteria', 'spec']);
 });
 

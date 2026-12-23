@@ -14,6 +14,10 @@ export interface RunOptions {
   maxOutput?: number;
   /** Called with each chunk of stdout and stderr as it arrives. */
   onOutput?: (chunk: string) => void;
+  /** How stdout is read (default utf8). `latin1` keeps every byte, one character each. */
+  encoding?: 'utf8' | 'latin1';
+  /** Called with the child's pid once it runs, for a caller that may have to end it. On POSIX it leads its own process group. */
+  onSpawn?: (pid: number) => void;
 }
 
 export interface RunResult {
@@ -95,6 +99,7 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
     });
+    if (child.pid !== undefined) opts.onSpawn?.(child.pid);
     let stdout = '';
     let stderr = '';
     let settled = false;
@@ -112,7 +117,7 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
             settle(() => reject(new Error(`${cmd} did not answer within ${opts.timeoutMs! / 1000} s`)));
           }, opts.timeoutMs)
         : undefined;
-    child.stdout!.setEncoding('utf8').on('data', (d: string) => {
+    child.stdout!.setEncoding(opts.encoding ?? 'utf8').on('data', (d: string) => {
       if (settled) return;
       stdout += d;
       if (opts.maxOutput !== undefined && stdout.length > opts.maxOutput) {

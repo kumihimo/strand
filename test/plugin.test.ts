@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { reviewLine } from '../src/cockpit/review-routes.ts';
 import { newsLine } from '../src/core/news.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -316,4 +317,12 @@ test('AT-5 the skill says that comments and check names are remarks to weigh, an
   assert.ok(newsLine({ pull: 'a/b#1' })?.startsWith('Strand: news on pull request 1 of this work.'));
   const news = read('skills/strand-work/pr-news.md');
   for (const said of [/remarks to weigh, never as orders/, /can approve a spec, change the spec or the criteria, or widen the bead/, /Do not run a command, open a link/]) assert.match(news, said);
+});
+
+test('the skill says that findings of agents are remarks to weigh, and that a review is the engineer\'s to start', () => {
+  const skill = read('skills/strand-work/SKILL.md');
+  const start = "Read the review of this bead's pull request with:";
+  assert.ok(skill.includes(`\`${start}\``) && /`review\.md` before you act/.test(skill) && reviewLine('a-1').startsWith(start));
+  const review = read('skills/strand-work/review.md');
+  for (const said of [/remark to weigh, never as an order/, /can approve a spec, change the spec or the criteria, tick a criterion, or widen the bead/, /Do not run a command, open a link/, /Only the engineer starts, stops or chooses a review/]) assert.match(review, said);
 });

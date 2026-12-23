@@ -8,6 +8,7 @@ import { patchBinding, readBinding } from '../core/binding.ts';
 import type { Binding } from '../core/binding.ts';
 import type { ListedBead } from '../core/bd.ts';
 import { beadIdsIn, branchesOf, isContainerType, planApprovedAt, prsOf } from '../core/facts.ts';
+import { isTierLabel } from '../core/review.ts';
 import { findBead } from '../core/snapshot.ts';
 import type { Snapshot } from '../core/snapshot.ts';
 import { folderKeys, insideFolder, isBelowRoot, linkedWorktree, repoFolderOf, repoTop, resolveFrom, writtenInside } from '../core/folders.ts';
@@ -289,7 +290,7 @@ async function eachCommand(g: Gate): Promise<void> {
   for (const call of parseCalls(command)) await gateCommand(g, call);
 }
 
-/** bash `gate_command`, plus `strand approve`. args[0] is the tool name. */
+/** bash `gate_command`, plus `strand approve` and `strand review`. args[0] is the tool name. */
 async function gateCommand(g: Gate, { args, dirs }: Call): Promise<void> {
   const refusal = g.manager() ? managerRefusal(args) : undefined;
   if (refusal !== undefined) deny(refusal);
@@ -305,9 +306,13 @@ async function gateCommand(g: Gate, { args, dirs }: Call): Promise<void> {
   if (tool === 'but' && a1 === 'commit') return gateCommit(g, args.slice(2));
   if (tool === 'git' && (a1 === 'checkout' || a1 === 'switch' || a1 === 'branch')) return gateGitBranch(g, args);
   if (tool === 'git' && a1 === 'commit') return gateMessage(g, commitMessage(args));
+  // Its tier is a label.
+  if (tool === 'bd' && namesLabels(args).some((v) => v.split(',').some((l) => isTierLabel(l.trim())))) return gateReview();
   if (tool === 'bd' && a1 === 'close') return gateCloseAll(g, args.slice(2));
   if (tool === 'bd' && a1 === 'update') return gateUpdate(g, args.slice(2));
   if (tool === 'strand' && a1 === 'approve') return gateApprove();
+  // Of `strand review` a session has only `show`, written so: anything else may start one.
+  if (tool === 'strand' && a1 === 'review' && a2 !== 'show') return gateReview();
 }
 
 /** bash `gate_name`. */
@@ -590,6 +595,17 @@ function stringsIn(v: unknown): string[] {
 /** New: Claude may not approve a spec. That is the engineer's decision. */
 function gateApprove(): void {
   deny("Approving the spec is the engineer's decision. Ask them to approve the plan, run /strand:approve, or use the cockpit.");
+}
+
+/** What a bd command that writes says of labels. Reading by one is free. */
+function namesLabels(args: string[]): string[] {
+  if (args[1] === 'label') return args.slice(2);
+  return ['update', 'create', 'new', 'q'].includes(args[1] ?? '') ? flagValues(args, ['-l', '--label', '--labels', '--add-label', '--remove-label', '--set-labels']) : [];
+}
+
+/** New (ADR 0058): a review of the pull request starts, stops and gets its tier only by the engineer's hand. It costs them money. */
+function gateReview(): void {
+  deny("A review by agents is the engineer's to start, stop and choose: it costs more. Ask them to do it in the cockpit or their own terminal. You can read one with strand review show <bead id>.");
 }
 
 /** New: in `refuse` mode, starting Build on a work item is denied at a WIP limit (RFC 0003 section 8). */

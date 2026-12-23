@@ -12,6 +12,9 @@ import { PlanError, closeContainer, deleteContainer, placeBeads } from '../core/
 import { configPath, homeDir } from '../core/config.ts';
 import { BEAD_ID, createBead } from '../core/create-bead.ts';
 import { StaleEditError, editBead } from '../core/edit-bead.ts';
+import { isContainerType } from '../core/facts.ts';
+import { tierName } from '../core/review.ts';
+import { askStop } from '../core/review-store.ts';
 import { queueFile, readQueue } from '../core/queue-store.ts';
 import { listRepos } from '../core/repos.ts';
 import { liveSessions } from '../core/sessions.ts';
@@ -19,12 +22,14 @@ import { loadSnapshot } from '../core/snapshot.ts';
 import { PLUGIN_ROOT } from '../core/vendor.ts';
 import { HostTerminals, type CockpitTerminals } from '../host/client.ts';
 import { oneLine } from '../host/terminal-api.ts';
+import { ReviewRuns } from '../review/runs.ts';
+import { reviewView, setTier } from '../review/start.ts';
 import { changedText } from '../../ui/src/lib/detail.ts';
 import { takenOutText } from '../../ui/src/lib/containers.ts';
 import { localMinute } from '../../ui/src/lib/date.ts';
 import type { Data, Effect, Event, Opened } from './state.ts';
 
-type Write = Extract<Effect, { do: 'approve' | 'changes' | 'create' | 'start' | 'edit-form' | 'edit' | 'end' | 'reopen' | 'place' }>;
+type Write = Extract<Effect, { do: 'approve' | 'changes' | 'create' | 'start' | 'edit-form' | 'edit' | 'end' | 'reopen' | 'place' | 'review' }>;
 /** What the TUI needs of the desktop app's session host. It never starts one. */
 type Host = Pick<CockpitTerminals, 'list' | 'liveFor' | 'typeLine' | 'host' | 'close'>;
 
@@ -49,7 +54,12 @@ export function hostOf(ctx: Ctx): Host {
 
 const messageOf = (e: unknown): string => (e instanceof BdError ? e.firstStderrLine : oneLine(e));
 
-export function createSource(ctx: Ctx, host: Host = hostOf(ctx), model: Model = new Model(ctx)): Source {
+export function createSource(
+  ctx: Ctx,
+  host: Host = hostOf(ctx),
+  model: Model = new Model(ctx),
+  runs: Pick<ReviewRuns, 'start' | 'close'> = new ReviewRuns({ root: ctx.pluginRoot ?? PLUGIN_ROOT, node: process.execPath, env: ctx.env }),
+): Source {
   const { trackerDir, workspaceRoot } = ctx.config;
   const repos = () => listRepos(workspaceRoot, [trackerDir].filter(Boolean));
 
@@ -144,6 +154,18 @@ export function createSource(ctx: Ctx, host: Host = hostOf(ctx), model: Model = 
       }
       case 'start':
         return start(e);
+      case 'review': {
+        if (e.act === 'stop') {
+          if (!askStop(trackerDir, e.id)) throw new Error('No review of this bead runs.');
+          return { type: 'done', text: 'Stopping the review.' };
+        }
+        if ('set' in e.act) {
+          await setTier(ctx, await ctx.beads.show(e.id), e.act.set);
+          return { type: 'done', text: `Tier: ${tierName(e.act.set)}.` };
+        }
+        await runs.start(e.id, e.act.start, await model.pullHead(e.id).catch(() => undefined));
+        return { type: 'done', text: 'The review runs. It ends when you quit.' };
+      }
     }
   }
 
@@ -164,7 +186,9 @@ export function createSource(ctx: Ctx, host: Host = hostOf(ctx), model: Model = 
         (e) => ({ terminals: [], hostProblem: `The desktop app's sessions could not be read: ${oneLine(e)}` }),
       );
       const [detail, t] = await Promise.all([model.detail(id), terminals]);
-      return { detail, ...t };
+      if (isContainerType(detail.type)) return { detail, ...t };
+      const head = await model.pullHead(id).catch(() => undefined);
+      return { detail, ...t, review: await reviewView(ctx, await ctx.beads.show(id), head) };
     },
     async run(e) {
       // What the core functions had to say, such as a line that was not typed. It goes with the result, which would
@@ -181,6 +205,9 @@ export function createSource(ctx: Ctx, host: Host = hostOf(ctx), model: Model = 
       }
     },
     changed: () => model.invalidate(),
-    close: () => host.close(),
+    close: () => {
+      void runs.close();
+      host.close();
+    },
   };
 }

@@ -35,7 +35,7 @@ export function StatusPill({ card }: { card: BeadCard }) {
 }
 
 /** Extra pills name their colour by the old class; this maps it to a Badge variant. */
-const EXTRA: Record<string, Variant> = { 'st-ci-unknown': 'warning', 'st-ci-failed': 'destructive', 'st-comments': 'info' };
+const EXTRA: Record<string, Variant> = { 'st-ci-unknown': 'warning', 'st-ci-failed': 'destructive', 'st-comments': 'info', 'st-reviewing': 'info' };
 
 /** Pills beyond the status one, such as "CI unknown". */
 export function ExtraPills({ card }: { card: BeadCard }) {

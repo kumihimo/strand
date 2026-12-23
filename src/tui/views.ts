@@ -2,6 +2,7 @@
 // modules (ui/src/lib), so the two never disagree.
 import type { BeadCard, Epic, Milestone } from '../cockpit/model.ts';
 import { colourName } from '../core/epic-colour.ts';
+import { reviewLines } from '../core/review.ts';
 import { isContainer } from '../../ui/src/lib/containers.ts';
 import { localMinute } from '../../ui/src/lib/date.ts';
 import { COLUMNS, approveState, criteriaRows, hasProseLines, newestFirst, prRef, relationGroups } from '../../ui/src/lib/detail.ts';
@@ -22,7 +23,7 @@ export type Frame = { lines: Line[]; cursor?: { row: number; col: number } };
 export type Row = { key?: string; bead?: string; folds?: string; lines: Line[] };
 
 const VIEW_LABEL: Record<View, string> = { board: 'Board', epics: 'Epics', milestones: 'Milestones' };
-const TAB_LABEL: Record<Tab, string> = { story: 'Story', criteria: 'Criteria', spec: 'Spec', activity: 'Activity' };
+const TAB_LABEL: Record<Tab, string> = { story: 'Story', criteria: 'Criteria', spec: 'Spec', activity: 'Activity', review: 'Review' };
 
 /** The lines around the page: the views, the status, the message and the keys. */
 const FRAME_ROWS = 4;
@@ -250,6 +251,14 @@ export function detailLines(s: State): Line[] {
       for (const c of newestFirst(d.comments)) out.push([dim(`${localMinute(c.created_at)} ${c.author}`)], ...para(c.text, s.cols, 2));
       return out;
     }
+    case 'review': {
+      const { review } = b.opened;
+      if (!review) return [...out, [dim('Only a bead with code of its own has a review.')]];
+      // Cleaned already, and wrapped like any text of a bead: a finding cannot draw on the screen.
+      out.push(...reviewLines(review).flatMap((l): Line[] => (l === '' ? [[]] : para(l.trimStart(), s.cols, l.length - l.trimStart().length))));
+      if (d.status !== 'closed') out.push([], [dim(review.run?.state === 'running' ? 'v stops it. R reads it again.' : 'v chooses the tier and starts a review.')]);
+      return out;
+    }
   }
 }
 
@@ -261,11 +270,16 @@ function beadHead(s: State): Line[] {
   if (card?.needsYou) facts.push([' · needs you', 'warn']);
   else if (card?.live) facts.push([' · session live', 'good']);
   for (const x of card ? newsLabels(card) : []) facts.push([` · ${x}`, 'warn']);
+  if (s.data?.board.cards.find((c) => c.id === b.id)?.reviewing) facts.push([' · reviewing', 'accent']);
   for (const x of [card?.repo, card?.branch, card?.pr && prRef(card.pr).text, d?.milestoneTitle, d && dueText(d)?.text]) if (x) facts.push(dim(` · ${x}`));
-  return [[[b.id, 'accent'], ' ', [card?.title ?? '', 'bold']], facts, tabLine(TABS.map((t) => (b.unread?.includes(t) ? `${TAB_LABEL[t]} *` : TAB_LABEL[t])), TABS.indexOf(b.tab))];
+  return [[[b.id, 'accent'], ' ', [card?.title ?? '', 'bold']], facts, tabLine(TABS.map((t) => (b.unread?.includes(t) ? `${TAB_LABEL[t]} *` : TAB_LABEL[t])), TABS.indexOf(b.tab), s.cols)];
 }
 
-const tabLine = (labels: string[], at: number): Line => labels.flatMap((l, i): Span[] => [i === at ? [` ${l} `, 'mark'] : ` ${l} `, ' ']);
+/** Tabs on one line, close together when they would not fit. */
+function tabLine(labels: string[], at: number, cols = Infinity): Line {
+  const pad = labels.reduce((n, l) => n + width(l) + 3, -1) > cols ? '' : ' ';
+  return labels.flatMap((l, i): Span[] => [i === at ? [`${pad}${l}${pad}`, 'mark'] : `${pad}${l}${pad}`, ' ']);
+}
 
 /* ---------- overlays ---------- */
 
@@ -396,6 +410,7 @@ function overlayPage(s: State, o: Overlay): Frame {
       return { lines: [f.lines[0]!, ...error, ...f.lines.slice(1)] };
     }
     case 'resume':
+    case 'tier':
       return pickPage(s, o.pick);
     case 'note': {
       const t = field(o.edit, textCols(s), 0);
@@ -419,6 +434,7 @@ function hints(s: State): string {
   if (o?.kind === 'add') return `Enter tick  Ctrl+S add ${o.ticked.length}  Esc leave  Tab ${o.closed ? 'open only' : 'closed too'}`;
   if (o?.kind === 'note') return 'Ctrl+S send  Esc leave';
   if (o?.kind === 'resume') return 'Enter resume  Esc back';
+  if (o?.kind === 'tier') return 'Enter choose  Esc back';
   if (o?.kind === 'filter') return 'Enter keep  Esc clear';
   if (o?.kind === 'help') return 'Up Down scroll  Esc back';
   if (o?.kind === 'confirm') return `y ${o.yes}  n cancel${confirmLines(s, o).length > pageRows(s) ? '  Up Down scroll' : ''}`;
@@ -427,7 +443,7 @@ function hints(s: State): string {
     const d = s.bead.opened?.detail;
     const spec = d && approveState(d).show ? 'a approve  c request changes  ' : '';
     if (d && isContainer(d.type)) return d.status === 'closed' ? 'Esc back  ? keys  O reopen  D delete' : 'Esc back  ? keys  e edit  A add beads  C close  D delete';
-    return `Esc back  Tab next tab  ${d?.status === 'closed' ? '' : `s start  r resume  ${spec}`}? keys`;
+    return `Esc back  Tab next tab  ${d?.status === 'closed' ? '' : `s start  r resume  ${spec}v review  `}? keys`;
   }
   if (s.view !== 'board') return `Enter open  ? keys  N new  e edit  A add  t take out  C close  ${s.view === 'epics' ? 'x closed  ' : ''}q quit`;
   const more = '/ filter  x closed  ';
