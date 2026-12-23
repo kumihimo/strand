@@ -7,6 +7,7 @@ import { AddBeads } from '../components/AddBeads.tsx';
 import { ChatButton } from '../components/ChatButton.tsx';
 import { ContainerActions } from '../components/ContainerActions.tsx';
 import { useEdit } from '../components/useEdit.tsx';
+import { BeadHover } from '../components/BeadHover.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
 import { EpicDot, EpicEdge } from '../components/EpicDot.tsx';
 import { DataTable } from '../components/DataTable.tsx';
@@ -79,12 +80,14 @@ function Summary({ epic }: { epic: Epic }) {
 const noBeads = (epic: Epic): string => `${epic.subEpics > 0 ? `${epicEmptyText(epic)}: the epics under it hold the work.` : 'No children yet.'} Add some with Add beads, or pick this epic as the parent in New bead.`;
 
 /** Another epic of this page, by its id. */
-function EpicLink({ id, title }: { id: string; title?: string }) {
+function EpicLink({ id }: { id: string }) {
   const route = useCurrentRoute();
   return (
-    <Badge asChild variant="outline" className="h-auto rounded-md bg-background font-mono text-xs hover:border-ring">
-      <a href={epicHref(route, id)} title={title}>{id}</a>
-    </Badge>
+    <BeadHover id={id} named>
+      <Badge asChild variant="outline" className="h-auto rounded-md bg-background font-mono text-xs hover:border-ring">
+        <a href={epicHref(route, id)}>{id}</a>
+      </Badge>
+    </BeadHover>
   );
 }
 
@@ -199,18 +202,20 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat, onDirty, o
             {filtering && <p className="text-xs text-muted-foreground">Counts are for the whole epic.</p>}
             {shown.map((e) => (
               <div key={e.id} className="cardwrap mb-2">
-                <a className="block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={epicHref(route, e.id)} aria-current={e.id === epic.id ? 'true' : undefined}>
-                  <Card size="sm" className={cn('relative gap-0.5 py-2.5 pr-3 pl-4 hover:ring-foreground/25', e.id === epic.id && 'ring-2 ring-primary hover:ring-primary')}>
-                    <EpicEdge epic={e} />
-                    <div className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
-                      {e.id} · <PriorityPill priority={e.priority} />
-                      {e.status === 'closed' && <Pill>closed</Pill>}
-                    </div>
-                    <b>{e.title}</b>
-                    <Progress epic={e} />
-                    <Summary epic={e} />
-                  </Card>
-                </a>
+                <BeadHover id={e.id} named>
+                  <a className="block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={epicHref(route, e.id)} aria-current={e.id === epic.id ? 'true' : undefined}>
+                    <Card size="sm" className={cn('relative gap-0.5 py-2.5 pr-3 pl-4 hover:ring-foreground/25', e.id === epic.id && 'ring-2 ring-primary hover:ring-primary')}>
+                      <EpicEdge epic={e} />
+                      <div className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
+                        {e.id} · <PriorityPill priority={e.priority} />
+                        {e.status === 'closed' && <Pill>closed</Pill>}
+                      </div>
+                      <b>{e.title}</b>
+                      <Progress epic={e} />
+                      <Summary epic={e} />
+                    </Card>
+                  </a>
+                </BeadHover>
                 {/* Beside the link, not in it: a button inside a link is no valid control. */}
                 {/* A closed epic starts no chat; one still live can be stopped. */}
                 {(e.status !== 'closed' || liveChats.has(e.id)) && (
@@ -222,7 +227,7 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat, onDirty, o
           <Card className="min-w-0 gap-0 px-3.5 py-3">
             <div className="flex flex-wrap items-center gap-1">
               <EpicDot epic={epic} />
-              <BeadLink id={epic.id} title="Open the epic" />
+              <BeadLink id={epic.id} />
               <PriorityPill priority={epic.priority} />
               {epic.status === 'closed' && <Pill>closed</Pill>}
             </div>
@@ -230,7 +235,7 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat, onDirty, o
             {(epic.parent || subEpics.length > 0) && (
               <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                 {epic.parent && <>Under <EpicLink id={epic.parent} /></>}
-                {subEpics.length > 0 && <>Epics under it {subEpics.map((e) => <EpicLink key={e.id} id={e.id} title={e.title} />)}</>}
+                {subEpics.length > 0 && <>Epics under it {subEpics.map((e) => <EpicLink key={e.id} id={e.id} />)}</>}
               </div>
             )}
             <div className="my-2 flex flex-wrap items-center gap-2" key={epic.id}>
@@ -321,7 +326,7 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat, onDirty, o
                     </TableCell>
                     <TableCell><BeadLink id={c.id} row /></TableCell>
                     <TableCell><PriorityPill priority={c.priority} /></TableCell>
-                    <TableCell className="whitespace-normal"><div className={TITLE_GIVES}>{c.title}</div></TableCell>
+                    <TableCell className="whitespace-normal"><BeadHover id={c.id}><div className={TITLE_GIVES}>{c.title}</div></BeadHover></TableCell>
                     <TableCell><Pill>{c.type}</Pill></TableCell>
                     <TableCell className={PILL_WRAPS}><StatusPill card={c} /></TableCell>
                     <TableCell className="whitespace-nowrap">{stageLabel(c.stage)}</TableCell>

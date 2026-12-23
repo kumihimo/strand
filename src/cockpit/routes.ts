@@ -31,6 +31,7 @@ export function registerReadRoutes(app: FastifyInstance, model: CockpitModel): v
     return model.epicTree(id);
   });
   app.get('/api/milestones', async () => model.milestones());
+  app.get('/api/starts', async () => model.starts());
 }
 
 /** The messages createBead and editBead throw for bad input, the capture and spec rules, and repo names. */

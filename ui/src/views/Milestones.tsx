@@ -6,6 +6,7 @@ import { getMilestones, placeBeads } from '../api.ts';
 import { notifyChanged, useOnChanged } from '../changes.ts';
 import { AddBeads } from '../components/AddBeads.tsx';
 import { ChatButton } from '../components/ChatButton.tsx';
+import { BeadHover } from '../components/BeadHover.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
 import { ContainerActions } from '../components/ContainerActions.tsx';
 import { useEdit } from '../components/useEdit.tsx';
@@ -52,7 +53,7 @@ function BeadRow({ c, onRemove, busy }: { c: BeadCard; onRemove: (pressed: HTMLE
       <TableCell><NamedEpicDot epic={c.epic} /></TableCell>
       <TableCell><BeadLink id={c.id} row /></TableCell>
       <TableCell><PriorityPill priority={c.priority} /></TableCell>
-      <TableCell className="whitespace-normal"><div className={TITLE_GIVES}>{c.title}</div></TableCell>
+      <TableCell className="whitespace-normal"><BeadHover id={c.id}><div className={TITLE_GIVES}>{c.title}</div></BeadHover></TableCell>
       <TableCell><Pill>{c.type}</Pill></TableCell>
       <TableCell className={PILL_WRAPS}><StatusPill card={c} /></TableCell>
       <TableCell className="whitespace-nowrap">{stageLabel(c.stage)}</TableCell>
@@ -126,18 +127,20 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat, onDir
           <nav className="elist" aria-label="Milestone list">
             {data.map((x) => (
               <div key={x.id} className="cardwrap mb-2">
-                <a className="block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={milestoneHref(route, x.id)} aria-current={x.id === m.id ? 'true' : undefined}>
-                  <Card size="sm" className={cn('gap-0.5 px-3 py-2.5 hover:ring-foreground/25', x.id === m.id && 'ring-2 ring-primary hover:ring-primary')}>
-                    <div className="flex items-center gap-1 pr-20 text-xs">
-                      <FlagIcon aria-hidden="true" className="size-3.5 flex-none text-muted-foreground" />
-                      <b className="min-w-0 text-sm">{x.title}</b>
-                      {x.status === 'closed' && <Pill>closed</Pill>}
-                    </div>
-                    <div className="text-xs"><Due m={x} /></div>
-                    <Progress m={x} />
-                    {x.total > 0 && <div className="text-xs text-muted-foreground">{x.done}/{x.total} done</div>}
-                  </Card>
-                </a>
+                <BeadHover id={x.id} named>
+                  <a className="block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={milestoneHref(route, x.id)} aria-current={x.id === m.id ? 'true' : undefined}>
+                    <Card size="sm" className={cn('gap-0.5 px-3 py-2.5 hover:ring-foreground/25', x.id === m.id && 'ring-2 ring-primary hover:ring-primary')}>
+                      <div className="flex items-center gap-1 pr-20 text-xs">
+                        <FlagIcon aria-hidden="true" className="size-3.5 flex-none text-muted-foreground" />
+                        <b className="min-w-0 text-sm">{x.title}</b>
+                        {x.status === 'closed' && <Pill>closed</Pill>}
+                      </div>
+                      <div className="text-xs"><Due m={x} /></div>
+                      <Progress m={x} />
+                      {x.total > 0 && <div className="text-xs text-muted-foreground">{x.done}/{x.total} done</div>}
+                    </Card>
+                  </a>
+                </BeadHover>
                 {/* A closed milestone starts no chat; one still live can be stopped. */}
                 {(x.status !== 'closed' || liveChats.has(x.id)) && (
                   <ChatButton id={x.id} live={liveChats.has(x.id)} onOpen={() => onOpenChat({ kind: 'milestone', scope: x.id, title: x.title })} />
@@ -149,7 +152,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat, onDir
             <div className="flex flex-wrap items-center gap-1.5">
               <FlagIcon aria-hidden="true" className="size-4 text-muted-foreground" />
               <h3 className="text-base font-semibold">{m.title}</h3>
-              <BeadLink id={m.id} title="Open the milestone" />
+              <BeadLink id={m.id} />
               <PriorityPill priority={m.priority} />
               {m.status === 'closed' && <Pill>closed</Pill>}
               <span className="text-xs"><Due m={m} /></span>
@@ -208,7 +211,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat, onDir
                     <li key={e.id} className="flex items-center gap-1.5 text-xs">
                       <EpicDot epic={e} />
                       <BeadLink id={e.id} row />
-                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{e.title}</span>
+                      <BeadHover id={e.id}><span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{e.title}</span></BeadHover>
                       {e.status === 'closed' && <Pill>closed</Pill>}
                       <Button type="button" variant="outline" size="xs" disabled={busy} onClick={(x) => remove(e.id, e.type, x.currentTarget)} aria-label={`Remove ${e.id} from the milestone`}>
                         Remove

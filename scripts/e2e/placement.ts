@@ -99,8 +99,8 @@ function rules(): string[] {
       if (Math.round(box(last).width) !== 24) out.push(`${name(last)}: ${box(last).width} px wide, not 24`);
     }
   }
-  // An open tooltip takes the first Escape, so the dialog would need two.
-  if (modal) for (const b of modal.querySelectorAll('[data-slot="tooltip-trigger"]')) out.push(`${name(b)}: a tooltip in a dialog`);
+  // An open tooltip takes the first Escape, so the dialog would need two. The hover over a bead does not (hover.ts checks that).
+  if (modal) for (const b of modal.querySelectorAll('[data-slot="tooltip-trigger"]:not([data-bead-hover])')) out.push(`${name(b)}: a tooltip in a dialog`);
   if (modal) {
     // Without the scrollbar.
     const right = box(modal).left + modal.clientLeft + modal.clientWidth;

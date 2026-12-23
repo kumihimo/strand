@@ -4,6 +4,7 @@ import type { TerminalInfo } from '../../../src/host/terminal-api.ts';
 import { move } from '../../../src/core/queue.ts';
 import { ApiError, addToQueue, getBoard, getQueue, releaseBead, removeFromQueue, setQueueOrder, startSession, type TerminalList } from '../api.ts';
 import { cn } from 'cn';
+import { BeadHover } from '../components/BeadHover.tsx';
 import { Card } from '../components/Card.tsx';
 import { Hint, IconButton } from '../components/IconButton.tsx';
 import { Loading, Nothing } from '../components/Notice.tsx';
@@ -382,7 +383,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
               <Fragment key={lane.key}>
                 <h4 className="lane flex items-center gap-1.5 border-t pt-2 text-xs font-semibold" data-lane={lane.key}>
                   <FlagIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                  {name}
+                  {lane.milestone ? <BeadHover id={lane.milestone.id} named><span>{lane.milestone.title}</span></BeadHover> : name}
                   {due && <span className={cn('font-normal', due.overdue ? 'text-destructive' : 'text-muted-foreground')}>{due.text}</span>}
                   <span className="font-normal text-muted-foreground">{lane.shown === 1 ? '1 bead' : `${lane.shown} beads`}</span>
                 </h4>

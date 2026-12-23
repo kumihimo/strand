@@ -12,7 +12,7 @@ import { Button } from './ui/button.tsx';
 function Chip({ id, card, epic, parent }: { id: string; card?: BeadCard; epic?: EpicRef; parent?: boolean }) {
   const title = epic?.title ?? card?.title;
   return (
-    <BeadLink id={id} title={title} parent={parent}>
+    <BeadLink id={id} parent={parent}>
       {epic && <EpicDot epic={epic} />}
       {parent ? `⤴ ${id}` : id}
       {card && !parent && <StatusPill card={card} />}

@@ -1,12 +1,13 @@
 import { cn } from 'cn';
 import { flushSync } from 'react-dom';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { BeadCard } from '../../src/cockpit/model.ts';
+import type { BeadCard, BeadStart } from '../../src/cockpit/model.ts';
 import type { ContainerKind } from '../../src/core/container-rules.ts';
 import type { TerminalInfo } from '../../src/host/terminal-api.ts';
-import { ApiError, getBoard, getSetup, getTerminals, type TerminalList } from './api.ts';
+import { ApiError, getBoard, getSetup, getStarts, getTerminals, type TerminalList } from './api.ts';
 import { notifyChanged, useOnChanged } from './changes.ts';
 import { AskHost, questionOpen } from './components/Ask.tsx';
+import { BeadHovers } from './components/BeadHover.tsx';
 import { ChatPanel } from './components/ChatPanel.tsx';
 import { NewBead } from './components/NewBead.tsx';
 import { Notice } from './components/Notice.tsx';
@@ -133,6 +134,8 @@ export function App() {
   // The beads by id, for the drawer's relations and the Sessions menu's titles, from the same board fetch as the counts.
   const [cards, setCards] = useState<BeadCard[]>([]);
   const cardsById = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
+  // The start of every bead's story, for the hover in any view.
+  const starts = useRef<ReadonlyMap<string, BeadStart>>(new Map());
   const stopFocus = useRef<() => void>(undefined);
   useEffect(() => () => stopFocus.current?.(), []);
   // The panel is expanded before focus is sent: a collapsed panel is inert.
@@ -181,6 +184,8 @@ export function App() {
       setToApprove(approveCount(b.cards));
       setCards(b.cards);
     }, onError);
+    // Quiet when it fails: the board has said so, and the hovers keep what they had.
+    getStarts().then((all) => (starts.current = new Map(all.map((b) => [b.id, b]))), () => {});
     refreshTerminals();
   }, [onError, refreshTerminals]);
   useEffect(refreshCount, [route.view, route.beadId, refreshCount]);
@@ -263,6 +268,7 @@ export function App() {
   return (
     <RouteContext value={route}>
     <TooltipProvider delayDuration={300}>
+    <BeadHovers starts={starts}>
       <SidebarProvider open={sidebarOpen || peek} onOpenChange={onSidebarChange} className={peek && !sidebarOpen ? 'peek min-h-0 flex-1 flex-col [&_[data-slot=sidebar-container]]:shadow-lg' : 'min-h-0 flex-1 flex-col'}>
         <header className="appbar border-b bg-card">
           <img src={iconUrl} alt="" aria-hidden className="appicon" />
@@ -347,6 +353,7 @@ export function App() {
       <p className="sr-only" role="status">{route.beadId ? `Bead ${route.beadId} opened${openTitle ? `: ${openTitle}` : ''}. F6 moves between the page and the bead.` : ''}</p>
       {creating && <NewBead what={creating} onClose={close} onCreated={(id) => created(id, creating)} onDirty={setNewDirty} />}
       <AskHost />
+    </BeadHovers>
     </TooltipProvider>
     </RouteContext>
   );

@@ -6,6 +6,7 @@ import { showFocused } from '../fieldInView.ts';
 import { addCandidates, keepTicks, placeOf } from '../lib/containers.ts';
 import { messageOf } from '../lib/errors.ts';
 import { useApi } from '../useApi.ts';
+import { BeadHover } from './BeadHover.tsx';
 import { EpicDot } from './EpicDot.tsx';
 import { Loading, Nothing } from './Notice.tsx';
 import { Button } from './ui/button.tsx';
@@ -64,23 +65,30 @@ export function AddBeads({ kind, id, title, focusBack, onClose, onError }: P) {
         <div className="max-h-[50vh] overflow-auto" role="group" aria-label="Beads to add">
           {groups.map((g) => (
             <FieldSet key={g.epic ?? ''} className="mb-3 gap-0">
-              <FieldLegend variant="label" className="mb-1 flex items-center gap-1.5">
-                <EpicDot epic={g.cards[0]!.epic} />
-                {g.epic ? `${g.epic} ${g.cards[0]!.epic?.title ?? ''}` : 'No epic'}
+              <FieldLegend variant="label" className="mb-1">
+                {g.epic ? (
+                  <BeadHover id={g.epic} named>
+                    <span className="inline-flex items-center gap-1.5"><EpicDot epic={g.cards[0]!.epic} />{g.epic} {g.cards[0]!.epic?.title}</span>
+                  </BeadHover>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5"><EpicDot />No epic</span>
+                )}
               </FieldLegend>
               {g.cards.map((c) => (
-                <Label key={c.id} className="cursor-pointer gap-1.5 py-0.5 text-xs leading-normal font-normal">
-                  <Checkbox
-                    checked={picked.includes(c.id)}
-                    onCheckedChange={() => setPicked((p) => (p.includes(c.id) ? p.filter((x) => x !== c.id) : [...p, c.id]))}
-                    disabled={busy}
-                    aria-label={`Add ${c.id}`}
-                  />
-                  <span className="font-mono text-xs text-muted-foreground">{c.id}</span>
-                  <span className="min-w-0 flex-1 truncate">{c.title}</span>
-                  {c.status === 'closed' && <span className="text-xs text-muted-foreground">closed</span>}
-                  {kind === 'milestone' && c.milestone && <span className="text-xs text-muted-foreground">moves from {milestoneTitle(c.milestone)}</span>}
-                </Label>
+                <BeadHover key={c.id} id={c.id} named>
+                  <Label className="cursor-pointer gap-1.5 py-0.5 text-xs leading-normal font-normal">
+                    <Checkbox
+                      checked={picked.includes(c.id)}
+                      onCheckedChange={() => setPicked((p) => (p.includes(c.id) ? p.filter((x) => x !== c.id) : [...p, c.id]))}
+                      disabled={busy}
+                      aria-label={`Add ${c.id}`}
+                    />
+                    <span className="font-mono text-xs text-muted-foreground">{c.id}</span>
+                    <span className="min-w-0 flex-1 truncate">{c.title}</span>
+                    {c.status === 'closed' && <span className="text-xs text-muted-foreground">closed</span>}
+                    {kind === 'milestone' && c.milestone && <span className="text-xs text-muted-foreground">moves from {milestoneTitle(c.milestone)}</span>}
+                  </Label>
+                </BeadHover>
               ))}
             </FieldSet>
           ))}

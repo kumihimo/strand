@@ -1,4 +1,4 @@
-import type { Board, BeadDetail, Epic, Milestone } from '../../src/cockpit/model.ts';
+import type { BeadStart, Board, BeadDetail, Epic, Milestone } from '../../src/cockpit/model.ts';
 import type { EpicTree } from '../../src/cockpit/epic-tree.ts';
 import type { SettingsView } from '../../src/core/settings.ts';
 import type { InstallState, SetupView } from '../../src/cockpit/setup-routes.ts';
@@ -103,6 +103,8 @@ export const getDiff = (id: string, which: DiffKind) => call<BeadDiff>(`/api/bea
 export const getEpics = () => call<Epic[]>('/api/epics');
 export const getEpicTree = (id: string) => call<EpicTree>(`/api/epics/${enc(id)}/tree`);
 export const getMilestones = () => call<Milestone[]>('/api/milestones');
+/** What the hover over each bead says. */
+export const getStarts = () => call<BeadStart[]>('/api/starts');
 /**
  * Puts the beads in the epic or milestone `into`, or in none when it is null. `from` is where the page has each bead
  * now: one that has moved since refuses the call.

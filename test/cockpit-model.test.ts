@@ -962,6 +962,43 @@ test('AT-2 cards carry their milestone, milestone beads are not cards, and the b
   assert.ok(!(await collectBrief(ctxWith())).ready.some((r) => r.id === ids.MVP || r.id === ids.MLATE), 'a milestone is not ready work');
 });
 
+test('AT-3 AT-6 the start of every story, with its epic, from the same one read of the tracker', { skip }, async () => {
+  const ctx = ctxWith();
+  const m = new Model(ctx);
+  await m.board();
+  const starts = new Map((await m.starts()).map((x) => [x.id, x]));
+  assert.deepEqual(ctx.beads.calls, { listAll: 1 });
+  assert.deepEqual(starts.get(ids.E5), { id: ids.E5, title: 'Filter orders', story: STORY, epic: ids.E });
+  assert.deepEqual(starts.get(ids.E8), { id: ids.E8, title: 'Loose spec', story: STORY }, 'no epic');
+  // Epics and milestones have one too, and a bead with no story has none.
+  assert.deepEqual(starts.get(ids.E), { id: ids.E, title: 'Orders epic' });
+  assert.equal(starts.get(ids.MVP)!.title, 'MVP');
+  const closed = (await m.board()).cards.filter((c) => c.status === 'closed');
+  assert.ok(closed.length > 0 && closed.every((c) => starts.has(c.id)), 'closed ones too');
+});
+
+test('one story that cannot be read costs only its own text, and a story is cut again only when it changes', { skip }, async () => {
+  const ctx = ctxWith();
+  const errs: string[] = [];
+  ctx.err = (l: string) => void errs.push(l);
+  const real = await ctx.beads.listAll();
+  let reads = 0;
+  const bad = { slice: () => { reads++; throw new Error('odd'); }, trim: () => 'x' } as unknown as string;
+  ctx.beads.listAll = async () => real.map((b) => (b.id === ids.E8 ? { ...b, description: bad } : b));
+  const m = new Model(ctx);
+  const starts = new Map((await m.starts()).map((x) => [x.id, x]));
+  assert.deepEqual(starts.get(ids.E8), { id: ids.E8, title: 'Loose spec', story: '' });
+  assert.equal(starts.get(ids.E5)!.story, STORY);
+  assert.equal(errs.filter((e) => e.includes(ids.E8)).length, 1);
+  const before = reads;
+  m.invalidate();
+  await m.starts();
+  assert.equal(reads, before, 'the same text is not read again');
+  real.find((b) => b.id === ids.E5)!.description = 'Another';
+  m.invalidate();
+  assert.equal((await m.starts()).find((x) => x.id === ids.E5)!.story, 'Another');
+});
+
 test('AT-2 AT-5 every view has the epic with its chosen colour; an unknown colour, two, or one on another bead is none', { skip }, async () => {
   const label = (id: string, ...a: string[]) => bd(['update', id, ...a]);
   const views = async () => {

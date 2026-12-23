@@ -6,6 +6,7 @@ import { ADD_LINK_KINDS, linkGroups } from '../lib/detail.ts';
 import { showFocused } from '../fieldInView.ts';
 import { useDirty } from '../useDirty.ts';
 import { messageOf } from '../lib/errors.ts';
+import { BeadHover } from './BeadHover.tsx';
 import { Notice, Nothing } from './Notice.tsx';
 import { StatusPill } from './Pill.tsx';
 import { useDiscard } from './useDiscard.tsx';
@@ -100,16 +101,18 @@ export function RelationsDialog({ d, cards, onChanged, onDirty }: { d: BeadDetai
                   {g.ids.map((id) => {
                     const card = cards.get(id);
                     return (
-                      <Item key={id} role="listitem" size="xs" variant="outline" className="flex-nowrap py-1 text-xs">
-                        <span className="font-mono">{id}</span>
-                        <ItemContent className="min-w-0"><span className="truncate">{card?.title}</span></ItemContent>
-                        <ItemActions>
-                          {card && <StatusPill card={card} />}
-                          <Button type="button" variant="outline" size="xs" disabled={busy} aria-label={`Remove ${g.label.toLowerCase()} link to ${id}`} onClick={() => remove(g.kind, id)}>
-                            Remove
-                          </Button>
-                        </ItemActions>
-                      </Item>
+                      <BeadHover key={id} id={id} named>
+                        <Item role="listitem" size="xs" variant="outline" className="flex-nowrap py-1 text-xs">
+                          <span className="font-mono">{id}</span>
+                          <ItemContent className="min-w-0"><span className="truncate">{card?.title}</span></ItemContent>
+                          <ItemActions>
+                            {card && <StatusPill card={card} />}
+                            <Button type="button" variant="outline" size="xs" disabled={busy} aria-label={`Remove ${g.label.toLowerCase()} link to ${id}`} onClick={() => remove(g.kind, id)}>
+                              Remove
+                            </Button>
+                          </ItemActions>
+                        </Item>
+                      </BeadHover>
                     );
                   })}
                 </ItemGroup>

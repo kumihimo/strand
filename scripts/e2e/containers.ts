@@ -79,7 +79,7 @@ async function main(): Promise<void> {
       return until(`${title} in the tracker`, 20_000, async () => (await rows()).find((r) => r.title === title)?.id);
     };
     const openDrawer = async (id: string) => {
-      await main.getByRole('link', { name: id, exact: true }).or(main.locator('[title^="Open the"]').filter({ hasText: id })).first().click();
+      await main.getByRole('link', { name: id, exact: true }).first().click();
       await page.locator(`section.detail[aria-label^="Bead ${id}:"]`).waitFor();
     };
     const closeDrawer = async () => {

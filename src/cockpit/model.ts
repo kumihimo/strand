@@ -14,6 +14,7 @@ import { byPriorityThenId } from '../core/order.ts';
 import { getGiteaToken } from '../core/secrets.ts';
 import { assertSafeSegment, liveSessions, sessionsFor, type SessionEntry } from '../core/sessions.ts';
 import { defaultSpecFormat, type SpecFormat } from '../core/spec.ts';
+import { storyStart } from '../core/story-start.ts';
 import { deriveStage, isHeld, type Stage, type StageFacts } from '../core/stage.ts';
 import { isWorkItem, localFacts, parentOf } from '../core/snapshot.ts';
 import { wipCounts, type WipCounts } from '../core/wip.ts';
@@ -138,6 +139,16 @@ export type { EpicRef, MilestoneRef };
 /** A milestone with its beads: a count per stage, and how many of them are done. */
 export type Milestone = MilestoneRef & { counts: Record<Stage, number>; done: number; total: number; children: BeadCard[]; /** The epics in it. Their beads are in it only by a label of their own, so an epic is not counted. */ epics: BeadCard[] };
 
+/** What the hover over a bead says. Every bead has one, closed ones, epics and milestones too: a page can link to any. */
+export type BeadStart = {
+  id: string;
+  title: string;
+  /** The first characters of the story, as plain text. Empty when it has none to show, such as only a comment; not there when there is no story. */
+  story?: string;
+  /** The id of the epic it is right under. */
+  epic?: string;
+};
+
 export type Board = {
   cards: BeadCard[];
   /** Every milestone, in lane order (orderMilestones). */
@@ -156,6 +167,8 @@ type Snapshot = {
   related: Map<string, string[]>;
   spawned: Map<string, string[]>;
   live: SessionEntry[];
+  /** Worked out when first asked for. */
+  starts?: BeadStart[];
 };
 
 type Origin = { owner: string; repo: string; host?: string };
@@ -306,6 +319,8 @@ export class Model {
   private pending?: Promise<Snapshot>;
   /** Bumped by invalidate(): a refresh started under an older generation must not store its snapshot. */
   private generation = 0;
+  /** The start of each story as it was last cut, with the text it is from: few stories change between two reads. */
+  private cuts = new Map<string, { from?: string; story?: string }>();
 
   constructor(
     ctx: Ctx,
@@ -372,6 +387,22 @@ export class Model {
       out.push({ id: b.id, title: b.title, priority: b.priority, status: b.status, ...(parent ? { parent } : {}), ...(milestone ? { milestone } : {}), ...(colour ? { colour } : {}), counts, total: children.length, subEpics: under.filter((c) => c.type === 'epic').length, children });
     }
     return out;
+  }
+
+  /** The start of every story, once for all views, from the same `bd list`. */
+  async starts(): Promise<BeadStart[]> {
+    const s = await this.snapshot();
+    if (s.starts) return s.starts;
+    const cuts: Model['cuts'] = new Map();
+    s.starts = [...s.cards.values()].map(({ id, title, epic }) => {
+      const from = s.beads.get(id)!.description;
+      const last = this.cuts.get(id);
+      const story = last && last.from === from ? last.story : this.guard(`the story of ${id}`, () => storyStart(from), '');
+      cuts.set(id, { from, story });
+      return { id, title, ...(story === undefined ? {} : { story }), ...(epic ? { epic: epic.id } : {}) };
+    });
+    this.cuts = cuts;
+    return s.starts;
   }
 
   /** What the tree of one epic shows (epic-tree.ts), from the same `bd list`. */

@@ -37,6 +37,7 @@ src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tool
                  chats (manager chats, ADR 0041: scope, members and names; pure, also used by the UI),
                  diff (the Diff tab's read-only git diff: a branch from its merge base, or the folder's uncommitted
                  changes through a copy of the index, with size limits, ADR 0042),
+                 story-start (the first 100 characters of a story as plain text; pure),
                  tracker (initBeads: bd init and custom types, shared by setup and cockpit start)
 src/cli/         strand CLI: strand.ts dispatches to commands/<name>.ts -> main(args, ctx)
 src/hooks/       Claude Code hooks: one entry file per event; parse.ts (shell parser), git-args.ts (branches, commits and pushes in git's arguments), gate.ts (PreToolUse),
@@ -67,7 +68,7 @@ electron/        the desktop app's main process: main.ts (runs the cockpit serve
                  (fixed-name bridge both ways, ADR 0030, and the region's locale, ADR 0048) + icon.png + licences.ts (pure, unit-tested: Help >
                  Licences page and its navigation rules, ADR 0031)
 ui/src/          React app: views/, components/ (AppMenubar, AppSidebar, ChatPanel, TerminalPane, TerminalBoundary, EditBead, ViewControls,
-                 DataTable (every table: its headings sort), IconButton (every button with only an icon, and Hint, the tooltip), Ask (`ask()`, the page's question before something is lost or ended), Notice (Notice, Nothing, Loading: a result, an empty list, waiting), useDiscard (a form asks before its unsaved text is lost; useDirty tells the page about that text), DiffTab, DiffCode (the lazy @pierre/diffs renderer), EpicTree (reads the tree of an epic), TreeCanvas (the lazy React Flow picture of it), PaneEdge (the edge that sizes the drawer, the chat and the Edit sheet), ...),
+                 DataTable (every table: its headings sort), IconButton (every button with only an icon, and Hint, the tooltip), BeadHover (around everything that shows a bead: the start of its story and its epic; `test/bead-hover.test.ts` fails for a view without it), Ask (`ask()`, the page's question before something is lost or ended), Notice (Notice, Nothing, Loading: a result, an empty list, waiting), useDiscard (a form asks before its unsaved text is lost; useDirty tells the page about that text), DiffTab, DiffCode (the lazy @pierre/diffs renderer), EpicTree (reads the tree of an epic), TreeCanvas (the lazy React Flow picture of it), PaneEdge (the edge that sizes the drawer, the chat and the Edit sheet), ...),
                  components/ui/ (shadcn/ui, from ui/components.json), hooks/ (shadcn hooks), index.css (theme), layout.css,
                  lib/ (pure, unit-tested: filter, sort (a comparator per kind of value), tables (each table's columns and how they sort), terminal, chat, detail, diff, tree (the layout of an epic's tree, and where its keys and its picture go), drawer, size (limits, keys and defaults of the panes that can be sized), views, ...), useStoredView, useDrawers, useSize,
                  useStay (which epic or milestone a page shows when its address names none), useUnloadGuard, usePanes (F6 between page, drawer and chat), useNarrow, keepFocus (focus after a press that disables or removes its button), fieldInView (the focused field of a dialog that scrolls stays in view), useRoute (the address, and the one way code opens or closes a bead), api.ts
@@ -93,6 +94,7 @@ npm install
 npm test            # node --test --import ./test/setup.ts "test/**/*.test.ts"; integration tests skip when bd/but are absent
 npm run typecheck   # tsc --noEmit
 npm run test:browser  # build the UI, then scripts/e2e/detail.ts: the bead detail in the desktop app (Linux, needs a display)
+npm run test:hover  # build the UI, then scripts/e2e/hover.ts: the hover over a bead in every view of the desktop app (Linux, needs a display)
 npm run test:drawer  # build the UI, then scripts/e2e/drawer.ts: the bead drawer on every page in the desktop app (Linux, needs a display)
 npm run test:sort   # build the UI, then scripts/e2e/sort.ts: sorting every table by its headings in the desktop app (Linux, needs a display)
 npm run test:resize  # build the UI, then scripts/e2e/resize.ts: the size of the drawer, the chat and the Edit sheet in the desktop app (Linux, needs a display)

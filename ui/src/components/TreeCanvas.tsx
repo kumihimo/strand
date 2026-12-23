@@ -11,6 +11,7 @@ import {
   type PlacedLine, type TreeLayout, type TreeViewport, type VisibleTree,
 } from '../lib/tree.ts';
 import { useCurrentRoute } from '../useRoute.ts';
+import { BeadHover } from './BeadHover.tsx';
 import { EpicEdge, EpicPill } from './EpicDot.tsx';
 import { IconButton } from './IconButton.tsx';
 import { Pill } from './Pill.tsx';
@@ -42,45 +43,47 @@ function BeadNode({ data: { node, name, pale, hidden } }: NodeProps<BeadFlow>) {
   return (
     <>
       <Handles />
-      <a
-        className="pointer-events-auto block h-full cursor-pointer rounded-lg text-inherit no-underline outline-offset-2 focus-visible:outline-3 focus-visible:outline-foreground"
-        href={beadHref(route, card.id)}
-        aria-label={name}
-        aria-current={selected ? 'true' : undefined}
-        data-bead-id={card.id}
-        draggable={false}
-        tabIndex={stop === card.id ? 0 : -1}
-        onKeyDown={(e) => onKey(card.id, e)}
-        onFocus={(e) => onFocus(card.id, e)}
-        onBlur={onBlur}
-      >
-        <Card
-          size="sm"
-          className={cn(
-            // Lines end at a box, so its outline is stronger than that of a card on the Board.
-            'relative h-full gap-0.5 px-2.5 py-1.5 ring-foreground/30 hover:ring-foreground/50',
-            FORCED_EDGE,
-            epic && 'pl-3.5',
-            outside && 'border-2 border-dashed border-foreground/60 forced-colors:border-dashed',
-            pale && 'bg-background text-muted-foreground',
-            selected && 'ring-3 ring-foreground hover:ring-foreground forced-colors:border-3 forced-colors:border-[Highlight]',
-          )}
+      <BeadHover id={card.id} named>
+        <a
+          className="pointer-events-auto block h-full cursor-pointer rounded-lg text-inherit no-underline outline-offset-2 focus-visible:outline-3 focus-visible:outline-foreground"
+          href={beadHref(route, card.id)}
+          aria-label={name}
+          aria-current={selected ? 'true' : undefined}
+          data-bead-id={card.id}
+          draggable={false}
+          tabIndex={stop === card.id ? 0 : -1}
+          onKeyDown={(e) => onKey(card.id, e)}
+          onFocus={(e) => onFocus(card.id, e)}
+          onBlur={onBlur}
         >
-          {epic && !pale && <EpicEdge epic={epic} />}
-          <div className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
-            <span className="truncate">{card.id}</span>
-            <span className="spacer" />
-            {outside && <Pill variant={pale ? 'muted' : 'secondary'}>Outside</Pill>}
-          </div>
-          <div className={cn('line-clamp-2 leading-tight [overflow-wrap:anywhere]', !pale && 'font-medium')}>{card.title}</div>
-          <div className="mt-auto flex items-center gap-1 overflow-hidden">
-            {epic && card.type === 'epic' && !pale ? <EpicPill epic={epic}>{card.type}</EpicPill> : <Pill className="min-w-0 shrink">{card.type}</Pill>}
-            <Pill variant={pale ? 'muted' : 'secondary'}>{stageText(node)}</Pill>
-            {under && <span className="truncate text-xs text-muted-foreground">{under}</span>}
-          </div>
-          {hidden && <div className="truncate text-xs text-muted-foreground">{hidden}</div>}
-        </Card>
-      </a>
+          <Card
+            size="sm"
+            className={cn(
+              // Lines end at a box, so its outline is stronger than that of a card on the Board.
+              'relative h-full gap-0.5 px-2.5 py-1.5 ring-foreground/30 hover:ring-foreground/50',
+              FORCED_EDGE,
+              epic && 'pl-3.5',
+              outside && 'border-2 border-dashed border-foreground/60 forced-colors:border-dashed',
+              pale && 'bg-background text-muted-foreground',
+              selected && 'ring-3 ring-foreground hover:ring-foreground forced-colors:border-3 forced-colors:border-[Highlight]',
+            )}
+          >
+            {epic && !pale && <EpicEdge epic={epic} />}
+            <div className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
+              <span className="truncate">{card.id}</span>
+              <span className="spacer" />
+              {outside && <Pill variant={pale ? 'muted' : 'secondary'}>Outside</Pill>}
+            </div>
+            <div className={cn('line-clamp-2 leading-tight [overflow-wrap:anywhere]', !pale && 'font-medium')}>{card.title}</div>
+            <div className="mt-auto flex items-center gap-1 overflow-hidden">
+              {epic && card.type === 'epic' && !pale ? <EpicPill epic={epic}>{card.type}</EpicPill> : <Pill className="min-w-0 shrink">{card.type}</Pill>}
+              <Pill variant={pale ? 'muted' : 'secondary'}>{stageText(node)}</Pill>
+              {under && <span className="truncate text-xs text-muted-foreground">{under}</span>}
+            </div>
+            {hidden && <div className="truncate text-xs text-muted-foreground">{hidden}</div>}
+          </Card>
+        </a>
+      </BeadHover>
     </>
   );
 }

@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react';
 import { cn } from 'cn';
 import type { EpicRef } from '../../../src/core/epic-colour.ts';
 import { epicColour } from '../lib/lanes.ts';
-import { Hint } from './IconButton.tsx';
+import { BeadHover } from './BeadHover.tsx';
 import { Badge } from './ui/badge.tsx';
 
 type Coloured = Pick<EpicRef, 'id' | 'colour'>;
@@ -18,11 +18,10 @@ export function EpicDot({ epic }: { epic?: Coloured }) {
 /** The dot where nothing beside it names the epic: it has the name itself, for the pointer and a screen reader. */
 export function NamedEpicDot({ epic }: { epic?: EpicRef }) {
   if (!epic) return <EpicDot />;
-  const name = `Epic ${epic.id} ${epic.title}`;
   return (
-    <Hint text={name}>
-      <span role="img" aria-label={name} className="inline-flex"><EpicDot epic={epic} /></span>
-    </Hint>
+    <BeadHover id={epic.id} named>
+      <span role="img" aria-label={`Epic ${epic.id} ${epic.title}`} className="inline-flex"><EpicDot epic={epic} /></span>
+    </BeadHover>
   );
 }
 
@@ -32,6 +31,6 @@ export function EpicEdge({ epic }: { epic: Coloured }) {
 }
 
 /** shadcn's badge filled with the epic's colour. Contrast themes of Windows drop the fill and give it a border, as they do every badge. */
-export function EpicPill({ epic, className, ...props }: { epic: Coloured } & Omit<ComponentProps<typeof Badge>, 'variant' | 'style'>) {
+export function EpicPill({ epic, className, ...props }: { epic: Coloured; 'data-hover-text'?: string } & Omit<ComponentProps<typeof Badge>, 'variant' | 'style'>) {
   return <Badge {...props} variant="secondary" className={cn('text-epic-foreground', className)} style={{ background: epicColour(epic) }} />;
 }

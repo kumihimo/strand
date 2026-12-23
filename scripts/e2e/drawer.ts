@@ -192,7 +192,7 @@ async function checkDetails(c: Ctx): Promise<void> {
   await check('the drawer follows a change made on the page', async () => {
     const id = await made('In and out');
     await go(`#/milestones?bead=${id}`, id);
-    const pill = drawer(page, id).locator('a[title^="Milestone"]');
+    const pill = drawer(page, id).locator('a:has(.lucide-flag)');
     await pill.waitFor();
     const reads: string[] = [];
     page.on('request', (q) => void (q.method() === 'GET' && q.url().endsWith(`/api/beads/${id}`) && reads.push(q.url())));

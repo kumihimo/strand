@@ -8,6 +8,7 @@ import { COMMENT_MAX, commentProblem } from '../../../src/core/bead-rules.ts';
 import { useDirty } from '../useDirty.ts';
 import { Artefacts } from '../components/Artefacts.tsx';
 import { BeadActions } from '../components/BeadActions.tsx';
+import { BeadHover } from '../components/BeadHover.tsx';
 import { ContainerActions } from '../components/ContainerActions.tsx';
 import { DataTable } from '../components/DataTable.tsx';
 import { DiffTab } from '../components/DiffTab.tsx';
@@ -243,11 +244,13 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
             {data.due && <Pill>{dueText(data)!.text}</Pill>}
             {data.repo && <Pill className="font-mono" title="Primary repo">repo: {data.repo}</Pill>}
             {data.milestone && (
-              <a href={milestoneHref(route, data.milestone)} className="no-underline" title={`Milestone ${data.milestone}`}>
-                <Pill>
-                  <FlagIcon aria-hidden="true" className="size-3" /> {data.milestoneTitle ?? data.milestone}
-                </Pill>
-              </a>
+              <BeadHover id={data.milestone} named>
+                <a href={milestoneHref(route, data.milestone)} className="no-underline">
+                  <Pill>
+                    <FlagIcon aria-hidden="true" className="size-3" /> {data.milestoneTitle ?? data.milestone}
+                  </Pill>
+                </a>
+              </BeadHover>
             )}
             {data.context.map((c) => (
               <Pill key={c} className="border-dashed font-mono" title="Context folder">+ {c}</Pill>

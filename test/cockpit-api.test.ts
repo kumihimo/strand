@@ -40,6 +40,7 @@ const fake = (over: Partial<Record<keyof CockpitModel, unknown>> = {}) =>
       return { id, nodes: [], links: [], lost: 0, gates: 0 };
     },
     milestones: async () => [{ id: 'm-1' }],
+    starts: async () => [{ id: 't-1', title: 'T' }],
     invalidate: () => {},
     ...over,
   }) as unknown as CockpitModel;
@@ -49,7 +50,7 @@ async function app(model: CockpitModel, errs: string[] = []) {
   return createServer({ ctx, token: TOKEN, allowedHosts: 'any', model });
 }
 
-const ROUTES = ['/api/board', '/api/beads/t-1', '/api/epics', '/api/epics/e-1/tree', '/api/milestones'];
+const ROUTES = ['/api/board', '/api/beads/t-1', '/api/epics', '/api/epics/e-1/tree', '/api/milestones', '/api/starts'];
 
 test('every read route is 401 without the key', async () => {
   const s = await app(fake());
@@ -71,6 +72,7 @@ test('routes return the model JSON with no-store', async () => {
     '/api/epics': [{ id: 'e-1' }],
     '/api/epics/e-1/tree': { id: 'e-1', nodes: [], links: [], lost: 0, gates: 0 },
     '/api/milestones': [{ id: 'm-1' }],
+    '/api/starts': [{ id: 't-1', title: 'T' }],
   };
   for (const url of ROUTES) {
     const r = await s.inject({ url, headers: H });
