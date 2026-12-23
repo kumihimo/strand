@@ -72,9 +72,11 @@ export const isClosed = (c: Pick<BeadCard, 'status' | 'stage'>): boolean => c.st
 /** Asking for closed beads by Status or Stage shows them whatever Hide closed says. */
 const asksForClosed = (v: ViewState): boolean => v.status.includes('closed') || v.stage.includes('done');
 
+/** Hide closed takes the card out. A session can outlive its bead, as when the PR merges. No other list has one the app did not start. */
+export const hiddenAsClosed = (card: BeadCard, v: ViewState): boolean => v.hideClosed && isClosed(card) && !card.live && !asksForClosed(v);
+
 export function matches(card: BeadCard, v: ViewState): boolean {
-  // A session can outlive its bead, as when the PR merges. No other list has one the app did not start.
-  if (v.hideClosed && isClosed(card) && !card.live && !asksForClosed(v)) return false;
+  if (hiddenAsClosed(card, v)) return false;
   if (v.status.length && !v.status.includes(card.status)) return false;
   if (v.stage.length && !v.stage.includes(card.stage)) return false;
   if (v.type.length && !v.type.includes(card.type)) return false;

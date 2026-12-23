@@ -35,6 +35,10 @@ const fake = (over: Partial<Record<keyof CockpitModel, unknown>> = {}) =>
       return { id, title: 'T' };
     },
     epics: async () => [{ id: 'e-1' }],
+    epicTree: async (id: string) => {
+      if (id === 'nope') throw Object.assign(new Error('bead nope not found'), { code: 'NOT_FOUND' });
+      return { id, nodes: [], links: [], lost: 0, gates: 0 };
+    },
     milestones: async () => [{ id: 'm-1' }],
     invalidate: () => {},
     ...over,
@@ -45,7 +49,7 @@ async function app(model: CockpitModel, errs: string[] = []) {
   return createServer({ ctx, token: TOKEN, allowedHosts: 'any', model });
 }
 
-const ROUTES = ['/api/board', '/api/beads/t-1', '/api/epics', '/api/milestones'];
+const ROUTES = ['/api/board', '/api/beads/t-1', '/api/epics', '/api/epics/e-1/tree', '/api/milestones'];
 
 test('every read route is 401 without the key', async () => {
   const s = await app(fake());
@@ -65,6 +69,7 @@ test('routes return the model JSON with no-store', async () => {
     '/api/board': board,
     '/api/beads/t-1': { id: 't-1', title: 'T' },
     '/api/epics': [{ id: 'e-1' }],
+    '/api/epics/e-1/tree': { id: 'e-1', nodes: [], links: [], lost: 0, gates: 0 },
     '/api/milestones': [{ id: 'm-1' }],
   };
   for (const url of ROUTES) {
@@ -162,6 +167,8 @@ test('no-store is on every /api response: 401, 403, 404, 500, 503', async () => 
     ['/api/board', {}, 401],
     ['/api/beads/nope', H, 404],
     ['/api/beads/--help', H, 404],
+    ['/api/epics/nope/tree', H, 404],
+    ['/api/epics/--help/tree', H, 404],
     ['/api/unknown', H, 404],
     ['/api/epics', H, 500],
     ['/api/board', H, 503],

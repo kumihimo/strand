@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { contrast, oklchToRgb, over, tint, toHex, tokenBlock, type Rgb } from './fixtures/oklch.ts';
 import { EPIC_COLOURS } from '../src/core/epic-colour.ts';
 import { DONE_PART, OPEN_PART, STATE_STRIPS } from '../ui/src/lib/progress.ts';
+import { LINES } from '../ui/src/lib/tree.ts';
 import engineer from './fixtures/engineer-theme.json' with { type: 'json' };
 
 const UI = fileURLToPath(new URL('../ui/src/', import.meta.url));
@@ -69,6 +70,30 @@ for (const [theme, min] of [['light', 3], ['dark', 3], ['contrast', 7]] as const
         if (ratio < min) low.push(`${part}, --${fill} on ${under}: ${ratio.toFixed(2)}`);
       }
     }
+    assert.deepEqual(low, []);
+  });
+}
+
+for (const [theme, min] of [['light', 3], ['dark', 3], ['contrast', 7]] as const) {
+  test(`AT-8 every line of the tree, a selected bead and one the filters do not match show in the ${theme} theme`, () => {
+    const t = tokens(theme);
+    const room = oklchToRgb(t['--background']!);
+    const low: string[] = [];
+    const check = (what: string, token: string, least: number) => {
+      const ratio = contrast(oklchToRgb(t[token]!), room);
+      if (ratio < least) low.push(`${what}: ${ratio.toFixed(2)}`);
+    };
+    for (const [kind, { colour }] of Object.entries(LINES)) check(kind, colour, min);
+    check('focus, and the ring of a selected pale bead', theme === 'contrast' ? '--ring' : '--foreground', min);
+    // The ring of a filled one is in the colour the fill gives it.
+    const ring = contrast(oklchToRgb(fillTokens(theme)['--primary']!), room);
+    if (ring < min) low.push(`selected: ${ring.toFixed(2)}`);
+    // Text: a pale bead, the notes, and the word on a line that closes a cycle.
+    const text = theme === 'contrast' ? 7 : 4.5;
+    check('pale text', '--muted-foreground', text);
+    check('cycle', '--destructive', text);
+    // A tag has its own background.
+    if (contrast(oklchToRgb(t['--secondary-foreground']!), oklchToRgb(t['--secondary']!)) < text) low.push('tag');
     assert.deepEqual(low, []);
   });
 }

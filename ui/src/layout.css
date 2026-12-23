@@ -141,6 +141,10 @@ main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
 
 /* the epics grid */
 .epics { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 14px; min-height: 0; }
+/* The tree of an epic: with the page scrolled to it, all of the page but its own bar and notes. No less than a part that
+   is worth panning in, and never more than the page, which is short while the drawer is open. */
+main:has(.treecanvas) { container-type: size; }
+.treecanvas { position: relative; height: max(min(24rem, 100cqh - 1.5rem), 100cqh - 8.5rem); min-height: 9rem; }
 
 @media (max-width: 900px) {
   .board { grid-template-columns: repeat(7, minmax(170px, 1fr)); }

@@ -18,6 +18,7 @@ import { deriveStage, isHeld, type Stage, type StageFacts } from '../core/stage.
 import { isWorkItem, localFacts, parentOf } from '../core/snapshot.ts';
 import { wipCounts, type WipCounts } from '../core/wip.ts';
 import { originOf } from '../cli/commands/work.ts';
+import { epicTree, type EpicTree } from './epic-tree.ts';
 import type { Ctx, Gitea } from '../cli/ctx.ts';
 
 export type BeadCard = {
@@ -371,6 +372,14 @@ export class Model {
       out.push({ id: b.id, title: b.title, priority: b.priority, status: b.status, ...(parent ? { parent } : {}), ...(milestone ? { milestone } : {}), ...(colour ? { colour } : {}), counts, total: children.length, subEpics: under.filter((c) => c.type === 'epic').length, children });
     }
     return out;
+  }
+
+  /** What the tree of one epic shows (epic-tree.ts), from the same `bd list`. */
+  async epicTree(id: string): Promise<EpicTree> {
+    const s = await this.snapshot();
+    const tree = epicTree(id, s.beads, s.cards, s.children);
+    if (!tree) throw notFound(id);
+    return tree;
   }
 
   async detail(id: string): Promise<BeadDetail> {

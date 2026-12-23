@@ -40,12 +40,12 @@ test('AT-10 every epic colour and its fill are tokens defined in every theme tha
   });
 });
 
-test('AT-5 only EpicDot and the card draw an epic colour, both from epicColour', () => {
+test('AT-5 only EpicDot, the card and the tree draw an epic colour, all from epicColour', () => {
   const ui = new URL('../ui/src/', import.meta.url);
   const using = readdirSync(ui, { recursive: true, encoding: 'utf8' })
     .filter((f) => /\.tsx?$/.test(f) && /epicColour\(|epicFill\(|--epic-/.test(readFileSync(new URL(f.replaceAll('\\', '/'), ui), 'utf8')))
     .map((f) => f.replaceAll('\\', '/'));
-  assert.deepEqual(using.sort(), ['components/Card.tsx', 'components/EpicDot.tsx', 'lib/lanes.ts']);
+  assert.deepEqual(using.sort(), ['components/Card.tsx', 'components/EpicDot.tsx', 'components/TreeCanvas.tsx', 'lib/lanes.ts']);
 });
 
 test('AT-11 lanes follow the milestone order, then No milestone; each keeps the stage columns', () => {

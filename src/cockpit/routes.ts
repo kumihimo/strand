@@ -25,6 +25,11 @@ export function registerReadRoutes(app: FastifyInstance, model: CockpitModel): v
     return model.detail(id);
   });
   app.get('/api/epics', async () => model.epics());
+  app.get('/api/epics/:id/tree', async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'epic not found' });
+    return model.epicTree(id);
+  });
   app.get('/api/milestones', async () => model.milestones());
 }
 

@@ -79,3 +79,29 @@ export function useStoredSort<T>(table: TableDef<T>): [Sorting, (next: Sorting) 
   );
   return [sort, set];
 }
+
+/** One of a few, kept in `localStorage` under `key`. The first is the default, also for a stored value that is none of them. */
+export function useStoredChoice<T extends string>(key: string, options: readonly [T, ...T[]]): [T, (next: T) => void] {
+  const [value, setValue] = useState<T>(() => readStoredChoice(key, options));
+  const set = useCallback(
+    (next: T) => {
+      setValue(next);
+      try {
+        localStorage.setItem(key, next);
+      } catch {
+        // Not remembered, still applied.
+      }
+    },
+    [key],
+  );
+  return [value, set];
+}
+
+export function readStoredChoice<T extends string>(key: string, options: readonly [T, ...T[]], storage?: ViewStorage): T {
+  try {
+    const raw = (storage ?? localStorage).getItem(key);
+    return options.find((o) => o === raw) ?? options[0];
+  } catch {
+    return options[0];
+  }
+}

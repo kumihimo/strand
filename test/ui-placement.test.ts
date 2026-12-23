@@ -151,6 +151,7 @@ const MEANING: Record<string, [says: string, by: RegExp]> = {
   FlagIcon: ['milestone', /milestone|data-lane|\{[mx]\.title\}/i],
   LayersIcon: ['epics', /^epics:/],
   LockIcon: ['blocked by', /=== 'blockedBy' &&/],
+  MaximizeIcon: ['show all of a picture', /label="Show all"/],
   MessageSquareIcon: ['manager chat', />\s*(?:Chat|<span>Workspace chat<\/span>)/],
   PanelLeftCloseIcon: ['collapse the sidebar', /^Icon = pinned \? PanelLeftCloseIcon/],
   PanelLeftOpenIcon: ['expand the sidebar', /^Icon = pinned \? PanelLeftCloseIcon : PanelLeftOpenIcon/],
@@ -158,6 +159,8 @@ const MEANING: Record<string, [says: string, by: RegExp]> = {
   SettingsIcon: ['settings', /^settings:/],
   SquareKanbanIcon: ['board', /^board:/],
   XIcon: ['close', /label="Close /],
+  ZoomInIcon: ['zoom a picture in', /label="Zoom in"/],
+  ZoomOutIcon: ['zoom a picture out', /label="Zoom out"/],
 };
 
 const strays = (u: { icon: string; by: string }) => !MEANING[u.icon]?.[1].test(u.by);

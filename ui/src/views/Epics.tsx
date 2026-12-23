@@ -10,6 +10,7 @@ import { useEdit } from '../components/useEdit.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
 import { EpicDot, EpicEdge } from '../components/EpicDot.tsx';
 import { DataTable } from '../components/DataTable.tsx';
+import { EpicTree } from '../components/EpicTree.tsx';
 import { Loading, Nothing, Notice } from '../components/Notice.tsx';
 import { ShortDate } from '../components/ShortDate.tsx';
 import { ProgressBar } from '../components/ProgressBar.tsx';
@@ -20,13 +21,14 @@ import { Card } from '../components/ui/card.tsx';
 import { Checkbox } from '../components/ui/checkbox.tsx';
 import { Label } from '../components/ui/label.tsx';
 import { TableCell, TableRow } from '../components/ui/table.tsx';
+import { ToggleGroup, ToggleGroupItem } from '../components/ui/toggle-group.tsx';
 import { notifyChanged, useOnChanged } from '../changes.ts';
 import { canSelectChild, selectionNumber, toggleSelection } from '../lib/queue.ts';
 import type { ChatProps } from '../lib/chat.ts';
 import { containerFacts, takenOutText } from '../lib/containers.ts';
 import { keepFocus } from '../keepFocus.ts';
 import { stageLabel } from '../lib/format.ts';
-import { PILL_WRAPS, TITLE_GIVES } from '../lib/look.ts';
+import { CHOICE, PILL_WRAPS, TITLE_GIVES } from '../lib/look.ts';
 import { epicHref, parseRoute, viewHref } from '../lib/route.ts';
 import { dropBead, useCurrentRoute } from '../useRoute.ts';
 import { DONE_PART, STATE_STRIPS, epicEmptyText, epicProgress } from '../lib/progress.ts';
@@ -34,8 +36,9 @@ import { epicSegments, type SegmentKey } from '../lib/views.ts';
 import { ViewControls } from '../components/ViewControls.tsx';
 import { isFiltering, shownEpics, type SortKey } from '../lib/filter.ts';
 import { EPIC_SORT_KEYS, epicTable } from '../lib/tables.ts';
+import { EPIC_SHOWS, EPIC_SHOW_KEY, EPIC_SHOW_LABELS, type EpicShow } from '../lib/tree.ts';
 import { useStay } from '../useStay.ts';
-import { useStoredView } from '../useStoredView.ts';
+import { useStoredChoice, useStoredView } from '../useStoredView.ts';
 import { useApi } from '../useApi.ts';
 import { usePoll } from '../usePoll.ts';
 
@@ -72,6 +75,8 @@ function Summary({ epic }: { epic: Epic }) {
     </div>
   );
 }
+
+const noBeads = (epic: Epic): string => `${epic.subEpics > 0 ? `${epicEmptyText(epic)}: the epics under it hold the work.` : 'No children yet.'} Add some with Add beads, or pick this epic as the parent in New bead.`;
 
 /** Another epic of this page, by its id. */
 function EpicLink({ id, title }: { id: string; title?: string }) {
@@ -114,6 +119,7 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat, onDirty, o
   const newBtn = useRef<HTMLButtonElement>(null);
   const edit = useEdit({ onSaved: notifyChanged, onDirty, onError, fallback: () => newBtn.current });
   const [stored, setView, clearView] = useStoredView('cockpit.epics.view', EPIC_SORT_KEYS);
+  const [show, setShow] = useStoredChoice(EPIC_SHOW_KEY, EPIC_SHOWS);
   // A stored value that no longer exists is ignored here and gone from storage on the next change.
   // The one on the page stays in the list when it is closed, with its Reopen.
   const keep = selected ?? stay.id();
@@ -260,11 +266,11 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat, onDirty, o
             {filtering && epic.total > 0 && (
               <p className="text-xs text-muted-foreground">
                 Counts and progress are for the whole epic.
-                {epic.total > epic.children.length && <> Showing {epic.children.length} of {epic.total} children.</>}
+                {show === 'list' && epic.total > epic.children.length && <> Showing {epic.children.length} of {epic.total} children.</>}
               </p>
             )}
             <div className="my-2 flex flex-wrap items-center gap-2.5">
-              {epic.children.length > 0 && (
+              {show === 'list' && epic.children.length > 0 && (
                 <Button type="button" disabled={busy || sel.length === 0 || queueState?.available === false} onClick={queueSelected}>
                   Queue selected ({sel.length})
                 </Button>
@@ -275,13 +281,25 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat, onDirty, o
                   Add beads
                 </Button>
               )}
-              {epic.children.length > 0 && <span className="text-muted-foreground text-xs">{queueState?.available === false ? queueState.reason : 'Tick Backlog children in the order they should start.'}</span>}
+              {show === 'list' && epic.children.length > 0 && <span className="text-muted-foreground text-xs">{queueState?.available === false ? queueState.reason : 'Tick Backlog children in the order they should start.'}</span>}
+              <ToggleGroup type="single" variant="outline" size="sm" spacing={1} className="ml-auto" aria-label="Show the beads as" value={show} onValueChange={(v) => v && setShow(v as EpicShow)}>
+                {EPIC_SHOWS.map((k) => (
+                  <ToggleGroupItem key={k} value={k} className={CHOICE}>
+                    {EPIC_SHOW_LABELS[k]}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
             </div>
             {msg && <Notice kind={msg.kind === 'alert' ? 'error' : 'done'}>{msg.text}</Notice>}
-            {epic.children.length === 0 && epic.total > 0 ? (
+            {show === 'tree' ? (
+              <>
+                {epic.total === 0 && <Nothing>{noBeads(epic)}</Nothing>}
+                <EpicTree key={epic.id} id={epic.id} title={epic.title} view={view} onError={onError} />
+              </>
+            ) : epic.children.length === 0 && epic.total > 0 ? (
               <Nothing>{filtering ? 'No children match the filters.' : 'All children are closed.'}</Nothing>
             ) : epic.children.length === 0 ? (
-              <Nothing>{epic.subEpics > 0 ? `${epicEmptyText(epic)}: the epics under it hold the work.` : 'No children yet.'} Add some with Add beads, or pick this epic as the parent in New bead.</Nothing>
+              <Nothing>{noBeads(epic)}</Nothing>
             ) : (
               <DataTable table={table} sort={{ by: view.sort, dir: view.dir }} onSort={(n) => setView({ ...view, sort: n.by as SortKey, dir: n.dir })} className="[&_td]:align-top">
                 {epic.children.map((c) => (

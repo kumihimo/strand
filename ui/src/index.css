@@ -312,6 +312,21 @@
     --diffs-token-changed: oklch(0.9 0.1 85);
 }
 
+/* The tree of an epic (ADR 0051). React Flow's own style is a layer after Tailwind's, so what changes it is here, outside
+   the layers. */
+.treecanvas .react-flow {
+    color-scheme: inherit;
+    --xy-background-color: transparent;
+}
+/* Contrast themes of Windows leave a drawn line its colour, which may not show on theirs. The dashes and ends tell the kinds apart. */
+@media (forced-colors: active) {
+    .treelines {
+        --destructive: CanvasText;
+        --muted-foreground: CanvasText;
+        --info: CanvasText;
+    }
+}
+
 /* A previewed artefact is a page of its own that expects a white page under it, whatever the theme. */
 .preview-body iframe {
     border: 0;
