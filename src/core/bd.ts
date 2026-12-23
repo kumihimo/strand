@@ -47,6 +47,8 @@ export type ListedBead = {
   acceptance_criteria?: string;
   description?: string;
   assignee?: string;
+  /** When bd filed the bead, as in `Bead`. */
+  created_at?: string;
   updated_at?: string;
   /** The due date and time, when set (`2027-01-15T00:00:00Z`). */
   due_at?: string;

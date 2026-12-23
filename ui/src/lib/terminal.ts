@@ -2,6 +2,8 @@ import type { BeadDetail } from '../../../src/cockpit/model.ts';
 import type { TerminalInfo } from '../../../src/host/terminal-api.ts';
 import { externalUrl } from '../../../src/core/links.ts';
 import { SESSION_ID, TERMINAL_COLS, TERMINAL_ROWS } from '../../../src/core/naming.ts';
+import { localMinute } from './date.ts';
+
 const RESUME_MAX = 5;
 const UNAVAILABLE = 'terminals are not available';
 
@@ -20,7 +22,7 @@ export type SessionButtons = {
  * tracker lists it live somewhere else.
  */
 export const resumeLabel = (s: { sessionId: string; startedAt: string; endedAt?: string }): string =>
-  `${s.startedAt.replace('T', ' ').slice(0, 16)} · ${s.sessionId.slice(0, 8)}${s.endedAt ? '' : ' (live elsewhere)'}`;
+  `${localMinute(s.startedAt)} · ${s.sessionId.slice(0, 8)}${s.endedAt ? '' : ' (live elsewhere)'}`;
 
 const isLive = (t: TerminalInfo) => t.exited === undefined;
 

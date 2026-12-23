@@ -1,6 +1,9 @@
 /**
  * End-to-end check (Linux): every table of the desktop app sorts by each of its headings.
  *
+ * The app runs in Tokyo's time with US English on screen and British dates, so a date in another zone or format shows.
+ * The Board, which has no table, sorts by date created with its Sort list.
+ *
  *   npm run test:sort           (builds the UI first)
  *   node scripts/e2e/sort.ts    (with dist/ui already built)
  *
@@ -18,6 +21,8 @@ import { ROOT, api, fail, launchApp, quitApp, run, sandbox, stopHost, until, win
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 640, height: 800 };
+/** With the list beside it the table has less room here than in a narrow window. */
+const BETWEEN = [1200, 1150, 1100, 1024];
 
 /** A heading that holds only buttons under it. Any other heading must sort. */
 const CONTROLS = ['Remove'];
@@ -53,6 +58,7 @@ const ORDER: Record<string, (a: string, b: string) => number> = {
   Type: byText,
   Status: byPlace(STATUS),
   Stage: byPlace(STAGE),
+  'Date created': (a, b) => Date.parse(a) - Date.parse(b),
   'Blocked by': byId,
   Session: (a, b) => (a < b ? -1 : a > b ? 1 : 0),
   Started: (a, b) => Date.parse(`${a.replace(' ', 'T')}Z`) - Date.parse(`${b.replace(' ', 'T')}Z`),
@@ -74,12 +80,14 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.evaluate(() => void document.documentElement.classList.remove('dark'));
 }
 
-/** What a cell says, as the engineer reads it. The epic's dot says its id in its title. */
+/** What a cell says, as the engineer reads it. The epic's dot says its id in its title, and a date its moment. */
 const column = (table: Locator, i: number): Promise<string[]> =>
   table.locator('tbody tr').evaluateAll(
     (rows, n) =>
       rows.map((r) => {
         const cell = (r as HTMLTableRowElement).cells[n]!;
+        const time = cell.querySelector('time');
+        if (time) return time.dateTime;
         const dot = cell.querySelector<HTMLElement>('[title^="Epic "]');
         const text = dot ? dot.title.slice(5) : (cell.querySelector('a') ?? cell).textContent!.trim();
         return text === '—' || (cell.querySelector('[role="checkbox"]') && !/#\d/.test(text)) ? '' : text;
@@ -141,8 +149,8 @@ async function checkTable(page: Page, name: string, table: Locator, cells = colu
 }
 
 /**
- * Headings stay on one line inside their cell, and the page does not scroll sideways. With `tables`, every column is in
- * view without scrolling the table, buttons included; only Blocked by, the last of the eight on Epics, may be cut.
+ * Headings stay inside their cell, on one line, or two in a narrow table for the ones of two words, and the page does not scroll sideways. With `tables`, every column is in
+ * view without scrolling the table, buttons included; only Blocked by, the last of the nine on Epics, may be cut.
  */
 async function checkFit(page: Page, name: string, tables = true): Promise<void> {
   const bad = await page.evaluate((tables) => {
@@ -158,6 +166,7 @@ async function checkFit(page: Page, name: string, tables = true): Promise<void> 
       const [cell, b] = [th.getBoundingClientRect(), th.querySelector('button')?.getBoundingClientRect()];
       if (!cell.width) continue;
       if (cell.height > 42) out.push(`${th.textContent} is ${cell.height} px high`);
+      if (b && b.height > 26 && !(th.closest('[data-slot="table-container"]')!.clientWidth < 800 && th.textContent!.trim().includes(' '))) out.push(`${th.textContent} takes two lines`);
       if (b && (b.left < cell.left - 1 || b.right > cell.right + 1)) out.push(`${th.textContent} leaves its cell`);
     }
     return out;
@@ -170,7 +179,7 @@ async function main(): Promise<void> {
   if (process.platform !== 'linux') fail('this check runs on Linux only');
   if (!existsSync(path.join(ROOT, 'dist', 'ui', 'index.html'))) fail('no dist/ui: run npm run build:ui (npm run test:sort does)');
   const electron = createRequire(import.meta.url)('electron') as unknown as string;
-  const s = sandbox();
+  const s = sandbox({ TZ: 'Asia/Tokyo', LANG: 'en_US.UTF-8', LANGUAGE: 'en_US', LC_ALL: '', LC_TIME: 'en_GB.UTF-8' });
   let ok = false;
   let launched: Launched | undefined;
   try {
@@ -189,6 +198,16 @@ async function main(): Promise<void> {
     for (const [n, title] of [[9, 'Quote every field'], [101, 'Add a footer']] as const) {
       await bd(['create', title, '--type', 'task', '--priority', '1', '--parent', epic, '--acceptance', '- [x] Done (check: true) (verified: ok)', '--notes', 'plan-approved 2026-01-01T00:00:00.000Z', '--labels', `repo:orders-service,branch:demo/r${n},pr:demo/orders-service#${n}`]);
     }
+    // bd takes a date created only with an import: one of last year and two of this one. The last has a long title,
+    // a long word and a long id, so the tables are as wide as they get.
+    const year = new Date().getFullYear();
+    const old = [[21, 'Oldest of all', `${year - 1}-03-04T23:30:00Z`], [22, 'Made in January', `${year}-01-10T12:00:00Z`], [23, 'Made in January too', `${year}-01-10T12:00:00Z`], [1234, 'Move the loader of the configuration to a file of its own before the next release', `${year - 1}-11-28T10:00:00Z`]] as const;
+    const jsonl = path.join(s.box, 'old.jsonl');
+    writeFileSync(
+      jsonl,
+      old.map(([n, title, at]) => `${JSON.stringify({ id: `${epic}.${n}`, title, status: 'open', priority: 2, issue_type: 'task', created_at: at, updated_at: at, dependencies: [{ issue_id: `${epic}.${n}`, depends_on_id: epic, type: 'parent-child' }] })}\n`).join(''),
+    );
+    await bd(['import', jsonl]);
     await new Promise((r) => setTimeout(r, 1100));
     await bd(['comments', 'add', specify, 'A third voice.'], { ...s.env, BEADS_ACTOR: 'Zoe' });
     const index = path.join(tracker, '.strand', 'sessions');
@@ -207,7 +226,7 @@ async function main(): Promise<void> {
       return r.text;
     };
     const milestone = (JSON.parse(await post('/api/milestones', { title: 'MVP' })) as { id: string }).id;
-    const cards = (JSON.parse((await api(page, '/api/board')).text) as { cards: { id: string; type: string; stage: string; title: string }[] }).cards;
+    const cards = (JSON.parse((await api(page, '/api/board')).text) as { cards: { id: string; type: string; stage: string; title: string; createdAt?: string }[] }).cards;
     await post('/api/milestones/assign', { ids: cards.filter((c) => c.type !== 'epic').map((c) => c.id), milestone });
     const queue = cards.filter((c) => c.stage === 'backlog' && ['Banana split', 'apple picking'].includes(c.title)).map((c) => c.id);
     await post('/api/queue', { ids: queue });
@@ -228,14 +247,47 @@ async function main(): Promise<void> {
     // Board has no table. If it gets one, this check has to know.
     await go('#/board');
     if (await inPage.count()) fail('Board has a table now: check it here');
+    const list = page.getByLabel('Sort', { exact: true });
+    await list.selectOption({ label: 'Date created' });
+    const backlog = page.locator('.board .col').first();
+    const madeAt = new Map(cards.map((c) => [c.id, c.createdAt ?? fail(`${c.id} has no date created`)]));
+    const checkBoard = async (dir: 'ascending' | 'descending') => {
+      await backlog.locator('[data-bead-id]').first().waitFor({ timeout: 20_000 });
+      const shown = await backlog.locator('[data-bead-id]').evaluateAll((as) => as.map((a) => a.getAttribute('data-bead-id')!));
+      inOrder(`Board, date created ${dir}`, 'Date created', dir, shown.map((x) => madeAt.get(x) ?? fail(`the card ${x} is not on the API`)));
+      const [a, b] = [22, 23].map((n) => shown.indexOf(`${epic}.${n}`));
+      if (a! < 0 || b !== a! + 1) fail(`Board, date created ${dir}: beads of the same moment are not by id: ${shown.join(', ')}`);
+    };
+    const direction = page.getByRole('button', { name: /^Sort direction/ });
+    await checkBoard('ascending');
+    await direction.click();
+    await checkBoard('descending');
+    await page.reload();
+    await go('#/board');
+    if ((await list.inputValue()) !== 'created') fail(`after a reload the Board sorts by ${await list.inputValue()}`);
+    await checkBoard('descending');
+    for (const [size, viewport] of [['wide', WIDE], ['narrow', NARROW]] as const) {
+      await page.setViewportSize(viewport);
+      const bad = await windowFit(page);
+      if (bad.length) fail(`board ${size}: ${bad.join('; ')}`);
+      await shot(page, `board-${size}`);
+    }
+    await page.setViewportSize(WIDE);
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    console.log('Board: Date created in the Sort list sorts a column both ways, beads of the same moment by id, and a reload keeps it');
 
     await go(`#/epics/${epic}`);
     await page.getByRole('checkbox', { name: 'Hide closed' }).click();
     await checkTable(page, 'Epics', inPage);
+    for (const [n, want, full] of [[21, `5 Mar ${year - 1}`, `5 March ${year - 1}`], [22, '10 Jan', `10 January ${year}`]] as const) {
+      const t = await inPage.locator('tr', { hasText: `${epic}.${n}` }).locator('time').evaluate((el) => ({ text: el.textContent!, title: el.getAttribute('title')! }));
+      if (t.text !== want || !t.title.includes(full) || !/\d\d:\d\d$/.test(t.title)) fail(`the date created of ${epic}.${n} reads ${JSON.stringify(t)}, not ${want}`);
+    }
     await go(`#/milestones/${milestone}`);
     await checkTable(page, 'Milestones', inPage);
     await activity(`#/milestones/${milestone}`);
     await checkTable(page, 'Sessions', sessions);
+    if (!(await column(sessions, 1)).includes('2026-01-03 19:00')) fail(`the sessions are not in local time: ${(await column(sessions, 1)).join(', ')}`);
     // The page shows a comment's minute and these are seconds apart, so the time comes from the API, by the text.
     const said = new Map((JSON.parse((await api(page, `/api/beads/${specify}`)).text) as { comments: { text: string; created_at: string }[] }).comments.map((c) => [c.text, c.created_at]));
     await checkTable(page, 'Comments', comments, async (table, i) => (i === 0 ? (await column(table, 2)).map((text) => said.get(text) ?? fail(`no comment says ${text}`)) : column(table, i)));
@@ -318,6 +370,15 @@ async function main(): Promise<void> {
       await checkFit(page, `drawer ${size}`);
       await shot(page, `drawer-${size}`);
     }
+    for (const width of BETWEEN) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const [name, hash] of [['epics', `#/epics/${epic}`], ['milestones', `#/milestones/${milestone}`]] as const) {
+        await go(hash);
+        await checkFit(page, `${name} at ${width}`);
+        await inPage.locator('thead').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+        await shot(page, `${name}-${width}`);
+      }
+    }
     await page.setViewportSize(WIDE);
     await activity(`#/milestones/${milestone}`);
     await page.getByRole('button', { name: /^Workspace chat/ }).first().click();
@@ -331,7 +392,7 @@ async function main(): Promise<void> {
       await checkFit(page, `drawer and chat ${size}`, size === 'narrow');
       await shot(page, `drawer-chat-${size}`);
     }
-    console.log('Headings keep to one line and the page does not scroll sideways at 1280 and 640 px, with the drawer and the chat open too');
+    console.log('Headings keep to their cell and the page does not scroll sideways from 1280 to 640 px, with the drawer and the chat open too');
 
     await quitApp(app);
     launched = undefined;

@@ -12,6 +12,7 @@ import {
   errorPage,
   navigationAllowed,
   permissionAllowed,
+  regionLocale,
   serverEnv,
   userDataDir,
   windowOpenDecision,
@@ -155,4 +156,16 @@ test('AT-8 nativeTheme follows the choice: System stays system, High contrast is
   assert.equal(nativeThemeSource('light'), 'light');
   assert.equal(nativeThemeSource('dark'), 'dark');
   assert.equal(nativeThemeSource('contrast'), 'dark');
+});
+
+test('regionLocale: the region of Windows and macOS, and the date locale of Linux', () => {
+  const of = (platform: NodeJS.Platform, system: string, env: NodeJS.ProcessEnv = {}) => regionLocale({ platform, system, env });
+  assert.equal(of('win32', 'en-AU', { LANG: 'de_DE.UTF-8' }), 'en-AU', 'a shell variable says nothing on Windows');
+  assert.equal(of('darwin', 'en_GB'), 'en-GB');
+  assert.equal(of('linux', 'en-US', { LANG: 'en_US.UTF-8', LC_TIME: 'en_GB.UTF-8' }), 'en-GB');
+  assert.equal(of('linux', 'en-US', { LANG: 'en_US.UTF-8', LC_TIME: 'en_GB.UTF-8', LC_ALL: 'fr_FR.UTF-8' }), 'fr-FR');
+  assert.equal(of('linux', 'en-US', { LC_ALL: '', LC_TIME: '', LANG: 'de_AT@euro' }), 'de-AT');
+  for (const c of ['C', 'POSIX', 'C.UTF-8', 'c.utf8']) assert.equal(of('linux', 'en-US', { LC_TIME: c, LANG: 'en_GB.UTF-8' }), undefined, c);
+  assert.equal(of('linux', 'en-GB'), 'en-GB', 'with no variable set, what Chromium found');
+  for (const bad of ['', 'not a locale', '../..', 'en-GB --flag', 'x'.repeat(80)]) assert.equal(of('win32', bad), undefined, bad);
 });

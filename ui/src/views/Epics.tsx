@@ -6,6 +6,7 @@ import { ChatButton } from '../components/ChatButton.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
 import { DataTable } from '../components/DataTable.tsx';
 import { Loading, Nothing, Notice } from '../components/Notice.tsx';
+import { ShortDate } from '../components/ShortDate.tsx';
 import { ProgressBar } from '../components/ProgressBar.tsx';
 import { Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
 import { Button } from '../components/ui/button.tsx';
@@ -17,6 +18,7 @@ import { notifyChanged, useOnChanged } from '../changes.ts';
 import { canSelectChild, selectionNumber, toggleSelection } from '../lib/queue.ts';
 import type { ChatProps } from '../lib/chat.ts';
 import { stageLabel } from '../lib/format.ts';
+import { PILL_WRAPS, TITLE_GIVES } from '../lib/look.ts';
 import { epicHref } from '../lib/route.ts';
 import { useCurrentRoute } from '../useRoute.ts';
 import { epicColour } from '../lib/lanes.ts';
@@ -212,10 +214,11 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
                     </TableCell>
                     <TableCell><BeadLink id={c.id} row /></TableCell>
                     <TableCell><PriorityPill priority={c.priority} /></TableCell>
-                    <TableCell className="whitespace-normal">{c.title}</TableCell>
+                    <TableCell className="whitespace-normal"><div className={TITLE_GIVES}>{c.title}</div></TableCell>
                     <TableCell><Pill>{c.type}</Pill></TableCell>
-                    <TableCell><StatusPill card={c} /></TableCell>
+                    <TableCell className={PILL_WRAPS}><StatusPill card={c} /></TableCell>
                     <TableCell className="whitespace-nowrap">{stageLabel(c.stage)}</TableCell>
+                    <TableCell className="@max-[800px]:whitespace-normal"><ShortDate iso={c.createdAt} /></TableCell>
                     <TableCell>
                       <span className="inline-flex flex-wrap items-center gap-1">
                         {c.blockedBy.length ? c.blockedBy.map((x) => <BeadLink key={x} id={x} />) : <span className="text-xs text-muted-foreground">—</span>}

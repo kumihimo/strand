@@ -273,7 +273,7 @@ test('detail: relations, criteria, approval, comments, command', { skip }, async
   assert.deepEqual(e.relations.children, [ids.E1, ids.E2, ids.E3, ids.E4, ids.E5, ids.E6, ids.E7].sort());
 });
 
-test('cards carry labels without repo:, branch: and pr:, and updatedAt; detail carries version, acceptance and editable', { skip }, async () => {
+test('cards carry labels without repo:, branch: and pr:, updatedAt and createdAt; detail carries version, acceptance and editable', { skip }, async () => {
   const m = new Model(ctxWith());
   const { cards } = await m.board();
   const byId = new Map(cards.map((c) => [c.id, c]));
@@ -281,6 +281,11 @@ test('cards carry labels without repo:, branch: and pr:, and updatedAt; detail c
   assert.deepEqual(byId.get(ids.E6)!.labels, ['area:api']);
   assert.deepEqual(byId.get(ids.E2)!.labels, []);
   for (const c of cards) assert.match(c.updatedAt ?? '', /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, c.id);
+  const made = new Map((await new Beads(tracker).listAll()).map((b) => [b.id, b.created_at]));
+  for (const c of cards) {
+    assert.match(c.createdAt ?? '', /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, c.id);
+    assert.equal(c.createdAt, made.get(c.id), c.id);
+  }
   const d = await m.detail(ids.E6);
   assert.match(d.version, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ:[0-9a-f]{12}$/);
   assert.equal(d.version, beadVersion(await new Beads(tracker).show(ids.E6)));

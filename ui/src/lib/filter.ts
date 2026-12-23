@@ -50,7 +50,7 @@ export const NO_EPIC = '(none)';
 export const NO_MILESTONE = '(none)';
 
 /** What the Board's Sort select offers. */
-export const SORT_KEYS: readonly SortKey[] = ['priority', 'status', 'stage', 'type', 'updated', 'title'];
+export const SORT_KEYS: readonly SortKey[] = ['priority', 'status', 'stage', 'type', 'updated', 'created', 'title'];
 export { STAGE_ORDER, STATUS_ORDER };
 
 /* ---------- filtering ---------- */

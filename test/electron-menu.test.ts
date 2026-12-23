@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
+import { localeArgument } from '../electron/handoff.ts';
 import { readFileSync } from 'node:fs';
 import { COMMANDS, MAIN_COMMANDS, PAGE_COMMANDS, PAGE_MESSAGES, linkFor, mainCommandAllowed, menuTemplate, unloadPrompt, type Item } from '../electron/menu.ts';
 
@@ -142,5 +144,22 @@ test('AT-10 main takes exactly the four theme commands from the page and nothing
   }
   for (const c of ['theme-', 'theme-blue', 'theme-Dark', 'theme:dark', 'theme-dark ', 'theme', 'theme-system\n', ['theme-dark'], { theme: 'dark' }]) {
     assert.equal(mainCommandAllowed(c, { packaged: true }), false, JSON.stringify(c));
+  }
+});
+
+/** What the preload gives the page, run with this command line. */
+function exposed(argv: string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const electron = { contextBridge: { exposeInMainWorld: (k: string, v: unknown) => void (out[k] = v) }, ipcRenderer: { on: () => undefined, send: () => undefined } };
+  runInNewContext(readFileSync(new URL('../electron/preload.cjs', import.meta.url), 'utf8'), { require: () => electron, process: { argv }, Set });
+  return out;
+}
+
+test('the preload gives the page the menu bridge and the locale of the region as one string, and nothing else', () => {
+  const got = exposed(['electron', '--type=renderer', ...localeArgument('en-AU')]);
+  assert.deepEqual(Object.keys(got).sort(), ['strandLocale', 'strandMenu']);
+  assert.equal(got.strandLocale, 'en-AU');
+  for (const argv of [[], localeArgument(undefined), ['--strand-locale='], ['--strand-locale=<b>x</b>'], [`--strand-locale=${'a'.repeat(99)}`], ['x--strand-locale=en-AU']]) {
+    assert.deepEqual(Object.keys(exposed(['electron', ...argv])), ['strandMenu'], argv.join());
   }
 });

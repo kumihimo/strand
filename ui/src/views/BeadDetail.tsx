@@ -42,6 +42,7 @@ import {
   hasProseLines,
   requestChangesProblem,
 } from '../lib/detail.ts';
+import { localMinute } from '../lib/date.ts';
 import { stageLabel } from '../lib/format.ts';
 import { COMMENT_TABLE, SESSION_TABLE, sessionState, sortTable } from '../lib/tables.ts';
 import type { Drawer, Drawers } from '../lib/drawer.ts';
@@ -399,7 +400,7 @@ function BeadText({ d, tab, slot, onApproved, onError, onDirty }: { d: Detail; t
           <div className="mb-2">
             <h4 className={sectionHead}>
               Criteria
-              {d.planApprovedAt && <span className="normal-case"> · plan approved {d.planApprovedAt.replace('T', ' ').slice(0, 16)}</span>}
+              {d.planApprovedAt && <span className="normal-case"> · plan approved {localMinute(d.planApprovedAt)}</span>}
             </h4>
             {d.criteriaChanged && (
               <Notice kind="warning">The criteria no longer match the approved baseline. Claude should show you the change and ask before going on.</Notice>
@@ -549,7 +550,7 @@ function SessionTable({ sessions }: { sessions: Detail['sessions'] }) {
       {sortTable(SESSION_TABLE, sessions, sort).map((s) => (
         <TableRow key={s.sessionId}>
           <TableCell className="max-w-0 w-full truncate font-mono">{s.sessionId}</TableCell>
-          <TableCell className="text-muted-foreground">{s.startedAt.replace('T', ' ').slice(0, 16)}</TableCell>
+          <TableCell className="text-muted-foreground">{localMinute(s.startedAt)}</TableCell>
           <TableCell className={s.endedAt ? 'text-muted-foreground' : 'text-success'}>{sessionState(s)}</TableCell>
         </TableRow>
       ))}
@@ -609,7 +610,7 @@ function CommentTable({ comments }: { comments: Detail['comments'] }) {
     <DataTable table={COMMENT_TABLE} sort={sort} onSort={setSort} className="[&_td]:align-top">
       {sortTable(COMMENT_TABLE, comments, sort).map((c) => (
         <TableRow key={c.id}>
-          <TableCell className="text-muted-foreground whitespace-nowrap">{c.created_at.replace('T', ' ').slice(0, 16)}</TableCell>
+          <TableCell className="text-muted-foreground whitespace-nowrap">{localMinute(c.created_at)}</TableCell>
           <TableCell className="text-muted-foreground">{c.author}</TableCell>
           <TableCell className="whitespace-pre-wrap [overflow-wrap:anywhere]">{c.text}</TableCell>
         </TableRow>

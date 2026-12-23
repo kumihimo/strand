@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { localMinute } from '../ui/src/lib/date.ts';
 import type { TerminalInfo } from '../src/host/terminal-api.ts';
 import { chatTerminal, liveChats, releaseQuestion, resumeOptions } from '../ui/src/lib/chat.ts';
 import { liveBeadIds, sessionRows } from '../ui/src/lib/terminal.ts';
@@ -24,7 +25,7 @@ test('chatTerminal: the live one first, else the last ended one that is not hidd
 
 test('resumeOptions keeps the order and marks a session with no end', () => {
   const s = { sessionId: 'abcdef12-0000-4000-8000-000000000000', startedAt: '2026-12-07T10:05:00.000Z' };
-  assert.deepEqual(resumeOptions([{ ...s, endedAt: 'x' }, s]).map((r) => r.label), ['2026-12-07 10:05 · abcdef12', '2026-12-07 10:05 · abcdef12 (live elsewhere)']);
+  assert.deepEqual(resumeOptions([{ ...s, endedAt: 'x' }, s]).map((r) => r.label), [`${localMinute(s.startedAt)} · abcdef12`, `${localMinute(s.startedAt)} · abcdef12 (live elsewhere)`]);
 });
 
 test('releaseQuestion says so when a session looks live elsewhere', () => {

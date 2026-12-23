@@ -59,7 +59,7 @@ electron/        the desktop app's main process: main.ts (runs the cockpit serve
                  cookie, env, profile folder, navigation rules)
                  + quit.ts (pure, unit-tested: the order of a quit and its limits)
                  + menu.ts (pure, unit-tested: the macOS menu, command lists, unload prompts) + preload.cjs
-                 (fixed-name bridge both ways, ADR 0030) + icon.png + licences.ts (pure, unit-tested: Help >
+                 (fixed-name bridge both ways, ADR 0030, and the region's locale, ADR 0048) + icon.png + licences.ts (pure, unit-tested: Help >
                  Licences page and its navigation rules, ADR 0031)
 ui/src/          React app: views/, components/ (AppMenubar, AppSidebar, ChatPanel, TerminalPane, TerminalBoundary, EditBead, ViewControls,
                  DataTable (every table: its headings sort), IconButton (every button with only an icon, and Hint, the tooltip), Ask (`ask()`, the page's question before something is lost or ended), Notice (Notice, Nothing, Loading: a result, an empty list, waiting), useDiscard (a form asks before its unsaved text is lost; useDirty tells the page about that text), DiffTab, DiffCode (the lazy @pierre/diffs renderer), PaneEdge (the edge that sizes the drawer, the chat and the Edit sheet), ...),

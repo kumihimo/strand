@@ -9,6 +9,7 @@ import { ChatButton } from '../components/ChatButton.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
 import { DataTable } from '../components/DataTable.tsx';
 import { Loading, Nothing, Notice } from '../components/Notice.tsx';
+import { ShortDate } from '../components/ShortDate.tsx';
 import { ProgressBar } from '../components/ProgressBar.tsx';
 import { Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
 import { Button } from '../components/ui/button.tsx';
@@ -26,6 +27,7 @@ import { messageOf } from '../lib/errors.ts';
 import { stageLabel } from '../lib/format.ts';
 import { STAGE_ORDER } from '../lib/filter.ts';
 import { epicColour } from '../lib/lanes.ts';
+import { PILL_WRAPS, TITLE_GIVES } from '../lib/look.ts';
 import { addCandidates, dueText, newMilestoneProblems } from '../lib/milestones.ts';
 import { milestoneProgress } from '../lib/progress.ts';
 import { milestoneHref, parseRoute } from '../lib/route.ts';
@@ -171,11 +173,11 @@ function BeadRow({ c, onRemove, busy }: { c: BeadCard; onRemove: (pressed: HTMLE
       <TableCell><EpicDot epic={c.parent} /></TableCell>
       <TableCell><BeadLink id={c.id} row /></TableCell>
       <TableCell><PriorityPill priority={c.priority} /></TableCell>
-      <TableCell className="whitespace-normal">{c.title}</TableCell>
+      <TableCell className="whitespace-normal"><div className={TITLE_GIVES}>{c.title}</div></TableCell>
       <TableCell><Pill>{c.type}</Pill></TableCell>
-      {/* The widest cell: in a narrow window its pill may wrap, so Remove stays in view. */}
-      <TableCell className="max-[900px]:whitespace-normal max-[900px]:[&_[data-slot=badge]]:h-auto max-[900px]:[&_[data-slot=badge]]:whitespace-normal"><StatusPill card={c} /></TableCell>
+      <TableCell className={PILL_WRAPS}><StatusPill card={c} /></TableCell>
       <TableCell className="whitespace-nowrap">{stageLabel(c.stage)}</TableCell>
+      <TableCell className="@max-[800px]:whitespace-normal"><ShortDate iso={c.createdAt} /></TableCell>
       <TableCell>
         <Button type="button" variant="outline" size="xs" className="-my-0.5" disabled={busy} onClick={(e) => onRemove(e.currentTarget)} aria-label={`Remove ${c.id} from the milestone`}>
           Remove

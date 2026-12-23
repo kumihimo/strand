@@ -17,7 +17,7 @@ export function sortTable<T>(table: TableDef<T>, rows: readonly T[], sort: Sorti
 
 /* ---------- beads ---------- */
 
-export type CardSortKey = 'priority' | 'status' | 'stage' | 'type' | 'updated' | 'title' | 'id' | 'blockedBy' | 'queue' | 'epic';
+export type CardSortKey = 'priority' | 'status' | 'stage' | 'type' | 'updated' | 'created' | 'title' | 'id' | 'blockedBy' | 'queue' | 'epic';
 
 const CARD_ORDERS: Record<Exclude<CardSortKey, 'queue'>, Order<BeadCard>> = {
   priority: orderBy((c) => c.priority, compareNumbers),
@@ -25,6 +25,7 @@ const CARD_ORDERS: Record<Exclude<CardSortKey, 'queue'>, Order<BeadCard>> = {
   stage: orderBy((c) => c.stage, compareStage),
   type: orderBy((c) => c.type, compareText),
   updated: orderBy((c) => timeOf(c.updatedAt), compareNumbers),
+  created: orderBy((c) => timeOf(c.createdAt), compareNumbers),
   title: orderBy((c) => c.title, compareText),
   id: orderBy((c) => c.id, compareIds),
   blockedBy: orderBy((c) => c.blockedBy, compareIdLists),
@@ -42,19 +43,19 @@ const col = (key: CardSortKey, label: string, queue?: readonly string[]): Headin
 const URGENT_FIRST: Sorting = { by: 'priority', dir: 'asc' };
 
 /** What Epics can sort by: its headings, and Last updated, which only the Sort select offers. */
-export const EPIC_SORT_KEYS = ['priority', 'status', 'stage', 'type', 'updated', 'title', 'id', 'blockedBy', 'queue'] as const satisfies readonly CardSortKey[];
+export const EPIC_SORT_KEYS = ['priority', 'status', 'stage', 'type', 'updated', 'created', 'title', 'id', 'blockedBy', 'queue'] as const satisfies readonly CardSortKey[];
 
 /** An epic's children. The sort is part of the view (filter.ts), as the Sort select sets it too. */
 export const epicTable = (queue: readonly string[]): TableDef<BeadCard> => ({
   key: 'cockpit.epics.view',
-  columns: [col('queue', 'Queue', queue), col('id', 'Child'), col('priority', 'Prio'), col('title', 'Title'), col('type', 'Type'), col('status', 'Status'), col('stage', 'Stage'), col('blockedBy', 'Blocked by')],
+  columns: [col('queue', 'Queue', queue), col('id', 'Child'), col('priority', 'Prio'), col('title', 'Title'), col('type', 'Type'), col('status', 'Status'), col('stage', 'Stage'), col('created', 'Date created'), col('blockedBy', 'Blocked by')],
   sort: URGENT_FIRST,
   tie: byPriorityThenId,
 });
 
 export const MILESTONE_TABLE: TableDef<BeadCard> = {
   key: 'cockpit.milestones.sort',
-  columns: [col('epic', 'Epic'), col('id', 'Bead'), col('priority', 'Prio'), col('title', 'Title'), col('type', 'Type'), col('status', 'Status'), col('stage', 'Stage'), { key: 'remove', label: 'Remove', control: true }],
+  columns: [col('epic', 'Epic'), col('id', 'Bead'), col('priority', 'Prio'), col('title', 'Title'), col('type', 'Type'), col('status', 'Status'), col('stage', 'Stage'), col('created', 'Date created'), { key: 'remove', label: 'Remove', control: true }],
   sort: URGENT_FIRST,
   tie: byPriorityThenId,
 };

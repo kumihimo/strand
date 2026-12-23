@@ -101,6 +101,28 @@ export function userDataDir(appData: string, o: { packaged: boolean; env?: NodeJ
   return p.join(appData, o.packaged ? 'strand-desktop' : 'strand-desktop-dev');
 }
 
+/**
+ * The locale whose date format the reader chose (ADR 0048). The page's own is the display language, which can be another:
+ * Windows in US English with an Australian region. `system` is Electron's `app.getSystemLocale()`: the region on Windows
+ * and macOS. On Linux dates follow LC_ALL, else LC_TIME, else LANG, which Chromium does not look at one by one.
+ * Undefined, so the page keeps its default, for no locale (`C`) and for anything that is not one.
+ */
+export function regionLocale({ platform, system, env }: { platform: NodeJS.Platform; system: string; env: NodeJS.ProcessEnv }): string | undefined {
+  const raw = (platform === 'linux' && (env.LC_ALL || env.LC_TIME || env.LANG)) || system;
+  const tag = raw.replace(/[.@].*$/s, '').replaceAll('_', '-');
+  if (!tag || /^(c|posix)$/i.test(tag)) return undefined;
+  try {
+    return Intl.getCanonicalLocales(tag)[0];
+  } catch {
+    return undefined;
+  }
+}
+
+/** The renderer's command line argument the preload reads the locale from: a sandboxed preload has no other data at its start. */
+export function localeArgument(locale: string | undefined): string[] {
+  return locale === undefined ? [] : [`--strand-locale=${locale}`];
+}
+
 /** Title-bar heights match the header's in ui/src/layout.css. */
 const TITLE_BAR_HEIGHT = 44;
 

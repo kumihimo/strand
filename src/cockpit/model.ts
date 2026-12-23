@@ -45,6 +45,8 @@ export type BeadCard = {
   ciUnknown: boolean;
   branch?: string;
   pr?: { owner: string; repo: string; number: number; url?: string };
+  /** The bead's `created_at`. */
+  createdAt?: string;
   /** The bead's `updated_at`, for sorting. */
   updatedAt?: string;
   /** The milestone the bead is in: its `milestone:` label, when that names a milestone bead. */
@@ -615,6 +617,7 @@ export class Model {
         };
         const milestone = milestoneOf(b.labels);
         if (milestone && beads.get(milestone)?.issue_type === MILESTONE_TYPE) card.milestone = milestone;
+        if (b.created_at) card.createdAt = b.created_at;
         if (b.updated_at) card.updatedAt = b.updated_at;
         // One bead's failure must not break the board: show it in backlog with one warning.
         try {

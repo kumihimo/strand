@@ -42,6 +42,7 @@ const SORT_CASES: [SortKey, BeadCard[], string[]][] = [
   ['stage', [card({ id: 'a', stage: 'done' }), card({ id: 'b', stage: 'build' }), card({ id: 'c', stage: 'backlog' }), card({ id: 'd', stage: 'review' }), card({ id: 'e', stage: 'specify' }), card({ id: 'f', stage: 'verify' })], ['c', 'e', 'b', 'f', 'd', 'a']],
   ['type', [card({ id: 'a', type: 'task' }), card({ id: 'b', type: 'bug' }), card({ id: 'c', type: 'feature' })], ['b', 'c', 'a']],
   ['updated', [card({ id: 'a', updatedAt: '2026-03-02T10:00:00Z' }), card({ id: 'b', updatedAt: '2026-01-01T10:00:00Z' }), card({ id: 'c', updatedAt: '2026-02-01T10:00:00Z' })], ['b', 'c', 'a']],
+  ['created', [card({ id: 'a', createdAt: '2026-03-02T10:00:00Z' }), card({ id: 'b', createdAt: '2025-12-31T23:00:00Z' }), card({ id: 'c', createdAt: '2026-01-01T10:00:00Z' })], ['b', 'c', 'a']],
   ['title', [card({ id: 'a', title: 'Cherry' }), card({ id: 'b', title: 'apple' }), card({ id: 'c', title: 'Banana' })], ['b', 'c', 'a']],
 ];
 
@@ -69,6 +70,25 @@ test('a missing updatedAt sorts last in both directions', () => {
   const cs = [card({ id: 'a' }), card({ id: 'b', updatedAt: '2026-01-01T00:00:00Z' }), card({ id: 'c', updatedAt: '2026-02-01T00:00:00Z' })];
   assert.deepEqual(ids(applyCards(cs, view({ sort: 'updated', dir: 'asc' }))), ['b', 'c', 'a']);
   assert.deepEqual(ids(applyCards(cs, view({ sort: 'updated', dir: 'desc' }))), ['c', 'b', 'a']);
+});
+
+test('no date created, or a broken one, sorts last both ways; beads of the same moment go by priority, then id, both ways', () => {
+  const at = '2026-01-01T00:00:00Z';
+  const cs = [
+    card({ id: 'b-4', createdAt: 'soon' }), card({ id: 'b-10', createdAt: at }), card({ id: 'b-3' }), card({ id: 'b-9', createdAt: '2026-01-01T01:00:00+01:00' }),
+    card({ id: 'b-11', createdAt: at, priority: 0 }), card({ id: 'b-5', createdAt: '' }), card({ id: 'b-12', createdAt: '2026-02-01T00:00:00Z' }),
+  ];
+  for (const input of [cs, cs.toReversed()]) {
+    assert.deepEqual(ids(applyCards(input, view({ sort: 'created', dir: 'asc' }))), ['b-11', 'b-9', 'b-10', 'b-12', 'b-3', 'b-4', 'b-5']);
+    assert.deepEqual(ids(applyCards(input, view({ sort: 'created', dir: 'desc' }))), ['b-12', 'b-11', 'b-9', 'b-10', 'b-3', 'b-4', 'b-5']);
+  }
+});
+
+test('the Board sorts each column by date created, and a queue keeps its own order', () => {
+  const cs = [card({ id: 'a', createdAt: '2026-01-02T00:00:00Z' }), card({ id: 'b', createdAt: '2026-01-03T00:00:00Z' }), card({ id: 'q-1', createdAt: '2026-01-05T00:00:00Z' }), card({ id: 'q-2', createdAt: '2026-01-04T00:00:00Z' })];
+  const cols = boardColumns(cs, view({ sort: 'created', dir: 'desc' }), ['q-2', 'q-1']);
+  assert.deepEqual(ids(cols.find((c) => c.stage === 'backlog')!.shown), ['b', 'a']);
+  assert.deepEqual(ids(cols.find((c) => c.stage === 'queued')!.shown), ['q-2', 'q-1']);
 });
 
 test('an unknown status or stage value sorts after the known ones', () => {

@@ -16,6 +16,7 @@ import { loadSnapshot } from '../core/snapshot.ts';
 import { PLUGIN_ROOT } from '../core/vendor.ts';
 import { HostTerminals, type CockpitTerminals } from '../host/client.ts';
 import { oneLine } from '../host/terminal-api.ts';
+import { localMinute } from '../../ui/src/lib/date.ts';
 import type { Data, Effect, Event, Opened } from './state.ts';
 
 type Write = Extract<Effect, { do: 'approve' | 'changes' | 'create' | 'start' }>;
@@ -68,7 +69,7 @@ export function createSource(ctx: Ctx, host: Host = hostOf(ctx), model: Model = 
         lines: [
           'It runs in another terminal, or was killed there. Two sessions on one bead get in each other\'s way.',
           '',
-          ...live.map((x) => `${x.startedAt.replace('T', ' ').slice(0, 16)}  ${x.sessionId}`),
+          ...live.map((x) => `${localMinute(x.startedAt)}  ${x.sessionId}`),
         ],
         yes: 'start here anyway',
         effect: { ...e, sure: true },

@@ -1,6 +1,7 @@
 // What the TUI shows: the state as lines. Pure. How beads are grouped, ordered and worded comes from the cockpit's own
 // modules (ui/src/lib), so the two never disagree.
 import type { BeadCard, Epic, Milestone } from '../cockpit/model.ts';
+import { localMinute } from '../../ui/src/lib/date.ts';
 import { COLUMNS, approveState, criteriaRows, hasProseLines, newestFirst, prRef, relationGroups } from '../../ui/src/lib/detail.ts';
 import { STAGE_ORDER, applyEpics, boardColumns } from '../../ui/src/lib/filter.ts';
 import { sessionLight, stageLabel, statusPill, wipState } from '../../ui/src/lib/format.ts';
@@ -46,7 +47,6 @@ function messageLines(s: State): Line[] {
 }
 
 const dim = (t: string): Span => [t, 'dim'];
-const day = (iso: string): string => iso.replace('T', ' ').slice(0, 16);
 const clock = (ms: number): string => new Date(ms).toLocaleTimeString('en-GB');
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
@@ -202,7 +202,7 @@ export function detailLines(s: State): Line[] {
       return out;
     }
     case 'criteria': {
-      if (d.planApprovedAt) out.push([dim(`Plan approved ${day(d.planApprovedAt)}`)], []);
+      if (d.planApprovedAt) out.push([dim(`Plan approved ${localMinute(d.planApprovedAt)}`)], []);
       if (d.criteriaChanged) out.push(...told('The criteria no longer match the approved baseline. Claude should show you the change and ask before going on.', s.cols, 'warn'), []);
       const rows = criteriaRows(d.criteria);
       // Before approval the criteria may be free text: show it as typed.
@@ -237,10 +237,10 @@ export function detailLines(s: State): Line[] {
       if (terminals.some((t) => t.beadId === d.id && !t.exited)) out.push([['A session runs in the desktop app.', 'good']]);
       else if (liveElsewhere(d, terminals, d.id)) out.push(...told('The tracker lists a live session for this bead that is not in the desktop app.', s.cols, 'warn'));
       if (d.sessions.length === 0) out.push([dim('No sessions recorded.')]);
-      for (const x of [...d.sessions].reverse()) out.push([`${day(x.startedAt)} `, dim(x.sessionId), ' ', x.endedAt ? dim(x.archived ? 'archived' : 'ended') : ['live', 'good']]);
+      for (const x of [...d.sessions].reverse()) out.push([`${localMinute(x.startedAt)} `, dim(x.sessionId), ' ', x.endedAt ? dim(x.archived ? 'archived' : 'ended') : ['live', 'good']]);
       out.push([], [['Comments', 'head']]);
       if (d.comments.length === 0) out.push([dim('No comments yet.')]);
-      for (const c of newestFirst(d.comments)) out.push([dim(`${day(c.created_at)} ${c.author}`)], ...para(c.text, s.cols, 2));
+      for (const c of newestFirst(d.comments)) out.push([dim(`${localMinute(c.created_at)} ${c.author}`)], ...para(c.text, s.cols, 2));
       return out;
     }
   }

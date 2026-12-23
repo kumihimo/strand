@@ -51,6 +51,7 @@ const SORT_LABELS: Record<SortKey, string> = {
   stage: 'Stage',
   type: 'Type',
   updated: 'Last updated',
+  created: 'Date created',
   title: 'Title',
   id: 'Child',
   blockedBy: 'Blocked by',

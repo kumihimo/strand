@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { knownLocale, localMinute, shortDate } from '../ui/src/lib/date.ts';
 import { columnsFor, extraPills, SESSION_LEGEND, sessionLight, stageLabel, statusPill, wipState } from '../ui/src/lib/format.ts';
 import type { BeadCard } from '../src/cockpit/model.ts';
 
@@ -200,4 +201,82 @@ test('errorFromResponse maps statuses and bodies', () => {
   const net = errorFromResponse(0, 'fetch failed');
   assert.equal(net.status, 0);
   assert.match(net.message, /Cannot reach the cockpit server: fetch failed/);
+});
+
+/* ---------- dates ---------- */
+
+/** Versions of the locale data differ in the kind of space before PM. */
+const inPlace = (iso: string | undefined, locale: string, timeZone: string, now = '2026-06-15T12:00:00Z') => {
+  const d = shortDate(iso, { locale, timeZone, now: new Date(now) });
+  return d && { text: d.text, full: d.full.replace(/\s/g, ' ') };
+};
+
+test('a date is short and in the format of the reader; the full one has the year and the time', () => {
+  const gb = inPlace('2026-03-04T15:05:00Z', 'en-GB', 'UTC')!;
+  assert.equal(gb.text, '4 Mar');
+  assert.match(gb.full, /^Wednesday,? 4 March 2026.* 15:05$/);
+  const us = inPlace('2026-03-04T15:05:00Z', 'en-US', 'UTC')!;
+  assert.equal(us.text, 'Mar 4');
+  assert.match(us.full, /^Wednesday, March 4, 2026.* 3:05 PM$/);
+  assert.match(inPlace('2026-03-04T15:05:00Z', 'de-DE', 'UTC')!.text, /^4\. März?$/);
+});
+
+test('a date has its year when that is not the current one', () => {
+  assert.equal(inPlace('2025-12-22T10:00:00Z', 'en-GB', 'UTC')!.text, '22 Dec 2025');
+  assert.equal(inPlace('2025-12-22T10:00:00Z', 'en-US', 'UTC')!.text, 'Dec 22, 2025');
+  assert.equal(inPlace('2027-01-01T00:00:00Z', 'en-GB', 'UTC')!.text, '1 Jan 2027');
+});
+
+test('a date is the day it was where the reader is, and so is the year', () => {
+  const late = '2026-03-04T23:30:00Z';
+  assert.deepEqual(['America/New_York', 'UTC', 'Asia/Tokyo'].map((z) => inPlace(late, 'en-GB', z)!.text), ['4 Mar', '4 Mar', '5 Mar']);
+  assert.match(inPlace(late, 'en-GB', 'Asia/Tokyo')!.full, /^Thursday,? 5 March 2026.* 08:30$/);
+  const newYear = '2025-12-31T23:30:00Z';
+  assert.equal(inPlace(newYear, 'en-GB', 'UTC')!.text, '31 Dec 2025');
+  assert.equal(inPlace(newYear, 'en-GB', 'Asia/Tokyo')!.text, '1 Jan');
+  // The current year is the one where the reader is, too.
+  assert.equal(inPlace('2026-01-01T12:00:00Z', 'en-GB', 'America/New_York', '2026-01-01T03:00:00Z')!.text, '1 Jan 2026');
+});
+
+test('no date, or one that does not parse, is no text', () => {
+  for (const iso of [undefined, '', 'soon', '2026-13-45T00:00:00Z']) assert.equal(shortDate(iso), undefined, String(iso));
+});
+
+test('by default a date is in the locale and time zone of the machine', () => {
+  const now = new Date();
+  assert.equal(shortDate(now.toISOString())!.text, now.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }));
+});
+
+test('a moment to the minute is in the time zone of the reader, year first', () => {
+  const late = '2026-03-04T23:30:59.123Z';
+  assert.deepEqual(['America/New_York', 'UTC', 'Asia/Tokyo'].map((z) => localMinute(late, z)), ['2026-03-04 18:30', '2026-03-04 23:30', '2026-03-05 08:30']);
+  assert.equal(localMinute('2026-01-01T00:05:00Z', 'UTC'), '2026-01-01 00:05', 'midnight is 00, not 24');
+  const d = new Date(late);
+  const p = (n: number) => String(n).padStart(2, '0');
+  assert.equal(localMinute(late), `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`, 'the zone of the machine by default');
+  assert.equal(localMinute('soon'), 'soon', 'what does not parse is shown as it is');
+});
+
+test('a locale from outside is used when it is one, else none', () => {
+  for (const [raw, want] of [['en-AU', 'en-AU'], ['fi-FI', 'fi-FI'], ['en-gb', 'en-GB'], [undefined, undefined], [null, undefined], ['', undefined], ['en_GB', undefined], ['not a locale', undefined], ['xx-YY', undefined], [42, undefined], [['en-GB'], undefined], [{}, undefined]] as const) {
+    assert.equal(knownLocale(raw), want, JSON.stringify(raw));
+  }
+});
+
+test('dates share their formatters: many rows make few', () => {
+  const real = Intl.DateTimeFormat;
+  let made = 0;
+  Intl.DateTimeFormat = new Proxy(real, { construct: (t, args: ConstructorParameters<typeof real>) => (made++, new t(...args)) });
+  try {
+    for (let i = 0; i < 200; i++) {
+      const iso = new Date(Date.UTC(2025, 0, 1 + i * 3)).toISOString();
+      shortDate(iso, { locale: 'nl-NL', timeZone: 'Europe/Amsterdam' });
+      localMinute(iso, 'Europe/Amsterdam');
+    }
+  } finally {
+    Intl.DateTimeFormat = real;
+  }
+  assert.ok(made <= 5, `${made} formatters`);
+  // Another locale or zone is another formatter.
+  assert.notEqual(shortDate('2020-03-04T23:30:00Z', { locale: 'nl-NL', timeZone: 'Asia/Tokyo' })!.text, shortDate('2020-03-04T23:30:00Z', { locale: 'nl-NL', timeZone: 'UTC' })!.text);
 });

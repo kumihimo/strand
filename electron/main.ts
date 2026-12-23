@@ -16,9 +16,11 @@ import {
   cookieDetails,
   devUiOrigin,
   errorPage,
+  localeArgument,
   nativeThemeSource,
   navigationAllowed,
   permissionAllowed,
+  regionLocale,
   serverEnv,
   titleBarOverlay,
   userDataDir,
@@ -105,6 +107,8 @@ function createWindow(): BrowserWindow {
       webviewTag: false,
       // Menu messages to the page, and a fixed set of window actions from it (ADR 0030).
       preload: path.join(APP_ROOT, 'electron', 'preload.cjs'),
+      // How the reader writes dates (ADR 0048).
+      additionalArguments: localeArgument(regionLocale({ platform: process.platform, system: app.getSystemLocale(), env: process.env })),
     },
   });
   const wc = w.webContents;

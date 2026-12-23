@@ -87,8 +87,8 @@ const comment = (id: string, o: Partial<Comment> = {}): Comment => ({ id, author
 
 /** Two rows that differ in every column, the first one smaller in each. */
 const CARDS: [BeadCard, BeadCard] = [
-  card({ id: 'b-2', title: 'Apple', type: 'bug', priority: 0, status: 'in_progress', stage: 'backlog', parent: 'e-2', blockedBy: ['b-8'] }),
-  card({ id: 'b-10', title: 'Pear', type: 'task', priority: 3, status: 'closed', stage: 'done', parent: 'e-10', blockedBy: ['b-9'] }),
+  card({ id: 'b-2', title: 'Apple', type: 'bug', priority: 0, status: 'in_progress', stage: 'backlog', parent: 'e-2', blockedBy: ['b-8'], createdAt: '2025-12-31T23:59:59Z' }),
+  card({ id: 'b-10', title: 'Pear', type: 'task', priority: 3, status: 'closed', stage: 'done', parent: 'e-10', blockedBy: ['b-9'], createdAt: '2026-01-01T00:00:00Z' }),
 ];
 const sorts = <T>(name: string, table: TableDef<T>, rows: [T, T], skip: string[] = []) => {
   for (const c of table.columns) {
@@ -224,6 +224,21 @@ test('Epics keeps a sort by a heading that the Board does not have; on the Board
   const board = readStoredView('k', s);
   assert.deepEqual([board.sort, board.text], ['priority', 'x']);
   assert.ok(!SORT_KEYS.includes('blockedBy'));
+});
+
+test('a sort by date created is kept on the Board, Epics and Milestones; a version that does not know it uses its default', () => {
+  const s = memory();
+  writeStoredView('board', { ...DEFAULT_VIEW, sort: 'created', dir: 'desc', text: 'x' }, s);
+  for (const keys of [undefined, EPIC_SORT_KEYS]) {
+    const v = readStoredView('board', s, keys);
+    assert.deepEqual([v.sort, v.dir, v.text], ['created', 'desc', 'x']);
+  }
+  writeStoredSort(MILESTONE_TABLE, { by: 'created', dir: 'desc' }, s);
+  assert.deepEqual(readStoredSort(MILESTONE_TABLE, s), { by: 'created', dir: 'desc' });
+  const older = readStoredView('board', s, SORT_KEYS.filter((k) => k !== 'created'));
+  assert.deepEqual([older.sort, older.text], ['priority', 'x']);
+  const olderTable = { ...MILESTONE_TABLE, columns: MILESTONE_TABLE.columns.filter((c) => c.key !== 'created') };
+  assert.deepEqual(readStoredSort(olderTable, s), MILESTONE_TABLE.sort);
 });
 
 /* ---------- no table without sorting ---------- */

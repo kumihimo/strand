@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { localMinute } from '../ui/src/lib/date.ts';
 import { readFileSync } from 'node:fs';
 import { contrast, hexToRgb, tokenBlock } from './fixtures/oklch.ts';
 import type { BeadDetail } from '../src/cockpit/model.ts';
@@ -88,7 +89,7 @@ test('resume lists the sessions newest first, at most five, skipping malformed i
   ];
   const r = sessionButtons(detail({ sessions }), [], true).resume;
   assert.deepEqual(r.map((x) => x.sessionId), [SID(7), SID(6), SID(5), SID(4), SID(3)]);
-  assert.match(r[1]!.label, /2026-11-06 10:00/);
+  assert.ok(r[1]!.label.startsWith(`${localMinute('2026-11-06T10:00:00.000Z')} · `), r[1]!.label);
   assert.ok(r[1]!.label.includes(SID(6).slice(0, 8)));
   // The tracker lists SID(7) as live and no cockpit terminal runs it: it is marked.
   assert.ok(r[0]!.label.endsWith(' (live elsewhere)'), r[0]!.label);

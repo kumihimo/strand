@@ -1,4 +1,5 @@
-// The window's preload (ADR 0030). Sandboxed, with context isolation. It gives the page two things only:
+// The window's preload (ADR 0030). Sandboxed, with context isolation. It gives the page two objects only.
+// strandLocale is one string, the locale of the reader's region (ADR 0048), or absent. strandMenu has two functions:
 // onCommand, which receives fixed names from main (ALLOWED), and run, which asks main for one of a fixed set of
 // window actions (RUN). Main checks every run name again. The lists repeat PAGE_MESSAGES and MAIN_COMMANDS in
 // electron/menu.ts (a sandboxed preload cannot import it); test/electron-menu.test.ts checks they agree.
@@ -30,3 +31,8 @@ contextBridge.exposeInMainWorld('strandMenu', {
     if (typeof name === 'string' && RUN.includes(name)) ipcRenderer.send('strand:run', name);
   },
 });
+
+const LOCALE = '--strand-locale=';
+const locale = process.argv.find((a) => a.startsWith(LOCALE))?.slice(LOCALE.length);
+// The page checks that it is a locale it knows; here it only has to look like one.
+if (locale && /^[A-Za-z0-9-]{2,35}$/.test(locale)) contextBridge.exposeInMainWorld('strandLocale', locale);
