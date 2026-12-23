@@ -13,7 +13,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import type { Page } from 'playwright-core';
+import type { ElectronApplication, Page } from 'playwright-core';
 import { LEAVE_DRAFT } from '../../ui/src/lib/route.ts';
 import { readHostFile } from '../../src/host/hostfile.ts';
 import { hostDir, hostFile } from '../../src/host/paths.ts';
@@ -42,6 +42,19 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.evaluate(() => void document.documentElement.classList.remove('dark'));
   await page.setViewportSize(WIDE);
   await page.waitForTimeout(300);
+}
+
+/** One screenshot in each theme, of the window as it is now: quick, for words that go again. */
+async function shotNow(page: Page, name: string): Promise<void> {
+  const dir = process.env.STRAND_E2E_SHOTS;
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  for (const theme of ['light', 'dark', 'dark contrast']) {
+    await page.evaluate((t) => void (document.documentElement.className = t), theme);
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(dir, `${name}-${theme.split(' ').at(-1)}.png`) });
+  }
+  await page.evaluate(() => void (document.documentElement.className = 'light'));
 }
 
 const drawer = (page: Page, id: string) => page.locator(`section.detail[aria-label^="Bead ${id}:"]`);
@@ -142,7 +155,7 @@ async function checkPage(page: Page, view: PageName): Promise<void> {
   console.log(`AT-1, AT-2 ${view}: ${id} opens over the page and is marked; scroll ${top}, filter and ticks stay; the last row clears the drawer; closing puts focus back`);
 }
 
-type Ctx = { page: Page; dialogs: string[]; answer: (yes: boolean) => void; epic: string; build: string; specify: string; blocked: string; milestone: string };
+type Ctx = { app: ElectronApplication; page: Page; dialogs: string[]; answer: (yes: boolean) => void; epic: string; build: string; specify: string; blocked: string; milestone: string; long: string };
 
 /** What a review found: each runs on its own, and all that fail are named. */
 async function checkDetails(c: Ctx): Promise<void> {
@@ -383,7 +396,205 @@ async function checkDetails(c: Ctx): Promise<void> {
     await page.getByRole('button', { name: 'Close the chat panel' }).click();
     return `the drawer is a named region, opening it is announced, F6 goes ${order.join(', ')}, and a terminal keeps F6`;
   });
+
+  await check('a press on the id copies it', () => checkCopy(c, go));
   if (failed.length) fail(`${failed.length} failed:\n${failed.join('\n')}`);
+}
+
+/** The id of the bead: in the bar, as a pill in the details, and on the strip of folded details. */
+async function checkCopy({ app, page, build, blocked, long }: Ctx, go: (h: string, bead?: string) => Promise<void>): Promise<string> {
+  const FAILED = 'Could not copy. The id is selected: press Ctrl+C or ⌘C.';
+  const held = () => app.evaluate(({ clipboard }) => clipboard.readText());
+  const put = (text: string) => app.evaluate(({ clipboard }, t) => clipboard.writeText(t), text);
+  const ids = (id: string) => drawer(page, id).getByRole('button', { name: `Copy ${id}`, exact: true });
+  const bar = (id: string) => page.locator('.panelbar').getByRole('button', { name: `Copy ${id}`, exact: true });
+  const tip = page.locator('[data-slot="tooltip-content"]');
+  /** What is on screen in the tooltip, without the copy of it that Radix keeps for a screen reader. */
+  const shown = () => tip.evaluateAll((els) => els.map((e) => [...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('')));
+  const status = () => page.locator('.detail .copyid + [role="status"]').evaluateAll((els) => els.map((e) => e.textContent).filter(Boolean));
+  const says = (what: string, want: string) =>
+    until(what, 3_000, async () => ((await shown()).join('|') === want && (await status()).join('|') === want ? true : undefined)).catch(async () => fail(`${what}: the tooltip reads "${(await shown()).join('|')}" and the live region "${(await status()).join('|')}", not "${want}"`));
+  const quiet = (what: string) => until(what, 4_000, async () => ((await status()).length || (await shown()).some((t) => !t.startsWith('Copy ')) ? undefined : true)).catch(async () => fail(`${what}: it still says ${JSON.stringify([await shown(), await status()])}`));
+  const places = () => page.evaluate(() => JSON.stringify([...document.querySelectorAll('.panelbar, .panelbar *, .detail .left > :first-child *')].filter((e) => !e.closest('[role="status"]')).map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })));
+  const copies = async (what: string, id: string, press: () => Promise<void>) => {
+    await put('before');
+    await press();
+    await says(what, 'Copied');
+    // "Copied" can be the one before it.
+    await until(what, 3_000, async () => ((await held()) === id ? true : undefined)).catch(async () => fail(`${what}: the clipboard holds ${JSON.stringify(await held())}, not ${id}`));
+  };
+  const away = () => page.mouse.move(900, 100);
+  /** The tooltips that can be seen. */
+  const drawn = () => tip.evaluateAll((els) => els.filter((e) => getComputedStyle(e).visibility === 'visible' && getComputedStyle(e).display !== 'none').map((e) => e.firstChild!.textContent));
+  const undrawn = async (what: string) => {
+    for (let i = 0; i < 8; i++) {
+      const d = await drawn();
+      if (d.some((t) => !t!.startsWith('Hide') && !t!.startsWith('Show'))) fail(`${what}: "${d.join()}" is drawn for an id that is not on screen`);
+      await page.waitForTimeout(100);
+    }
+  };
+  const refuse = (after: number) => page.evaluate((ms) => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => new Promise((_, no) => setTimeout(() => no(new Error('denied')), ms)) } }), after);
+  const mend = () => page.evaluate(() => void delete (navigator as unknown as { clipboard?: unknown }).clipboard);
+  const selection = () => page.evaluate(() => String(getSelection()));
+
+  await go(`#/board?bead=${build}`, build);
+  await away();
+  if ((await ids(build).count()) !== 2) fail(`${await ids(build).count()} buttons copy the id, not the bar's and the pill`);
+  if ((await page.locator('.detail .copyid + [role="status"][class~="sr-only"]').count()) !== 2) fail('the live region is not there before a copy');
+  const look = () => bar(build).evaluate((e) => { const s = getComputedStyle(e); return { cursor: s.cursor, bg: s.backgroundColor, tag: e.tagName, high: e.getBoundingClientRect().height }; });
+  const rest = await look();
+  await bar(build).hover();
+  await until('the hover', 3_000, async () => ((await look()).bg !== rest.bg ? true : undefined)).catch(() => fail('the hover changes nothing'));
+  if (rest.cursor !== 'pointer' || rest.tag !== 'BUTTON' || rest.high < 24) fail(`the id is ${JSON.stringify(rest)}`);
+  await until('the tooltip', 3_000, async () => ((await shown()).join() === `Copy ${build}` ? true : undefined)).catch(async () => fail(`the tooltip reads "${(await shown()).join()}"`));
+  await away();
+  await page.waitForTimeout(400);
+  const before = await places();
+  await put('before');
+  await bar(build).click();
+  await says('a click in the bar', 'Copied');
+  await away();
+  if ((await shown()).join() !== 'Copied') fail('"Copied" goes with the pointer');
+  if ((await places()) !== before) fail('the bar or the pills moved while it said Copied');
+  await shotNow(page, 'copied');
+  if ((await held()) !== build) fail(`the clipboard holds ${JSON.stringify(await held())}, not ${build}`);
+  await quiet('after two seconds');
+  await copies('a click on the pill', build, () => ids(build).nth(1).click());
+  await away();
+  await quiet('the pill, after two seconds');
+
+  // Enter and Space, one soon after the other: each is said.
+  await page.locator('.detail').focus();
+  await page.keyboard.press('Tab');
+  if (!(await bar(build).evaluate((e) => e === document.activeElement && e.matches(':focus-visible')))) fail('Tab in the drawer does not go to the id first');
+  await shotNow(page, 'copy-focus');
+  await page.evaluate(() => {
+    const w = window as unknown as { said: string[] };
+    w.said = [];
+    for (const r of document.querySelectorAll('.detail .copyid + [role="status"]')) new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => w.said.push(n.textContent!)))).observe(r, { childList: true, subtree: true, characterData: true });
+  });
+  await copies('Enter', build, () => page.keyboard.press('Enter'));
+  await copies('Space', build, () => page.keyboard.press('Space'));
+  await until('the second one said', 2_000, async () => ((await page.evaluate(() => (window as unknown as { said: string[] }).said.join())) === 'Copied,Copied' ? true : undefined)).catch(() => fail('a second copy is not said again'));
+  if (!(await bar(build).evaluate((e) => e === document.activeElement))) fail('a copy moved the focus');
+  // Escape takes the words away and leaves the drawer.
+  await page.keyboard.press('Escape');
+  await quiet('Escape');
+  if (!(await drawer(page, build).isVisible())) fail('Escape closed the drawer');
+
+  // A hand is not still: a press that moves a little copies too, wherever it is on the id, and selects nothing.
+  const box = (await bar(build).locator('span').boundingBox())!;
+  const slip = async (from: number, by: number) => {
+    await page.mouse.move(box.x + box.width * from, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * from + by, box.y + box.height / 2, { steps: 3 });
+    await page.mouse.up();
+  };
+  for (const by of [3, 6, -6]) {
+    for (const from of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+      await copies(`a press at ${from} of the id that moves ${by} px`, build, () => slip(from, by));
+      const part = await page.evaluate(() => String(getSelection()));
+      if (part) fail(`a press that moves ${by} px selects "${part}"`);
+    }
+  }
+  await away();
+  await quiet('after those');
+
+  // The details folded: the strip has the id too.
+  await copies('the pill before it is hidden', build, () => ids(build).nth(1).click());
+  await page.getByRole('button', { name: 'Hide details' }).click();
+  await undrawn('Hide details');
+  if ((await status()).length) fail('a hidden pill still says Copied');
+  await copies('a click on the strip', build, () => page.locator('.strip .copyid').click());
+  await away();
+  await shotNow(page, 'copied-strip');
+  await quiet('the strip, after two seconds');
+  await page.getByRole('button', { name: 'Show details' }).click();
+  // The whole drawer folded.
+  await page.locator('.panelbar').getByRole('button', { name: 'Collapse', exact: true }).click();
+  await copies('a click in the folded drawer', build, () => bar(build).click());
+  await page.locator('.panelbar').getByRole('button', { name: 'Expand', exact: true }).click();
+
+  // Too narrow for the bar's id: it goes while it says Copied.
+  await copies('the bar before it is narrow', build, () => bar(build).click());
+  await page.setViewportSize({ width: 370, height: 800 });
+  await bar(build).waitFor({ state: 'hidden', timeout: 3_000 });
+  await undrawn('a narrow bar');
+  await page.setViewportSize(WIDE);
+  await page.waitForTimeout(300);
+  await quiet('the narrow bar');
+
+  // The next bead has nothing of it.
+  await copies('before the next bead', build, () => bar(build).click());
+  await page.evaluate((h) => void (location.hash = h), `#/board?bead=${blocked}`);
+  await drawer(page, blocked).waitFor();
+  if ((await status()).length || (await shown()).includes('Copied')) fail('the next bead says Copied');
+  await quiet('the next bead');
+
+  // A clipboard that refuses, and none at all.
+  for (const [how, value] of [['refuses', 'refuse'], ['is missing', 'none']] as const) {
+    await put('before');
+    await page.evaluate((v) => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: v === 'none' ? undefined : { writeText: () => Promise.reject(new Error('denied')) } }), value);
+    await bar(blocked).click();
+    await says(`a clipboard that ${how}`, FAILED);
+    if ((await held()) !== 'before') fail(`a clipboard that ${how} now holds ${await held()}`);
+    if (value === 'refuse') await shotNow(page, 'copy-failed');
+    await away();
+    await page.waitForTimeout(2_500);
+    await says(`a clipboard that ${how}, later`, FAILED);
+if ((await selection()) !== blocked) fail(`selected: ${await selection()}`);
+    await page.keyboard.press('Control+C');
+    await until('Ctrl+C', 3_000, async () => ((await held()) === blocked ? true : undefined)).catch(async () => fail(`Ctrl+C after a failure copied ${JSON.stringify(await held())}`));
+    await mend();
+    // The id is still selected, and a press copies again.
+    await copies(`after it ${how}`, blocked, () => bar(blocked).click());
+    await quiet('that one');
+  }
+
+  // What the failure says is true after a double click and a press that moves too.
+  await refuse(0);
+  await bar(blocked).dblclick();
+  await says('a double click that fails', FAILED);
+  await page.waitForTimeout(300);
+  if ((await selection()) !== blocked) fail(`after a double click "${await selection()}" is selected`);
+  await slip(0.3, 6);
+  await page.waitForTimeout(300);
+  await says('a press on the selected id that moves', FAILED);
+  if ((await selection()) !== blocked) fail(`after a press that moves "${await selection()}" is selected`);
+  // A failure that comes late takes nothing from what has the focus by then.
+  await page.locator('.pagecol > main').focus();
+  await quiet('the focus elsewhere');
+  await refuse(600);
+  await bar(blocked).click();
+  const field = page.getByRole('searchbox', { name: 'Filter by id or title' });
+  await field.fill('export');
+  await field.selectText();
+  await page.waitForTimeout(1_000);
+  await page.keyboard.type('demo');
+  if ((await field.inputValue()) !== 'demo') fail(`a late failure took the selection from the filter: it reads "${await field.inputValue()}"`);
+  if ((await status()).length) fail('a late failure speaks of an id that is not selected');
+  await field.fill('');
+  await mend();
+
+  // A long id at 640 px is cut on screen only. Its tooltip has all of it.
+  await go(`#/board?bead=${long}`, long);
+  await page.setViewportSize(NARROW);
+  await page.waitForTimeout(300);
+  await expectWindowFit(page, 'a long id at 640 px');
+  await bar(long).hover();
+  await until('the tooltip of a long id', 3_000, async () => ((await shown()).join() === `Copy ${long}` ? true : undefined));
+  const over = await tip.first().evaluate((e) => {
+    const text = document.createRange();
+    text.selectNodeContents(e.firstChild!);
+    return text.getBoundingClientRect().right - e.getBoundingClientRect().right;
+  });
+  await shotNow(page, 'long-hint');
+  if (over > 0) fail(`a long id runs ${Math.round(over)} px out of its tooltip`);
+  await copies('a long id at 640 px', long, () => bar(long).click());
+  await shotNow(page, 'copied-long');
+  await quiet('the long id');
+  await copies('its pill', long, () => ids(long).nth(1).click());
+  return 'by click, Enter and Space, from the bar, the pill and the strip; Copied is said each time and goes; a failure says so and leaves the id selected';
 }
 
 async function expectOne(dialogs: string[], what: string): Promise<void> {
@@ -422,6 +633,9 @@ async function main(): Promise<void> {
     const tracker = path.join(s.ws, 'tracker');
     const bd = (...args: string[]) => run('bd', args, s.env, tracker);
     for (let i = 1; i <= 24; i++) await bd('create', `Filler card ${i}`, '--type', 'task', '--priority', '3', '--parent', epic);
+    // As long as an id can be.
+    const long = `${epic.slice(0, epic.lastIndexOf('-'))}-`.padEnd(64, 'long');
+    await bd('create', 'A long id', '--type', 'task', '--id', long);
 
     launched = await launchApp(electron, s.env, [ROOT]);
     const { app, page } = launched;
@@ -501,6 +715,12 @@ async function main(): Promise<void> {
     await shows(page, 'KEY-1b');
     if ((await screen(page, '.chatpane')).split('KEY-1b').length !== 2) fail('Escape in the bead reached the chat');
     if (!(await drawer(page, build).isVisible()) || !(await chat.isVisible())) fail('Escape closed a pane');
+    // Also right after a copy.
+    await page.locator('.panelbar').getByRole('button', { name: `Copy ${build}`, exact: true }).click();
+    await page.locator('.detail [role="status"]', { hasText: /^Copied$/ }).waitFor({ state: 'attached', timeout: 3_000 });
+    await page.locator('.pagecol .xterm textarea').focus();
+    await page.keyboard.press('Escape');
+    await until('Escape in the terminal after a copy', 5_000, async () => ((await screen(page)).split('KEY-1b').length === 3 ? true : undefined));
     await page.keyboard.press('Control+Shift+F6');
     if (!(await page.evaluate(() => !!document.activeElement?.closest('.pagecol .session')))) fail('Ctrl+Shift+F6 left the bead for another pane');
     for (const [name, size] of [['1280', WIDE], ['1000', { width: 1000, height: 800 }]] as const) {
@@ -669,7 +889,7 @@ async function main(): Promise<void> {
     await expectAsked('closing with yes');
     console.log(`AT-5: closing, another bead, back and forward ask, and No keeps the draft and the history; another page keeps the draft; reload asks "${asked.join()}"`);
 
-    await checkDetails({ page, dialogs, answer: (yes) => (answer = yes), epic, build, specify, blocked, milestone });
+    await checkDetails({ app, page, dialogs, answer: (yes) => (answer = yes), epic, build, specify, blocked, milestone, long });
 
     await quitApp(app);
     launched = undefined;

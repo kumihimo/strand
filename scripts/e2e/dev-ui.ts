@@ -122,6 +122,13 @@ async function main(): Promise<void> {
     for (const c of cards) await page.getByText(c.title, { exact: true }).first().waitFor({ timeout: 30_000 });
     console.log(`ok: the board shows all ${cards.length} open demo beads: ${cards.map((c) => `${c.id} "${c.title}"`).join(', ')}`);
 
+    // A press on the bead's id copies it, from Vite's origin too.
+    const first = cards[0]!.id;
+    await page.evaluate((id) => void (location.hash = `#/board?bead=${id}`), first);
+    await page.locator('.panelbar').getByRole('button', { name: `Copy ${first}`, exact: true }).click({ timeout: 20_000 });
+    await until('the id on the clipboard', 5_000, async () => ((await app.evaluate(({ clipboard }) => clipboard.readText())) === first ? true : undefined));
+    console.log(`ok: a press on the id copies ${first}`);
+
     // The server's checks are unchanged. The key is read from the window's cookie, on Vite's origin.
     const cookies = (await app.evaluate(({ session }, url) => session.fromPartition('strand').cookies.get({ url }), `${devUrl}/`)) as { name: string; value: string; httpOnly: boolean }[];
     const keyCookie = cookies.find((c) => c.name === COOKIE_NAME) ?? fail(`no ${COOKIE_NAME} cookie on ${devUrl}`);

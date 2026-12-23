@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { copyText } from '../lib/copy.ts';
 import { Notice } from './Notice.tsx';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from './ui/input-group.tsx';
 
@@ -6,14 +7,11 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '
 export function CopyCommand({ command, what = 'a Claude Code session on this bead', reason }: { command: string; what?: string; reason?: string }) {
   const ref = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState<string>();
-  const copy = () => {
-    const select = () => {
-      ref.current?.focus();
-      ref.current?.select();
-      setCopied('Selected. Press Ctrl+C or ⌘C to copy.');
-    };
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(command).then(() => setCopied('Copied'), select);
-    else select();
+  const copy = async () => {
+    if (await copyText(command)) return setCopied('Copied');
+    ref.current?.focus();
+    ref.current?.select();
+    setCopied('Selected. Press Ctrl+C or ⌘C to copy.');
   };
   return (
     <>
@@ -21,7 +19,7 @@ export function CopyCommand({ command, what = 'a Claude Code session on this bea
       <InputGroup className="mb-2 bg-background">
         <InputGroupInput ref={ref} className="font-mono" readOnly value={command} aria-label="Start session command" onFocus={(e) => e.currentTarget.select()} />
         <InputGroupAddon align="inline-end">
-          <InputGroupButton variant="secondary" onClick={copy}>Copy</InputGroupButton>
+          <InputGroupButton variant="secondary" onClick={() => void copy()}>Copy</InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
       {copied && <p className="mb-2 text-muted-foreground" role="status">{copied}</p>}

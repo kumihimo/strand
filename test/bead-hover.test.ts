@@ -62,8 +62,8 @@ const KEPT: Record<string, [uses: number, why: string]> = {
   'components/NewBead.tsx: e.id': [1, 'the same'],
   'components/BeadHover.tsx: shown.epic': [1, 'the hover itself'],
   'views/Epics.tsx: epic.title': [1, 'the heading of the page of that epic; its id beside it has the hover'],
-  'views/BeadDetail.tsx: id': [3, 'the same bead, while it loads'],
-  'views/BeadDetail.tsx: data.id': [3, 'the same bead'],
+  'components/CopyId.tsx: id': [2, 'the id of the drawer\'s own bead. Its tooltip says that a press copies it'],
+  'views/BeadDetail.tsx: id': [2, 'the same bead, while it loads'],
 };
 
 /** BeadLink is a link in a BeadHover: the rule for `beadHref` checks its own file. */

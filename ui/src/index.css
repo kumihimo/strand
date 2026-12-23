@@ -293,6 +293,10 @@
 .contrast .paneedge:focus-visible {
     outline-offset: -3px;
 }
+/* Its bar cuts what is outside it. */
+.contrast .copyid:focus-visible {
+    outline-offset: -3px;
+}
 
 @layer base {
   * {

@@ -13,6 +13,7 @@ import { ContainerActions } from '../components/ContainerActions.tsx';
 import { DataTable } from '../components/DataTable.tsx';
 import { DiffTab } from '../components/DiffTab.tsx';
 import { CopyCommand } from '../components/CopyCommand.tsx';
+import { CopyId } from '../components/CopyId.tsx';
 import { usePreparing } from '../usePreparing.ts';
 import { useStopTerminal } from '../useStopTerminal.ts';
 import { TerminalBoundary } from '../components/TerminalBoundary.tsx';
@@ -173,7 +174,9 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
     return (
       <section ref={section} tabIndex={-1} className={`detail ${frame}`} aria-label={`Bead ${id}`} aria-busy={failed !== id}>
         <div className="panelbar border-b bg-card">
-          <div className="pbinfo font-mono text-xs leading-6">{id}</div>
+          <div className="pbinfo -ml-1.5">
+            <CopyId key={id} id={id} />
+          </div>
           {close}
         </div>
         <div className="flex items-center justify-center">
@@ -193,8 +196,8 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
     <section ref={section} tabIndex={-1} className={`detail ${frame}`} aria-label={`Bead ${id}: ${data.title}`}>
       {/* Too narrow for both, the open drawer keeps its buttons: the bead's id and title are right under them. */}
       <div className={cn('panelbar border-b bg-card', !drawers.panel && '@max-[380px]:px-2!')}>
-        <div className={cn('pbinfo', !drawers.panel && '@max-[380px]:hidden!')}>
-          <span className="font-mono text-xs leading-6">{data.id}</span>
+        <div className={cn('pbinfo -ml-1.5', !drawers.panel && '@max-[380px]:hidden!')}>
+          <CopyId key={id} id={id} />
           {termOpen && <SessionLight state="terminal" label="Terminal open" />}
           <span className="pbtitle text-xs font-medium" title={data.title}>{data.title}</span>
           <Pill>stage: {stageLabel(data.stage)}</Pill>
@@ -224,7 +227,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
         {drawers.details && (
           <div className="strip border-r bg-card max-[900px]:border-r-0 max-[900px]:border-b">
             <IconButton ref={showBtn} icon={ChevronRightIcon} variant="outline" label="Show details" side="right" aria-expanded={false} aria-controls={leftId} onClick={() => toggleDrawer('details')} />
-            <span className="stripid font-mono text-xs text-muted-foreground">{data.id}</span>
+            <CopyId key={id} id={id} side="right" className="stripid text-muted-foreground min-[901px]:h-auto min-[901px]:w-6 min-[901px]:px-0 min-[901px]:py-1.5" />
             {unsaved && <SessionLight state="dirty" label="Unsaved edits" />}
           </div>
         )}
@@ -233,7 +236,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
           <h2 className="mb-1 truncate text-sm font-semibold" title={data.title}>{data.title}</h2>
           <div className="flex flex-wrap items-center gap-1">
             {data.type === 'epic' && <EpicDot epic={data} />}
-            <Pill className="font-mono">{data.id}</Pill>
+            <CopyId key={id} id={id} variant="outline" className="h-5 rounded-4xl px-2" />
             <PriorityPill priority={data.priority} />
             <StatusPill card={data} />
             {data.needsYou && <Pill variant="warning-solid" className="font-semibold" title="Claude is waiting for you">needs you</Pill>}

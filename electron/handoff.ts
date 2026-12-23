@@ -70,7 +70,7 @@ export function windowOpenDecision(url: string): { action: 'deny'; external?: st
   return external === undefined ? { action: 'deny' } : { action: 'deny', external };
 }
 
-/** Every permission is denied except writing to the clipboard (the terminal's copy). */
+/** Every permission is denied except writing to the clipboard (every copy in the page). */
 export function permissionAllowed(permission: string): boolean {
   return permission === 'clipboard-sanitized-write';
 }
