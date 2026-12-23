@@ -16,9 +16,9 @@ function skip(): void {
   try {
     sessionStorage.setItem(SKIP_KEY, '1');
   } catch {
-    // Storage blocked: the Brief still opens, and Setup may show again on the next load.
+    // Storage blocked: the Board still opens, and Setup may show again on the next load.
   }
-  goToView('brief');
+  goToView('board');
 }
 
 /** One offered tool that is missing: its licence, source and what runs, a consent box and Install. */
@@ -136,7 +136,7 @@ export function SetupView({ onError }: { onError: (e: unknown) => void }) {
             </Card>
           )}
           <div className="mt-3 flex items-center gap-3">
-            {setup.ready && <Button type="button" onClick={skip}>Go to the Brief</Button>}
+            {setup.ready && <Button type="button" onClick={skip}>Go to the Board</Button>}
             <Button type="button" variant="outline" disabled={checking || running} onClick={refresh}>{checking ? 'Checking…' : 'Check again'}</Button>
             {!setup.ready && <Button type="button" variant="outline" onClick={skip}>Skip for now</Button>}
           </div>

@@ -8,8 +8,7 @@ import { byPriorityThenId, compareIds } from '../src/core/order.ts';
 import { newestFirst } from '../ui/src/lib/detail.ts';
 import { DEFAULT_VIEW, applyEpics, shownEpics, SORT_KEYS, type ViewState } from '../ui/src/lib/filter.ts';
 import { compareIdLists, compareNumbers, compareStage, compareStatus, compareText, nextSort, orderBy, parseSort, sortRows, timeOf } from '../ui/src/lib/sort.ts';
-import { COMMENT_TABLE, EPIC_SORT_KEYS, MILESTONE_TABLE, REVIEW_TABLE, SESSION_TABLE, epicTable, sortTable, type Sorting, type TableDef } from '../ui/src/lib/tables.ts';
-import { reviewRows } from '../ui/src/lib/views.ts';
+import { COMMENT_TABLE, EPIC_SORT_KEYS, MILESTONE_TABLE, SESSION_TABLE, epicTable, sortTable, type Sorting, type TableDef } from '../ui/src/lib/tables.ts';
 import { readStoredSort, readStoredView, writeStoredSort, writeStoredView, type ViewStorage } from '../ui/src/useStoredView.ts';
 
 const card = (o: Partial<BeadCard>): BeadCard => ({
@@ -88,8 +87,8 @@ const comment = (id: string, o: Partial<Comment> = {}): Comment => ({ id, author
 
 /** Two rows that differ in every column, the first one smaller in each. */
 const CARDS: [BeadCard, BeadCard] = [
-  card({ id: 'b-2', title: 'Apple', type: 'bug', priority: 0, status: 'in_progress', stage: 'backlog', parent: 'e-2', blockedBy: ['b-8'], pr: { owner: 'o', repo: 'r', number: 9 } }),
-  card({ id: 'b-10', title: 'Pear', type: 'task', priority: 3, status: 'closed', stage: 'done', parent: 'e-10', blockedBy: ['b-9'], pr: { owner: 'o', repo: 'r', number: 12 } }),
+  card({ id: 'b-2', title: 'Apple', type: 'bug', priority: 0, status: 'in_progress', stage: 'backlog', parent: 'e-2', blockedBy: ['b-8'] }),
+  card({ id: 'b-10', title: 'Pear', type: 'task', priority: 3, status: 'closed', stage: 'done', parent: 'e-10', blockedBy: ['b-9'] }),
 ];
 const sorts = <T>(name: string, table: TableDef<T>, rows: [T, T], skip: string[] = []) => {
   for (const c of table.columns) {
@@ -102,7 +101,6 @@ const sorts = <T>(name: string, table: TableDef<T>, rows: [T, T], skip: string[]
 };
 sorts('Epics', epicTable([]), CARDS, ['queue']);
 sorts('Milestones', MILESTONE_TABLE, CARDS);
-sorts('Review', REVIEW_TABLE, CARDS);
 sorts('Sessions', SESSION_TABLE, [session('s-a'), session('s-b', { startedAt: '2026-01-02T00:00:00Z', endedAt: '2026-01-02T01:00:00Z' })]);
 sorts('Comments', COMMENT_TABLE, [comment('1'), comment('2', { created_at: '2026-01-02T00:00:00Z', author: 'b', text: 'y' })]);
 
@@ -129,7 +127,7 @@ test('Epics: the heading and the Sort select are one order', () => {
 
 test('the default order is the one each view had: most urgent first, oldest session first, newest comment first', () => {
   const cs = [card({ id: 'b-10' }), card({ id: 'b-2' }), card({ id: 'b-3', priority: 0 })];
-  for (const t of [epicTable([]), MILESTONE_TABLE, REVIEW_TABLE]) assert.deepEqual(ids(sortTable(t, cs, t.sort)), ['b-3', 'b-2', 'b-10']);
+  for (const t of [epicTable([]), MILESTONE_TABLE]) assert.deepEqual(ids(sortTable(t, cs, t.sort)), ['b-3', 'b-2', 'b-10']);
   assert.deepEqual({ by: DEFAULT_VIEW.sort, dir: DEFAULT_VIEW.dir }, epicTable([]).sort);
   const ss = [session('b', { startedAt: '2026-01-02T00:00:00Z' }), session('a')];
   assert.deepEqual(sortTable(SESSION_TABLE, ss, SESSION_TABLE.sort).map((s) => s.sessionId), ['a', 'b']);
@@ -155,16 +153,13 @@ test('comments and sessions of one second keep the order they were made in: thei
 const POLL_1 = [card({ id: 'b-1', title: 'Alpha', priority: 0, stage: 'review' }), card({ id: 'b-2', title: 'Mango', priority: 1, stage: 'review', labels: ['gone'] }), card({ id: 'b-4', title: 'Pear', priority: 2, stage: 'review' })];
 const POLL_2 = [card({ id: 'b-1', title: 'Zulu', priority: 0, stage: 'review' }), card({ id: 'b-2', title: 'Mango', priority: 1, stage: 'review' }), card({ id: 'b-3', title: 'Orange', priority: 3, stage: 'review' })];
 
-test('live update: Milestones and Review keep the chosen sort over changed, new and gone rows', () => {
-  const views: [TableDef<BeadCard>, (cs: BeadCard[]) => BeadCard[]][] = [[MILESTONE_TABLE, (cs) => cs], [REVIEW_TABLE, reviewRows]];
-  for (const [table, rowsOf] of views) {
-    const s = memory();
-    // Two presses on Title, as the heading does it.
-    for (let i = 0; i < 2; i++) writeStoredSort(table, nextSort(readStoredSort(table, s), 'title'), s);
-    const shown = (cs: BeadCard[]) => ids(sortTable(table, rowsOf(cs), readStoredSort(table, s)));
-    assert.deepEqual(shown(POLL_1), ['b-4', 'b-2', 'b-1'], table.key);
-    assert.deepEqual(shown(POLL_2), ['b-1', 'b-3', 'b-2'], table.key);
-  }
+test('live update: Milestones keeps the chosen sort over changed, new and gone rows', () => {
+  const s = memory();
+  // Two presses on Title, as the heading does it.
+  for (let i = 0; i < 2; i++) writeStoredSort(MILESTONE_TABLE, nextSort(readStoredSort(MILESTONE_TABLE, s), 'title'), s);
+  const shown = (cs: BeadCard[]) => ids(sortTable(MILESTONE_TABLE, cs, readStoredSort(MILESTONE_TABLE, s)));
+  assert.deepEqual(shown(POLL_1), ['b-4', 'b-2', 'b-1']);
+  assert.deepEqual(shown(POLL_2), ['b-1', 'b-3', 'b-2']);
 });
 
 test('live update: Epics keeps the chosen sort, also when a filter value goes with the old rows, and follows the queue', () => {
@@ -206,7 +201,6 @@ test('each table keeps its own sort', () => {
   assert.deepEqual(readStoredSort(MILESTONE_TABLE, s), { by: 'stage', dir: 'desc' });
   assert.deepEqual(readStoredSort(SESSION_TABLE, s), { by: 'state', dir: 'asc' });
   assert.deepEqual(readStoredSort(COMMENT_TABLE, s), COMMENT_TABLE.sort);
-  assert.deepEqual(readStoredSort(REVIEW_TABLE, s), REVIEW_TABLE.sort);
 });
 
 test('a stored sort that is not valid is the default', () => {
@@ -263,5 +257,5 @@ test('no column opts out of sorting but the ones listed here', () => {
 });
 
 test('each table has a sort key of its own', () => {
-  assert.equal(new Set([MILESTONE_TABLE, REVIEW_TABLE, SESSION_TABLE, COMMENT_TABLE].map((t) => t.key)).size, 4);
+  assert.equal(new Set([MILESTONE_TABLE, SESSION_TABLE, COMMENT_TABLE].map((t) => t.key)).size, 3);
 });

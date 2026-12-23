@@ -1,5 +1,5 @@
 /** The page, what is selected on it, and the bead in the drawer: `#/<page>[/<epic or milestone>][?bead=<id>]`. */
-export type Route = { view: 'brief' | 'board' | 'epics' | 'milestones' | 'review' | 'settings'; beadId?: string; epicId?: string; milestoneId?: string };
+export type Route = { view: 'board' | 'epics' | 'milestones' | 'settings'; beadId?: string; epicId?: string; milestoneId?: string };
 
 function safeDecode(s: string): string {
   try {
@@ -18,10 +18,10 @@ export function parseRoute(hash: string): Route {
   if (view === 'board') return { view, ...(id ? { beadId: safeDecode(id) } : {}), ...bead };
   if (view === 'epics') return { view, ...(id ? { epicId: safeDecode(id) } : {}), ...bead };
   if (view === 'milestones') return { view, ...(id ? { milestoneId: safeDecode(id) } : {}), ...bead };
-  if (view === 'review') return { view, ...bead };
   // Setup is the Tools section of Settings; old #/setup links open it.
   if (view === 'settings' || view === 'setup') return { view: 'settings', ...bead };
-  return { view: 'brief', ...bead };
+  // No page named, or one there is no more, such as #/brief and #/review in an old address.
+  return { view: 'board', ...bead };
 }
 
 export function routeHref(r: Route): string {

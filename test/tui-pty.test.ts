@@ -68,12 +68,12 @@ const sameStty = (t: Pty) => {
 
 test('opens full screen with no display and no desktop app, and q gives the terminal back', { skip }, async () => {
   const t = await tui({ script: aroundStty('"$NODE" "$STRAND" tui') });
-  await t.see(/Waiting on you 2/);
+  await t.see(/Backlog \d/);
   assert.ok(t.vt.alt);
   assert.equal(t.vt.cursor, false);
-  assert.match(t.vt.text, /1 Brief {3}2 Board/);
+  assert.match(t.vt.text, /1 Board.* {3}2 Epics/);
   t.type('2');
-  await t.see(/Backlog 3/);
+  await t.see(/1\/8 closed/);
   t.type('q');
   assert.equal(await t.code, 0);
   assert.match(t.vt.raw, /code=0/);
@@ -84,7 +84,7 @@ test('opens full screen with no display and no desktop app, and q gives the term
 test('paints a frame before it reads the tracker', { skip }, async () => {
   const t = await tui();
   await t.see(/Reading the tracker/);
-  await t.see(/Waiting on you/);
+  await t.see(/Backlog \d/);
   t.type('\x03');
   assert.equal(await t.code, 0);
   restored(t);
@@ -92,9 +92,9 @@ test('paints a frame before it reads the tracker', { skip }, async () => {
 
 test('a start hands the terminal to strand work and comes back when it ends', { skip }, async () => {
   const t = await tui();
-  await t.see(/Waiting on you 2/);
-  // Down to the first Ready bead, the bug, which is in Backlog.
-  t.type('\x1b[B\x1b[B\r');
+  await t.see(/Backlog \d/);
+  // The first bead of the Board: the bug, which is in Backlog.
+  t.type('\r');
   await t.see(/I want the currency/);
   t.type('s');
   await t.see(/ready>/);
@@ -110,7 +110,7 @@ test('a start hands the terminal to strand work and comes back when it ends', { 
   assert.match(args, new RegExp(ids.bug.replace('.', '\\.')));
   assert.match(args, /--session-id/);
   t.type('\x1b');
-  await t.see(/Waiting on you/);
+  await t.see(/Backlog \d/);
   t.type('q');
   assert.equal(await t.code, 0);
   restored(t);
@@ -118,8 +118,7 @@ test('a start hands the terminal to strand work and comes back when it ends', { 
 
 test('a session that fails leaves its message to read first', { skip }, async () => {
   const t = await tui();
-  await t.see(/Waiting on you/);
-  t.type('2');
+  await t.see(/Backlog \d/);
   await t.see(/Verify 1/);
   t.type('/Page\r\r');
   await t.see(/return pages/);
@@ -135,11 +134,11 @@ test('a session that fails leaves its message to read first', { skip }, async ()
 
 test('a resize repaints, down to a size too small and back; NO_COLOR sends no colour', { skip }, async () => {
   const t = await tui({ env: { NO_COLOR: '1' } });
-  await t.see(/Waiting on you/);
+  await t.see(/Backlog \d/);
   t.p.resize(30, 8);
   await t.see(/Strand needs 40x12/);
   t.p.resize(100, 30);
-  await t.see(/Waiting on you/);
+  await t.see(/Backlog \d/);
   await t.see(/^.{80,}read \d\d:\d\d:\d\d/m, 'the wider status line');
   assert.doesNotMatch(t.vt.raw, /\x1b\[[0-9;]*3[0-7]m/);
   t.type('q');
@@ -149,7 +148,7 @@ test('a resize repaints, down to a size too small and back; NO_COLOR sends no co
 for (const [signal, code] of [['SIGTERM', 143], ['SIGHUP', 129], ['SIGINT', 130], ['SIGQUIT', 131]] as const) {
   test(`${signal} gives the terminal back`, { skip }, async () => {
     const t = await tui();
-    await t.see(/Waiting on you/);
+    await t.see(/Backlog \d/);
     process.kill(t.p.pid, signal);
     assert.equal(await t.code, code);
     restored(t);
@@ -159,8 +158,8 @@ for (const [signal, code] of [['SIGTERM', 143], ['SIGHUP', 129], ['SIGINT', 130]
 /** The TUI on the bead in Verify, ready for `s`. */
 const onVerify = async (o: Parameters<typeof tui>[0] = {}): Promise<Pty> => {
   const t = await tui(o);
-  await t.see(/Waiting on you/);
-  t.type('2/Page\r\r');
+  await t.see(/Backlog \d/);
+  t.type('/Page\r\r');
   await t.see(/return pages/);
   return t;
 };
@@ -233,7 +232,7 @@ test('a crash gives the terminal back and says what broke', { skip }, async () =
   const boom = join(ws, 'boom.mjs');
   writeFileSync(boom, `setTimeout(() => { throw new Error('boom from a timer'); }, 2500);\n`);
   const t = await tui({ script: aroundStty(`"$NODE" --import '${boom}' "$STRAND" tui`) });
-  await t.see(/Brief/);
+  await t.see(/1 Board/);
   await t.code;
   assert.match(t.vt.raw, /boom from a timer/);
   assert.match(t.vt.raw, /code=1/);
@@ -247,7 +246,7 @@ test('Ctrl+Z goes to the shell and fg comes back', { skip }, async () => {
   const t = await inPty('sh', ['-i'], { cwd: ws, env: { ...env, PS1: 'sh> ', NODE: process.execPath, STRAND } });
   open.push(t);
   t.type('"$NODE" "$STRAND" tui\r');
-  await t.see(/Waiting on you/);
+  await t.see(/Backlog \d/);
   t.type('\x1a');
   await t.see(/Stopped[^]*sh>/);
   assert.equal(t.vt.alt, false);
@@ -255,10 +254,10 @@ test('Ctrl+Z goes to the shell and fg comes back', { skip }, async () => {
   t.type('echo in-the-shell\r');
   await t.see(/^in-the-shell/m);
   t.type('fg\r');
-  await t.see(/Waiting on you/);
+  await t.see(/Backlog \d/);
   assert.ok(t.vt.alt);
   t.type('2');
-  await t.see(/Backlog/);
+  await t.see(/% · /);
   t.type('q');
   await t.see(/sh>/);
   t.type('exit\r');
@@ -278,12 +277,12 @@ test('when the terminal goes, the TUI goes, also while a session has it', { skip
     assert.fail(`${pid} still runs`);
   };
   const t = await tui();
-  await t.see(/Waiting on you/);
+  await t.see(/Backlog \d/);
   t.p.kill();
   await gone(t.p.pid);
   const u = await tui();
-  await u.see(/Waiting on you/);
-  u.type('2/Page\r\r');
+  await u.see(/Backlog \d/);
+  u.type('/Page\r\r');
   await u.see(/return pages/);
   u.type('s');
   await u.see(/ready>|already has a live session/);

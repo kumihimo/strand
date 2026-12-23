@@ -22,7 +22,7 @@ export type ViewState = {
   blocked: boolean;
   text: string;
   hideEmptyEpics: boolean;
-  /** A view setting, not a filter: closed beads stay hidden unless Status closed or Stage Done is ticked. */
+  /** A view setting, not a filter: closed beads stay hidden unless a session still runs on them, or Status closed or Stage Done is ticked. */
   hideClosed: boolean;
   /** A view setting, not a filter: the Board shows one lane per milestone. */
   groupByMilestone: boolean;
@@ -73,7 +73,8 @@ export const isClosed = (c: Pick<BeadCard, 'status' | 'stage'>): boolean => c.st
 const asksForClosed = (v: ViewState): boolean => v.status.includes('closed') || v.stage.includes('done');
 
 export function matches(card: BeadCard, v: ViewState): boolean {
-  if (v.hideClosed && isClosed(card) && !asksForClosed(v)) return false;
+  // A session can outlive its bead, as when the PR merges. No other list has one the app did not start.
+  if (v.hideClosed && isClosed(card) && !card.live && !asksForClosed(v)) return false;
   if (v.status.length && !v.status.includes(card.status)) return false;
   if (v.stage.length && !v.stage.includes(card.stage)) return false;
   if (v.type.length && !v.type.includes(card.type)) return false;

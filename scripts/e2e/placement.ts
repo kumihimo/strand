@@ -263,10 +263,10 @@ async function main(): Promise<void> {
     await go1.click();
     const views = (await page.locator('[data-slot="sidebar"] a').allTextContents()).map((v) => v.toLowerCase().trim()).filter((v) => v !== 'settings');
     const items = (await page.getByRole('menu').getByRole('menuitem').allTextContents()).map((v) => v.toLowerCase());
-    if (views.length < 5 || views.some((v, i) => !items[i]?.startsWith(v))) note('Go menu', [`it lists ${items.join(', ')}; the sidebar has ${views.join(', ')}`]);
+    if (views.length < 3 || views.some((v, i) => !items[i]?.startsWith(v))) note('Go menu', [`it lists ${items.join(', ')}; the sidebar has ${views.join(', ')}`]);
     await look(page, 'menu-go');
     await escape();
-    for (const [key, want] of [['1', 'brief'], ['4', 'review'], ['5', 'milestones']] as const) {
+    for (const [key, want] of [['1', 'board'], ['2', 'epics'], ['3', 'milestones']] as const) {
       await page.keyboard.press(`Control+${key}`);
       await page.waitForTimeout(200);
       const hash = await page.evaluate(() => location.hash);
@@ -314,7 +314,7 @@ async function main(): Promise<void> {
     await page.getByRole('button', { name: 'Close the chat panel' }).click();
     await page.setViewportSize(WIDE);
 
-    for (const view of ['brief', 'board', 'epics', 'milestones', 'review', 'settings']) {
+    for (const view of ['board', 'epics', 'milestones', 'settings']) {
       await go(`#/${view}`);
       await look(page, view);
     }
@@ -511,7 +511,7 @@ async function main(): Promise<void> {
     await look(page, 'chat-idle');
     await chat.getByRole('button', { name: 'Start chat', exact: true }).click();
     await chat.locator('.xterm').waitFor({ timeout: 30_000 });
-    for (const view of ['board', 'epics', 'milestones', 'review', 'settings']) {
+    for (const view of ['board', 'epics', 'milestones', 'settings']) {
       await go(`#/${view}?bead=${build}`);
       await look(page, `all-${view}`);
     }
@@ -624,8 +624,8 @@ async function main(): Promise<void> {
     await lands('Remove the last from the milestone', () => enter(removes.first()), /^Add beads$/);
 
     // The error line over the page.
-    await page.route('**/api/review', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"The tracker did not answer."}' }));
-    await go('#/review').catch(() => undefined);
+    await page.route('**/api/epics', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"The tracker did not answer."}' }));
+    await go('#/epics').catch(() => undefined);
     await button('Dismiss').waitFor({ timeout: 10_000 });
     await look(page, 'error-line');
 

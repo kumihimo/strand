@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Brief } from '../src/cli/commands/brief.ts';
 import type { BeadCard, Epic } from '../src/cockpit/model.ts';
 import { createBead } from '../src/core/create-bead.ts';
 import { captureProblems, specProblems } from '../src/core/facts.ts';
@@ -22,16 +21,11 @@ import {
   filterRepos,
   TITLE_MAX,
   formTouched,
-  greeting,
-  headerCounts,
+  approveCount,
   makePrimary,
-  reviewRows,
   selectedEpic,
   toggleRepo,
   validateNewBead,
-  waitingOnYou,
-  wipBanners,
-  wipBars,
   SIDEBAR_VIEWS,
   navCount,
   readSidebarOpen,
@@ -44,62 +38,9 @@ const card = (o: Partial<BeadCard>): BeadCard => ({
   id: 'b-1', title: 't', type: 'task', priority: 2, status: 'open', stage: 'backlog',
   ready: false, blockedBy: [], live: false, needsYou: false, held: false, awaitingApproval: false, ciUnknown: false, labels: [], context: [], ...o,
 });
-const wip = (b: number, r: number, lb = 3, lr = 3): Brief['wip'] => ({ build: { count: b, limit: lb }, review: { count: r, limit: lr } });
-
-test('waitingOnYou splits approve spec and review, in server order, with board priority', () => {
-  const brief = {
-    waiting: [
-      { id: 'b-1', title: 'one', action: 'approve spec' as const },
-      { id: 'b-2', title: 'two', action: 'review' as const },
-      { id: 'b-9', title: 'gone', action: 'review' as const },
-    ],
-  };
-  const cards = [card({ id: 'b-1', priority: 1 }), card({ id: 'b-2', priority: 0 })];
-  const w = waitingOnYou(brief, cards);
-  assert.deepEqual(w.approve, [{ id: 'b-1', title: 'one', priority: 1 }]);
-  assert.deepEqual(w.review, [{ id: 'b-2', title: 'two', priority: 0 }, { id: 'b-9', title: 'gone' }]);
-  assert.equal(w.total, 3);
-  assert.deepEqual(waitingOnYou({ waiting: [] }, cards), { approve: [], review: [], total: 0 });
-});
-
-test('headerCounts: cards in stage review, and cards awaiting approval', () => {
-  assert.deepEqual(headerCounts([]), { review: 0, approve: 0 });
-  const cards = [
-    card({ id: 'r1', stage: 'review' }),
-    card({ id: 'r2', stage: 'review' }),
-    card({ id: 'r3', stage: 'review', held: true, status: 'blocked' }),
-    card({ id: 's1', stage: 'specify', awaitingApproval: true }),
-    card({ id: 's2', stage: 'specify', awaitingApproval: true }),
-    card({ id: 'b1', stage: 'build' }),
-  ];
-  assert.deepEqual(headerCounts(cards), { review: 3, approve: 2 });
-});
-
-test('wipBars: percentage capped at 100, full at or over the limit', () => {
-  const [build, review] = wipBars(wip(1, 4));
-  assert.deepEqual(build, { key: 'build', label: 'Build', count: 1, limit: 3, pct: 33, full: false });
-  assert.deepEqual(review, { key: 'review', label: 'Review', count: 4, limit: 3, pct: 100, full: true });
-  assert.equal(wipBars(wip(0, 0, 0, 3))[0].pct, 100);
-});
-
-test('wipBanners: none under the limits, review banner first when both are full (refuse mode)', () => {
-  assert.deepEqual(wipBanners(wip(2, 2), 'refuse'), []);
-  assert.deepEqual(wipBanners(wip(0, 3), 'refuse'), ['Review is at its WIP limit (3/3) - new Build work is paused']);
-  const both = wipBanners(wip(3, 3), 'refuse');
-  assert.equal(both.length, 2);
-  assert.match(both[0], /^Review is at its WIP limit/);
-  assert.match(both[1], /^Build is at its WIP limit \(3\/3\)/);
-});
-
-test('wipBanners in warn mode only warn: they do not say work is paused', () => {
-  assert.deepEqual(wipBanners(wip(0, 3), 'warn'), ['Review is at its WIP limit (3/3)']);
-  assert.deepEqual(wipBanners(wip(3, 0)), ['Build is at its WIP limit (3/3)']);
-});
-
-test('greeting follows the time of day', () => {
-  assert.match(greeting(new Date(2026, 10, 22, 9)), /^Good morning · Sunday 22 November$/);
-  assert.match(greeting(new Date(2026, 10, 22, 14)), /^Good afternoon/);
-  assert.match(greeting(new Date(2026, 10, 22, 20)), /^Good evening/);
+test('approveCount: the cards whose spec waits for approval', () => {
+  assert.equal(approveCount([]), 0);
+  assert.equal(approveCount([card({ id: 's1', stage: 'specify', awaitingApproval: true }), card({ id: 's2', stage: 'specify', awaitingApproval: true }), card({ id: 's3', stage: 'specify' }), card({ id: 'r1', stage: 'review' })]), 2);
 });
 
 const epic = (counts: Epic['counts'], n: number, id = 'e-1'): Epic => ({
@@ -129,17 +70,6 @@ test('selectedEpic: route id when known, else the first epic', () => {
   assert.equal(selectedEpic(list, 'nope')?.id, 'e-1');
   assert.equal(selectedEpic(list, undefined)?.id, 'e-1');
   assert.equal(selectedEpic([], 'e-1'), undefined);
-});
-
-test('reviewRows: stage review only, by priority then id', () => {
-  const rows = reviewRows([
-    card({ id: 'b-3', stage: 'review', priority: 2 }),
-    card({ id: 'b-2', stage: 'review', priority: 2 }),
-    card({ id: 'b-1', stage: 'verify', priority: 0 }),
-    card({ id: 'b-4', stage: 'review', priority: 0 }),
-    card({ id: 'b-5', stage: 'done', priority: 0 }),
-  ]);
-  assert.deepEqual(rows.map((r) => r.id), ['b-4', 'b-2', 'b-3']);
 });
 
 test('type list matches the brief: code, playbooks and epic', () => {
@@ -359,23 +289,19 @@ test('hasBeadDrag accepts only a drag that carries the cockpit type', () => {
   assert.equal(hasBeadDrag([]), false);
 });
 
-test('AT-12 the sidebar lists the five views, and Settings at its foot', () => {
+test('AT-12 the sidebar lists the three views, and Settings at its foot', () => {
   assert.deepEqual(SIDEBAR_VIEWS.map((v) => [v.view, v.label, v.place]), [
-    ['brief', 'Brief', 'top'],
     ['board', 'Board', 'top'],
     ['epics', 'Epics', 'top'],
     ['milestones', 'Milestones', 'top'],
-    ['review', 'Review queue', 'top'],
     ['settings', 'Settings', 'foot'],
   ]);
 });
 
-test('AT-12 the sidebar counts: beads to approve on Board, beads in review on Review queue, none at zero', () => {
-  const counts = { review: 3, approve: 2 };
-  assert.deepEqual(navCount('board', counts), { n: 2, title: '2 to approve' });
-  assert.deepEqual(navCount('review', counts), { n: 3, title: '3 in review' });
-  assert.equal(navCount('brief', counts), undefined);
-  assert.equal(navCount('review', { review: 0, approve: 0 }), undefined);
+test('AT-12 the sidebar counts the beads to approve on Board, and nothing at zero', () => {
+  assert.deepEqual(navCount('board', 2), { n: 2, title: '2 to approve' });
+  assert.equal(navCount('epics', 2), undefined);
+  assert.equal(navCount('board', 0), undefined);
   assert.equal(navCount('board', undefined), undefined);
 });
 

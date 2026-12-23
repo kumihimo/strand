@@ -32,11 +32,9 @@ export type PageAction =
   | 'new-bead'
   | 'settings'
   | 'reload'
-  | 'go:brief'
   | 'go:board'
   | 'go:epics'
   | 'go:milestones'
-  | 'go:review'
   | 'sessions'
   | 'back'
   | 'forward'
@@ -98,11 +96,9 @@ export function appMenus(o: { platform: Platform; desktop: boolean; devBuild: bo
     d && item('Toggle Full Screen', 'fullscreen', 'F11'),
   ]);
   const go = tidy([
-    item('Brief', 'go:brief', 'Ctrl+1'),
-    item('Board', 'go:board', 'Ctrl+2'),
-    item('Epics', 'go:epics', 'Ctrl+3'),
-    item('Milestones', 'go:milestones', 'Ctrl+5'),
-    item('Review Queue', 'go:review', 'Ctrl+4'),
+    item('Board', 'go:board', 'Ctrl+1'),
+    item('Epics', 'go:epics', 'Ctrl+2'),
+    item('Milestones', 'go:milestones', 'Ctrl+3'),
     'separator',
     item('Sessions…', 'sessions', 'Ctrl+Shift+E'),
     'separator',

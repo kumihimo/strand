@@ -1,11 +1,10 @@
-import type { Board, BeadCard, BeadDetail, Epic, Milestone } from '../../src/cockpit/model.ts';
+import type { Board, BeadDetail, Epic, Milestone } from '../../src/cockpit/model.ts';
 import type { SettingsView } from '../../src/core/settings.ts';
 import type { InstallState, SetupView } from '../../src/cockpit/setup-routes.ts';
 import type { OfferedTool } from '../../src/core/offered.ts';
 import type { LinkKind } from '../../src/core/bead-rules.ts';
 import type { BeadDiff, DiffKind } from '../../src/core/diff.ts';
 import { ApiError, errorFromResponse } from './lib/errors.ts';
-import type { Brief } from '../../src/cli/commands/brief.ts';
 import type { ChatState } from '../../src/cockpit/chat-routes.ts';
 import type { TerminalInfo } from '../../src/host/terminal-api.ts';
 import { socketUrl } from './lib/terminal.ts';
@@ -82,8 +81,6 @@ export const createMilestone = (body: { title: string; due?: string }) => call<{
 /** Puts the beads in the milestone, or in none when it is null. */
 export const assignMilestone = (ids: string[], milestone: string | null) =>
   call<{ changed: number }>('/api/milestones/assign', { method: 'POST', body: { ids, milestone } });
-export const getReview = () => call<BeadCard[]>('/api/review');
-export const getBrief = () => call<Brief>('/api/brief');
 export const getRepos = () => call<RepoList>('/api/repos');
 /** Reads the workspace again. */
 export const refreshRepos = () => call<RepoList>('/api/repos/refresh', { method: 'POST', body: {} });

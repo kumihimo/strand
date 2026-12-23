@@ -1,6 +1,5 @@
 // The TUI's state and what each event does to it. Pure: `update` gives the next state and the effects to run.
-import type { Brief } from '../cli/commands/brief.ts';
-import type { BeadCard, BeadDetail, Board, Epic, Milestone } from '../cockpit/model.ts';
+import type { BeadDetail, Board, Epic, Milestone } from '../cockpit/model.ts';
 import type { TerminalInfo } from '../host/terminal-api.ts';
 import { DEFAULT_VIEW, type ViewState } from '../../ui/src/lib/filter.ts';
 import { approveState, requestChangesProblem } from '../../ui/src/lib/detail.ts';
@@ -11,13 +10,13 @@ import { editKey, editOf, type Edit } from './edit.ts';
 import { isChar, type Key } from './keys.ts';
 import { bodyRows, detailLines, helpLines, pageRows, rowsOf, textCols } from './views.ts';
 
-export const VIEWS = ['brief', 'board', 'epics', 'milestones', 'review'] as const;
+export const VIEWS = ['board', 'epics', 'milestones'] as const;
 export type View = (typeof VIEWS)[number];
 export const TABS = ['story', 'criteria', 'spec', 'activity'] as const;
 export type Tab = (typeof TABS)[number];
 
 /** One refresh of everything the views show, all from one `bd list`. */
-export type Data = { board: Board; brief: Brief; epics: Epic[]; milestones: Milestone[]; review: BeadCard[]; queue: string[]; repos: string[]; at: number };
+export type Data = { board: Board; epics: Epic[]; milestones: Milestone[]; queue: string[]; repos: string[]; at: number };
 
 /** A bead's detail with the terminals of the desktop app's session host. */
 export type Opened = { detail: BeadDetail; terminals: TerminalInfo[]; hostProblem?: string };
@@ -112,24 +111,22 @@ export const tooSmall = (s: Pick<State, 'cols' | 'rows'>): boolean => s.cols < M
 
 export function initialState(cols: number, rows: number): State {
   const at = () => ({ top: 0 });
-  return { cols, rows, view: 'brief', lists: { brief: at(), board: at(), epics: at(), milestones: at(), review: at() }, folded: [], filter: DEFAULT_VIEW, loading: true };
+  return { cols, rows, view: 'board', lists: { board: at(), epics: at(), milestones: at() }, folded: [], filter: DEFAULT_VIEW, loading: true };
 }
 
 /* ---------- keys ---------- */
 
 type Command =
-  | 'view-1' | 'view-2' | 'view-3' | 'view-4' | 'view-5' | 'next' | 'previous' | 'up' | 'down' | 'page-up' | 'page-down' | 'first' | 'last'
+  | 'view-1' | 'view-2' | 'view-3' | 'next' | 'previous' | 'up' | 'down' | 'page-up' | 'page-down' | 'first' | 'last'
   | 'open' | 'fold' | 'fold-all' | 'closed' | 'filter' | 'back' | 'start' | 'resume' | 'approve' | 'changes' | 'new' | 'refresh' | 'help' | 'suspend' | 'quit';
 type Where = 'all' | 'list' | 'bead';
 export type Binding = { command: Command; keys: string[]; show: string; help: string; where: Where };
 
 /** Every command with its keys: the one place both the key handling and the ? page read. */
 export const BINDINGS: readonly Binding[] = [
-  { command: 'view-1', keys: ['1'], show: '1', help: 'Brief', where: 'all' },
-  { command: 'view-2', keys: ['2'], show: '2', help: 'Board', where: 'all' },
-  { command: 'view-3', keys: ['3'], show: '3', help: 'Epics', where: 'all' },
-  { command: 'view-4', keys: ['4'], show: '4', help: 'Milestones', where: 'all' },
-  { command: 'view-5', keys: ['5'], show: '5', help: 'Review queue', where: 'all' },
+  { command: 'view-1', keys: ['1'], show: '1', help: 'Board', where: 'all' },
+  { command: 'view-2', keys: ['2'], show: '2', help: 'Epics', where: 'all' },
+  { command: 'view-3', keys: ['3'], show: '3', help: 'Milestones', where: 'all' },
   { command: 'next', keys: ['tab', 'right', 'l'], show: 'Tab Right l', help: 'Next view, or next tab of a bead', where: 'all' },
   { command: 'previous', keys: ['shift-tab', 'left', 'h'], show: 'Shift+Tab Left h', help: 'Previous view or tab', where: 'all' },
   { command: 'up', keys: ['up', 'k'], show: 'Up k', help: 'Up', where: 'all' },

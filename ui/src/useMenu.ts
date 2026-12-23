@@ -45,11 +45,9 @@ export function useMenu(h: Handlers): Menu {
           return handlers.current.toggleSidebar();
         case 'settings':
           return goToView('settings');
-        case 'go:brief':
         case 'go:board':
         case 'go:epics':
         case 'go:milestones':
-        case 'go:review':
           return goToView(a.slice(3) as Route['view']);
         case 'reload':
           return location.reload();

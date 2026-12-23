@@ -36,8 +36,6 @@ const fake = (over: Partial<Record<keyof CockpitModel, unknown>> = {}) =>
     },
     epics: async () => [{ id: 'e-1' }],
     milestones: async () => [{ id: 'm-1' }],
-    reviewQueue: async () => [{ id: 't-2' }],
-    brief: async () => ({ lines: [] }),
     invalidate: () => {},
     ...over,
   }) as unknown as CockpitModel;
@@ -47,11 +45,17 @@ async function app(model: CockpitModel, errs: string[] = []) {
   return createServer({ ctx, token: TOKEN, allowedHosts: 'any', model });
 }
 
-const ROUTES = ['/api/board', '/api/beads/t-1', '/api/epics', '/api/milestones', '/api/review', '/api/brief'];
+const ROUTES = ['/api/board', '/api/beads/t-1', '/api/epics', '/api/milestones'];
 
 test('every read route is 401 without the key', async () => {
   const s = await app(fake());
   for (const url of ROUTES) assert.equal((await s.inject(url)).statusCode, 401, url);
+  await s.close();
+});
+
+test('the routes of the removed pages are gone', async () => {
+  const s = await app(fake());
+  for (const page of ['brief', 'review']) assert.equal((await s.inject({ url: `/api/${page}`, headers: H })).statusCode, 404, page);
   await s.close();
 });
 
@@ -62,8 +66,6 @@ test('routes return the model JSON with no-store', async () => {
     '/api/beads/t-1': { id: 't-1', title: 'T' },
     '/api/epics': [{ id: 'e-1' }],
     '/api/milestones': [{ id: 'm-1' }],
-    '/api/review': [{ id: 't-2' }],
-    '/api/brief': { lines: [] },
   };
   for (const url of ROUTES) {
     const r = await s.inject({ url, headers: H });

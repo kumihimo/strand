@@ -39,7 +39,7 @@ const USAGE = `usage: strand <command> [options]
   manage [--epic <id> | --milestone <id>] [--resume <session-id> | --session-id <session-id>] [--json]
       A manager chat for the workspace, an epic or a milestone.
   tui
-      Strand's views and actions as text in this terminal, for SSH: Brief, Board, Epics, Milestones and Review. ? lists the keys.
+      Strand's views and actions as text in this terminal, for SSH: Board, Epics and Milestones. ? lists the keys.
   approve <bead-id>
   criteria accept <bead-id>
   pr <bead-id> --title <title> (--body <text> | --body-file <file>) [--base <branch>] [--json]

@@ -13,7 +13,7 @@ Commits in this repo use the project identity `The Strand Authors <authors@stran
 An LLM-assisted SDLC system for one engineer, run the engineer's way (RFC 0003):
 
 - **`strand` CLI + Claude Code plugin** (done): every task is a Beads bead, captured with a title, a type and a parent epic; before its spec is approved it gets a user story and acceptance criteria that name their checks. The engineer approves the spec (plan approval, the cockpit, or `/strand:approve`); Claude ticks each criterion with `(verified: ...)` evidence; the bead closes when its PR merges. Branch and PR are linked to the bead by labels, and bead ids never leave the PC. Six Claude Code hooks enforce the workflow and fail open. Stage is derived from facts; WIP limits warn by default; transcripts are archived per bead.
-- **Cockpit** (done): a local web UI over the same data, in the Strand desktop app (Electron, ADR 0022): Brief, Board (six stages, sort, filter, drag to Specify), Epics, Milestones, Review queue, New bead, Approve spec and Request changes, open artefacts, a bead drawer under every view (detail, Criteria panel, Edit and a Claude Code terminal pane, ADR 0045), and manager chats beside any view: a Claude session for the workspace, an epic or a milestone that works no bead (ADR 0041). One server per user (RFC 0002, ADRs 0016, 0017 and 0022).
+- **Cockpit** (done): a local web UI over the same data, in the Strand desktop app (Electron, ADR 0022), which opens on the Board: Board (six stages, sort, filter, drag to Specify, the pull request of a bead in review), Epics, Milestones, New bead, Approve spec and Request changes, open artefacts, a bead drawer under every view (detail, Criteria panel, Edit and a Claude Code terminal pane, ADR 0045), and manager chats beside any view: a Claude session for the workspace, an epic or a milestone that works no bead (ADR 0041). One server per user (RFC 0002, ADRs 0016, 0017 and 0022).
 
 Design authority: RFC 0001 and RFC 0003, plus the ADRs.
 
@@ -93,6 +93,7 @@ npm run test:window  # build the UI, then scripts/e2e/window.ts: the desktop app
 npm run test:progress  # build the UI, then scripts/e2e/progress.ts: the percent on epics and milestones in the desktop app (Linux, needs a display)
 npm run test:placement  # build the UI, then scripts/e2e/placement.ts: where icons and controls sit in every view of the desktop app (Linux, needs a display)
 npm run test:worktree  # build the UI, then scripts/e2e/worktree.ts: git worktree mode in the desktop app (Linux, needs a display)
+npm run test:views  # build the UI, then scripts/e2e/views.ts: the pages the desktop app has, and old addresses of removed ones (Linux, needs a display)
 npm run test:chats  # build the UI, then scripts/e2e/chats.ts: manager chats in the desktop app (Linux, needs a display)
 npm run build:ui    # ui -> dist/ui
 npm run app         # the desktop app from this checkout (electron .)

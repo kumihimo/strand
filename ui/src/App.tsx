@@ -19,17 +19,15 @@ import { withTerminal } from './lib/terminal.ts';
 import { useDrawers } from './useDrawers.ts';
 import { useNarrow } from './useNarrow.ts';
 import { usePanes } from './usePanes.ts';
-import { SIDEBAR_KEY, headerCounts, readSidebarOpen, sidebarPinToggle, sidebarToggle } from './lib/views.ts';
+import { SIDEBAR_KEY, approveCount, readSidebarOpen, sidebarPinToggle, sidebarToggle } from './lib/views.ts';
 import { useUnloadGuard } from './useUnloadGuard.ts';
 import { RouteContext, openBead, useRoute } from './useRoute.ts';
 import { usePoll } from './usePoll.ts';
 import { SessionsMenu } from './components/SessionsMenu.tsx';
 import { Board, focusTerminalOf } from './views/Board.tsx';
 import { BeadDetail } from './views/BeadDetail.tsx';
-import { BriefView } from './views/Brief.tsx';
 import { EpicsView } from './views/Epics.tsx';
 import { MilestonesView } from './views/Milestones.tsx';
-import { ReviewView } from './views/Review.tsx';
 import { SettingsView } from './views/Settings.tsx';
 import { landOnSetup, SETUP_HASH, SKIP_KEY } from './lib/setup.ts';
 import { AppMenubar } from './components/AppMenubar.tsx';
@@ -48,13 +46,14 @@ export function App() {
   const [editDirty, setEditDirty] = useState(false);
   const route = useRoute(editDirty);
   const [error, setError] = useState<string>();
-  const [counts, setCounts] = useState<{ review: number; approve: number }>();
+  const [toApprove, setToApprove] = useState<number>();
   const [creating, setCreating] = useState(false);
   const newBtn = useRef<HTMLButtonElement>(null);
   const onError = useCallback((e: unknown) => setError(e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e)), []);
 
-  // First run: while a required tool is missing or old, open on Setup instead of the Brief (ADR 0029).
+  // First run: while a required tool is missing or old, open on Setup instead of the Board (ADR 0029).
   useEffect(() => {
+    const start = location.hash;
     let skipped = false;
     try {
       skipped = sessionStorage.getItem(SKIP_KEY) === '1';
@@ -63,18 +62,17 @@ export function App() {
     }
     getSetup().then(
       (s) => {
-        if (landOnSetup(s, route.view, skipped)) location.hash = SETUP_HASH;
+        if (landOnSetup(s, start, skipped)) location.hash = SETUP_HASH;
       },
       () => {},
     );
-    // Once per load: the route at load time decides.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Once per load: the address at load time decides.
   }, []);
 
   // The banner is dismissible and also clears on navigation.
   useEffect(() => setError(undefined), [route.view, route.beadId, route.epicId]);
 
-  // Header counts (review, awaiting approval): refetched on navigation, on every poll and after any write (create, approve).
+  // The count of beads to approve: refetched on navigation, on every poll and after any write (create, approve).
   // The terminal list rides the same poll (one timer). It lives here so the close-window warning works on every view.
   const [terminals, setTerminals] = useState<TerminalList>();
   const [terminalsFailed, setTerminalsFailed] = useState(false);
@@ -170,7 +168,7 @@ export function App() {
 
   const refreshCount = useCallback(() => {
     getBoard().then((b) => {
-      setCounts(headerCounts(b.cards));
+      setToApprove(approveCount(b.cards));
       setCards(b.cards);
     }, onError);
     refreshTerminals();
@@ -261,7 +259,7 @@ export function App() {
           </Button>
         </header>
         <div className="appbody">
-          <AppSidebar current={route.view} counts={counts} onPeek={setPeek} pinned={sidebarOpen} onTogglePin={togglePin} sheetToggle={sidebarSheet} chatLive={chatsLive.has('workspace')} onOpenChat={() => openChat({ kind: 'workspace', scope: 'workspace' })} />
+          <AppSidebar current={route.view} toApprove={toApprove} onPeek={setPeek} pinned={sidebarOpen} onTogglePin={togglePin} sheetToggle={sidebarSheet} chatLive={chatsLive.has('workspace')} onOpenChat={() => openChat({ kind: 'workspace', scope: 'workspace' })} />
           <div className="appcol">
             {error && (
               <Alert variant="destructive" className="rounded-none border-x-0 border-t-0 px-3.5">
@@ -281,13 +279,11 @@ export function App() {
             >
               <div className={['pagecol', ...(route.beadId ? ['drawer', ...layoutClasses(shownDrawers, true)] : [])].join(' ')}>
                 <main ref={page} tabIndex={-1} className={cn('focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring', route.view === 'board' && (route.beadId ? 'boardview' : 'boardview nosel'))}>
-                  {route.view === 'brief' && <BriefView onError={onError} />}
                   {route.view === 'board' && (
                     <Board selected={route.beadId} onError={onError} terminals={terminals} onTerminalsChanged={refreshTerminals} onTerminalStarted={terminalStarted} onExpandForSession={expandForSession} />
                   )}
                   {route.view === 'epics' && <EpicsView selected={route.epicId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} />}
                   {route.view === 'milestones' && <MilestonesView selected={route.milestoneId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} />}
-                  {route.view === 'review' && <ReviewView onError={onError} />}
                   {route.view === 'settings' && <SettingsView onError={onError} />}
                 </main>
                 {route.beadId && !shownDrawers.panel && <PaneEdge edge="drawer" expanded={drawers.wide} onExpanded={(wide) => wide !== drawers.wide && toggleDrawer('wide')} />}

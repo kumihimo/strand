@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
-import { FlagIcon, GitPullRequestIcon, LayersIcon, MessageSquareIcon, NewspaperIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SquareKanbanIcon, type LucideIcon } from 'lucide-react';
+import { FlagIcon, LayersIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SquareKanbanIcon, type LucideIcon } from 'lucide-react';
 import { viewHref } from '../lib/route.ts';
 import { useCurrentRoute } from '../useRoute.ts';
 import { SIDEBAR_VIEWS, navCount, type SidebarView } from '../lib/views.ts';
@@ -18,15 +18,13 @@ import {
 } from './ui/sidebar.tsx';
 
 const ICONS: Record<SidebarView, LucideIcon> = {
-  brief: NewspaperIcon,
   board: SquareKanbanIcon,
   epics: LayersIcon,
   milestones: FlagIcon,
-  review: GitPullRequestIcon,
   settings: SettingsIcon,
 };
 
-type P = { current: string; counts: { review: number; approve: number } | undefined };
+type P = { current: string; toApprove: number | undefined };
 type Shell = {
   onPeek: (on: boolean) => void;
   pinned: boolean;
@@ -43,11 +41,11 @@ function useHint(): (text: string) => string | undefined {
   return (text) => (isMobile ? undefined : text);
 }
 
-function Item({ view, label, current, counts, onPick }: P & { view: SidebarView; label: string; onPick: () => void }) {
+function Item({ view, label, current, toApprove, onPick }: P & { view: SidebarView; label: string; onPick: () => void }) {
   const route = useCurrentRoute();
   const hint = useHint();
   const Icon = ICONS[view];
-  const count = navCount(view, counts);
+  const count = navCount(view, toApprove);
   const active = current === view;
   return (
     <SidebarMenuItem>

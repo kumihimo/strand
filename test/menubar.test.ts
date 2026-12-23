@@ -30,7 +30,7 @@ test('AT-3 File, View, Go and Help items and their shortcuts', () => {
   assert.deepEqual(labels(items(win, 'file')), ['New Bead…', 'Settings…', 'Close Window', 'Exit']);
   assert.deepEqual(labels(items(linux, 'file')), ['New Bead…', 'Settings…', 'Close Window', 'Quit']);
   assert.deepEqual(labels(items(win, 'view')), ['Toggle Sidebar', 'Reload', 'Theme', 'Actual Size', 'Zoom In', 'Zoom Out', 'Toggle Full Screen']);
-  assert.deepEqual(labels(items(win, 'go')), ['Brief', 'Board', 'Epics', 'Milestones', 'Review Queue', 'Sessions…', 'Back', 'Forward']);
+  assert.deepEqual(labels(items(win, 'go')), ['Board', 'Epics', 'Milestones', 'Sessions…', 'Back', 'Forward']);
   assert.deepEqual(labels(items(win, 'help')), ['Strand on GitHub', 'Report an Issue…', 'Licences', 'About Strand']);
   const sc = (m: MenuDef[], l: string) => [entry(m, l)?.action, entry(m, l)?.shortcut];
   assert.deepEqual(sc(win, 'New Bead…'), ['new-bead', 'Ctrl+N']);
@@ -44,11 +44,9 @@ test('AT-3 File, View, Go and Help items and their shortcuts', () => {
   assert.deepEqual(sc(win, 'Zoom In'), ['zoom-in', 'Ctrl+=']);
   assert.deepEqual(sc(win, 'Zoom Out'), ['zoom-out', 'Ctrl+-']);
   assert.deepEqual(sc(win, 'Toggle Full Screen'), ['fullscreen', 'F11']);
-  assert.deepEqual(sc(win, 'Brief'), ['go:brief', 'Ctrl+1']);
-  assert.deepEqual(sc(win, 'Board'), ['go:board', 'Ctrl+2']);
-  assert.deepEqual(sc(win, 'Epics'), ['go:epics', 'Ctrl+3']);
-  assert.deepEqual(sc(win, 'Review Queue'), ['go:review', 'Ctrl+4']);
-  assert.deepEqual(sc(win, 'Milestones'), ['go:milestones', 'Ctrl+5']);
+  assert.deepEqual(sc(win, 'Board'), ['go:board', 'Ctrl+1']);
+  assert.deepEqual(sc(win, 'Epics'), ['go:epics', 'Ctrl+2']);
+  assert.deepEqual(sc(win, 'Milestones'), ['go:milestones', 'Ctrl+3']);
   assert.deepEqual(sc(win, 'Sessions…'), ['sessions', 'Ctrl+Shift+E']);
   assert.deepEqual(sc(win, 'Back'), ['back', 'Alt+←']);
   assert.deepEqual(sc(win, 'Forward'), ['forward', 'Alt+→']);

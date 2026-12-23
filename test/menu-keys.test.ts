@@ -23,11 +23,10 @@ test('AT-4 Ctrl+letter acts only outside a terminal', () => {
 test('AT-4 the other shortcuts act everywhere, a terminal included', () => {
   for (const inTerminal of [false, true]) {
     const o = at({ inTerminal });
-    assert.equal(menuKey(ctrl('Digit1'), o), 'go:brief');
-    assert.equal(menuKey(ctrl('Digit2'), o), 'go:board');
-    assert.equal(menuKey(ctrl('Digit3'), o), 'go:epics');
-    assert.equal(menuKey(ctrl('Digit4'), o), 'go:review');
-    assert.equal(menuKey(ctrl('Digit5'), o), 'go:milestones');
+    assert.equal(menuKey(ctrl('Digit1'), o), 'go:board');
+    assert.equal(menuKey(ctrl('Digit2'), o), 'go:epics');
+    assert.equal(menuKey(ctrl('Digit3'), o), 'go:milestones');
+    for (const n of [4, 5]) assert.equal(menuKey(ctrl(`Digit${n}`), o), undefined, `Ctrl+${n} is not taken from what has the focus`);
     assert.equal(menuKey(ctrl('Comma'), o), 'settings');
     assert.equal(menuKey(ctrl('KeyE', { shiftKey: true }), o), 'sessions');
     assert.equal(menuKey(ctrl('Digit0'), o), 'zoom-reset');

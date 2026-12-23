@@ -267,11 +267,10 @@ test('AT-13 release and start of one chat do not overlap', async (t) => {
   assert.equal(managerFor(s.tracker, s.started[0]!.args.at(-1)!)!.released, undefined);
 });
 
-test('AT-14 a live epic chat is no bead work: brief, board, detail, queue and the epic itself', async (t) => {
+test('AT-14 a live epic chat is no bead work: board, detail, queue and the epic itself', async (t) => {
   const s = await setup(t, { maxSessions: 2 });
   assert.equal((await s.start('t-e1')).status, 201);
   s.model.invalidate();
-  assert.deepEqual((await s.api('/brief')).body.sessions, []);
   const board = JSON.stringify((await s.api('/board')).body);
   assert.ok(!/"(liveSession|live|needsYou)":true/.test(board), board);
   const detail = await s.api('/beads/t-e1');

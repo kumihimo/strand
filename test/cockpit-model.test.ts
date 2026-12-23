@@ -10,6 +10,7 @@ import { buildCtx, type Ctx } from '../src/cli/ctx.ts';
 import { recordEnd, recordStart, writeEntry } from '../src/core/sessions.ts';
 import { criteriaHash } from '../src/core/criteria-hash.ts';
 import { beadVersion } from '../src/core/edit-bead.ts';
+import { collectBrief } from '../src/cli/commands/brief.ts';
 import { Model } from '../src/cockpit/model.ts';
 import type { ListedBead } from '../src/core/bd.ts';
 import type { Gitea } from '../src/cli/ctx.ts';
@@ -409,8 +410,7 @@ test('Gitea configured: forge answers replace the label facts; a failed refresh 
   assert.equal(e4.pr?.url, 'http://x/pr/9');
   assert.equal(second.cards.find((c) => c.id === ids.E6)!.pr, undefined, 'no pr: label, no forge call');
   assert.deepEqual(second.wip, { build: 1, review: 1, limits: { build: 3, review: 3 }, mode: 'warn' });
-  assert.deepEqual((await m.reviewQueue()).map((c) => c.id), [ids.E1]);
-  assert.deepEqual((await m.brief()).waiting.map((w) => [w.id, w.action]).sort(), [[ids.E1, 'review'], [ids.E5, 'approve spec']].sort());
+  assert.deepEqual(second.cards.filter((c) => c.stage === 'review' || c.awaitingApproval).map((c) => [c.id, c.stage]).sort(), [[ids.E1, 'review'], [ids.E5, 'specify']].sort());
 
   const hits = giteaHits;
   t += 1000;
@@ -418,9 +418,9 @@ test('Gitea configured: forge answers replace the label facts; a failed refresh 
   assert.equal(giteaHits, hits, 'PR facts are cached within the TTL');
 });
 
-test('brief: shape computed from the cached data', { skip }, async () => {
+test('strand brief: its shape, from one bd list', { skip }, async () => {
   const ctx = ctxWith();
-  const b = await new Model(ctx).brief();
+  const b = await collectBrief(ctx);
   const byId = (a: { id: string }, c: { id: string }) => a.id.localeCompare(c.id);
   assert.deepEqual(
     [...b.waiting].sort(byId),
@@ -436,13 +436,13 @@ test('brief: shape computed from the cached data', { skip }, async () => {
   assert.ok(!b.ready.some((r) => [ids.E, ids.E1, ids.E2, ids.E3].includes(r.id)));
   assert.deepEqual(b.wip, { build: { count: 1, limit: 3 }, review: { count: 2, limit: 3 } });
   assert.ok(b.sessions.some((s) => s.sessionId === 's-1' && s.beadId === ids.X));
-  assert.equal(ctx.beads.calls.show ?? 0, 0, 'brief makes no per-bead bd show');
+  assert.deepEqual(ctx.beads.calls, { listAll: 1 }, 'one list, and no call per bead');
 });
 
-test('brief: a full WIP limit comes back as wip.warning', { skip }, async () => {
+test('strand brief: a full WIP limit comes back as wip.warning', { skip }, async () => {
   const base = ctxWith();
   const tight = { ...base, config: { ...base.config, wip: { build: 1, review: 2, mode: 'warn' as const } } };
-  const b = await new Model(tight).brief();
+  const b = await collectBrief(tight);
   assert.equal(b.wip.warning, 'Review is at its WIP limit (2/2)');
 });
 
@@ -480,8 +480,7 @@ test('performance: 300 beads cost one bd list per refresh, none within the TTL',
   t += 14_000;
   await m.board();
   await m.epics();
-  await m.reviewQueue();
-  await m.brief();
+  await m.milestones();
   assert.equal(ctx.beads.total(), 1, 'no bd calls within the TTL');
 
   t += 2_000;
@@ -955,7 +954,7 @@ test('AT-2 cards carry their milestone, milestone beads are not cards, and the b
   assert.equal((await m.epics()).length, 1, 'a milestone is not an epic');
   assert.equal((await m.detail(ids.E5)).milestoneTitle, 'MVP');
   assert.equal((await m.detail(ids.E6)).milestoneTitle, undefined);
-  assert.ok(!(await m.brief()).ready.some((r) => r.id === ids.MVP || r.id === ids.MLATE), 'a milestone is not ready work');
+  assert.ok(!(await collectBrief(ctxWith())).ready.some((r) => r.id === ids.MVP || r.id === ids.MLATE), 'a milestone is not ready work');
 });
 
 test('AT-3 a label naming a missing milestone means no milestone', { skip }, async () => {

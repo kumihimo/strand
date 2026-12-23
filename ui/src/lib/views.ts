@@ -1,30 +1,26 @@
-import type { Brief } from '../../../src/cli/commands/brief.ts';
 import type { BeadCard, Epic } from '../../../src/cockpit/model.ts';
 import { CRITERION_FORM, STORY_FORM, captureProblems } from '../../../src/core/facts.ts';
 import { isRepoLabelName } from '../../../src/core/naming.ts';
-import { byPriorityThenId } from '../../../src/core/order.ts';
 import type { Stage } from '../../../src/core/stage.ts';
-import { wipState, type ColumnKey } from './format.ts';
+import type { ColumnKey } from './format.ts';
 
-/* ---------- brief ---------- */
+/* ---------- sidebar ---------- */
 
 /** The sidebar's views (ADR 0030): VS Code style, collapsed to icons by default. Settings sits at its foot. */
 export const SIDEBAR_VIEWS = [
-  { view: 'brief', label: 'Brief', place: 'top' },
   { view: 'board', label: 'Board', place: 'top' },
   { view: 'epics', label: 'Epics', place: 'top' },
   { view: 'milestones', label: 'Milestones', place: 'top' },
-  { view: 'review', label: 'Review queue', place: 'top' },
   { view: 'settings', label: 'Settings', place: 'foot' },
 ] as const;
 export type SidebarView = (typeof SIDEBAR_VIEWS)[number]['view'];
 
-/** The count a sidebar view shows: beads to approve on Board, beads in review on Review queue. None at zero. */
-export function navCount(view: SidebarView, counts: { review: number; approve: number } | undefined): { n: number; title: string } | undefined {
-  if (!counts) return undefined;
-  if (view === 'board' && counts.approve > 0) return { n: counts.approve, title: `${counts.approve} to approve` };
-  if (view === 'review' && counts.review > 0) return { n: counts.review, title: `${counts.review} in review` };
-  return undefined;
+/** How many beads wait for their spec to be approved. */
+export const approveCount = (cards: Pick<BeadCard, 'awaitingApproval'>[]): number => cards.filter((c) => c.awaitingApproval).length;
+
+/** The count a sidebar view shows: the beads to approve, on Board. None at zero. */
+export function navCount(view: SidebarView, toApprove: number | undefined): { n: number; title: string } | undefined {
+  return view === 'board' && toApprove ? { n: toApprove, title: `${toApprove} to approve` } : undefined;
 }
 
 /**
@@ -54,62 +50,6 @@ export function readSidebarOpen(storage?: Pick<Storage, 'getItem'>): boolean {
   } catch {
     return false;
   }
-}
-
-export type WaitingItem = { id: string; title: string; priority?: number };
-export type Waiting = { approve: WaitingItem[]; review: WaitingItem[]; total: number };
-
-/**
- * "Waiting on you", split for display. The server Brief already applies the rule: a `specify` bead whose
- * spec meets the approval rules waits for approval, a `review` bead waits for review.
- */
-export function waitingOnYou(brief: Pick<Brief, 'waiting'>, cards: BeadCard[]): Waiting {
-  const pri = new Map(cards.map((c) => [c.id, c.priority]));
-  const item = (w: { id: string; title: string }): WaitingItem =>
-    pri.has(w.id) ? { id: w.id, title: w.title, priority: pri.get(w.id) } : { id: w.id, title: w.title };
-  const approve = brief.waiting.filter((w) => w.action === 'approve spec').map(item);
-  const review = brief.waiting.filter((w) => w.action === 'review').map(item);
-  return { approve, review, total: approve.length + review.length };
-}
-
-/** The header counts: beads in stage `review` (what the Review view lists) and cards awaiting spec approval. */
-export function headerCounts(cards: Pick<BeadCard, 'stage' | 'awaitingApproval'>[]): { review: number; approve: number } {
-  return {
-    review: cards.filter((c) => c.stage === 'review').length,
-    approve: cards.filter((c) => c.awaitingApproval).length,
-  };
-}
-
-export type WipBar = { key: 'build' | 'review'; label: string; count: number; limit: number; pct: number; full: boolean };
-
-export function wipBars(wip: Brief['wip']): WipBar[] {
-  return (['build', 'review'] as const).map((key) => {
-    const { count, limit } = wip[key];
-    const full = wipState(count, limit) === 'full';
-    const pct = limit > 0 ? Math.min(100, Math.round((count / limit) * 100)) : 100;
-    return { key, label: key === 'build' ? 'Build' : 'Review', count, limit, pct, full };
-  });
-}
-
-/**
- * Amber banners for stages at their WIP limit (review first). In `warn` mode nothing is refused, so the text
- * only warns; in `refuse` mode it says new Build work is paused.
- */
-export function wipBanners(wip: Brief['wip'], mode: 'warn' | 'refuse' = 'warn'): string[] {
-  const out: string[] = [];
-  const bars = wipBars(wip);
-  const review = bars.find((b) => b.key === 'review')!;
-  const build = bars.find((b) => b.key === 'build')!;
-  if (review.full) out.push(`Review is at its WIP limit (${review.count}/${review.limit})${mode === 'refuse' ? ' - new Build work is paused' : ''}`);
-  if (build.full) out.push(`Build is at its WIP limit (${build.count}/${build.limit})${mode === 'refuse' ? ' - no new Build work starts until one finishes' : ''}`);
-  return out;
-}
-
-export function greeting(d: Date): string {
-  const h = d.getHours();
-  const part = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-  const day = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-  return `${part} · ${day}`;
 }
 
 /* ---------- epics ---------- */
@@ -143,13 +83,6 @@ export function epicSegments(e: Pick<Epic, 'counts' | 'total'>): Segment[] {
 /** The epic named in the route, else the first one. */
 export function selectedEpic(epics: Epic[], id: string | undefined): Epic | undefined {
   return (id ? epics.find((e) => e.id === id) : undefined) ?? epics[0];
-}
-
-/* ---------- review queue ---------- */
-
-/** Beads in stage `review`, by priority then id. */
-export function reviewRows(cards: BeadCard[]): BeadCard[] {
-  return cards.filter((c) => c.stage === 'review').sort(byPriorityThenId);
 }
 
 /* ---------- drag to Specify ---------- */

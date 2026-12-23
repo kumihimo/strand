@@ -104,9 +104,9 @@ export function createSource(ctx: Ctx, host: Host = hostOf(ctx), model: Model = 
     async load() {
       model.invalidate();
       // Asked together, so all of them share one `bd list`.
-      const [board, brief, epics, milestones, review] = await Promise.all([model.board(), model.brief(), model.epics(), model.milestones(), model.reviewQueue()]);
+      const [board, epics, milestones] = await Promise.all([model.board(), model.epics(), model.milestones()]);
       const queue = readQueue(queueFile(ctx.env, process.platform, homeDir(ctx.env)), ctx.err);
-      return { board, brief, epics, milestones, review, queue, repos: repos(), at: Date.now() };
+      return { board, epics, milestones, queue, repos: repos(), at: Date.now() };
     },
     async open(id) {
       const terminals = host.list().then(

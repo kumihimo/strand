@@ -88,16 +88,16 @@ test('AT-7 a PUT with no key, or from a foreign Origin, is refused and writes no
   await s.close();
 });
 
-test('AT-8 a saved wip.build shows in GET /api/brief without a restart; restart values stay as started', async () => {
+test('AT-8 a saved wip.build shows in GET /api/board without a restart; restart values stay as started', async () => {
   const { ctx, path } = sandbox();
   const s = await server(ctx);
-  const brief = async () => (await s.inject({ url: '/api/brief', headers: H })).json();
-  assert.equal((await brief()).wip.build.limit, 3);
+  const board = async () => (await s.inject({ url: '/api/board', headers: H })).json();
+  assert.equal((await board()).wip.limits.build, 3);
   const r = await s.inject({ method: 'PUT', url: '/api/settings', headers: H, payload: { 'wip.build': 5, 'cockpit.maxSessions': 7 } });
   assert.equal(r.statusCode, 200, r.body);
   assert.equal(r.json().fields.find((f: { key: string }) => f.key === 'wip.build').effective, 5);
   assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')).wip, { build: 5, review: 3, mode: 'warn' });
-  assert.equal((await brief()).wip.build.limit, 5);
+  assert.equal((await board()).wip.limits.build, 5);
   // maxSessions is read when the cockpit starts: the running server keeps its value.
   assert.equal(ctx.config.cockpit.maxSessions, 4);
   await s.close();

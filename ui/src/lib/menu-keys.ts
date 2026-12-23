@@ -12,11 +12,9 @@ type KeyLike = { type: string; code: string; ctrlKey: boolean; shiftKey: boolean
 type Where = { platform: Platform; inTerminal: boolean; desktop: boolean; devBuild: boolean };
 
 const ANYWHERE_CTRL: Record<string, MenuAction> = {
-  Digit1: 'go:brief',
-  Digit2: 'go:board',
-  Digit3: 'go:epics',
-  Digit4: 'go:review',
-  Digit5: 'go:milestones',
+  Digit1: 'go:board',
+  Digit2: 'go:epics',
+  Digit3: 'go:milestones',
   Comma: 'settings',
   Digit0: 'zoom-reset',
   Numpad0: 'zoom-reset',

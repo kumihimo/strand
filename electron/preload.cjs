@@ -4,7 +4,7 @@
 // electron/menu.ts (a sandboxed preload cannot import it); test/electron-menu.test.ts checks they agree.
 const { contextBridge, ipcRenderer } = require('electron');
 
-const ALLOWED = ['new-bead', 'settings', 'go:brief', 'go:board', 'go:epics', 'go:milestones', 'go:review', 'sessions', 'theme:system', 'theme:light', 'theme:dark', 'theme:contrast', 'update-ready', 'dev-build'];
+const ALLOWED = ['new-bead', 'settings', 'go:board', 'go:epics', 'go:milestones', 'sessions', 'theme:system', 'theme:light', 'theme:dark', 'theme:contrast', 'update-ready', 'dev-build'];
 const RUN = ['zoom-in', 'zoom-out', 'zoom-reset', 'fullscreen', 'devtools', 'about', 'close', 'quit', 'restart-to-update', 'licences', 'theme-system', 'theme-light', 'theme-dark', 'theme-contrast'];
 /** States, not commands: kept, and replayed to a listener that subscribes after main sent them. */
 const STICKY = ['update-ready', 'dev-build'];

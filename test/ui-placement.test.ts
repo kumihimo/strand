@@ -182,11 +182,9 @@ const MEANING: Record<string, [says: string, by: RegExp]> = {
   ChevronDownIcon: ['opens a menu, or is open', /^<(?:DropdownMenu|Popover)Trigger|aria-expanded/],
   ChevronRightIcon: ['is folded', /^<CollapsibleTrigger|aria-expanded/],
   FlagIcon: ['milestone', /milestone|data-lane|\{[mx]\.title\}/i],
-  GitPullRequestIcon: ['review', /^review:/],
   LayersIcon: ['epics', /^epics:/],
   LockIcon: ['blocked by', /=== 'blockedBy' &&/],
   MessageSquareIcon: ['manager chat', />\s*(?:Chat|<span>Workspace chat<\/span>)/],
-  NewspaperIcon: ['brief', /^brief:/],
   PanelLeftCloseIcon: ['collapse the sidebar', /^Icon = pinned \? PanelLeftCloseIcon/],
   PanelLeftOpenIcon: ['expand the sidebar', /^Icon = pinned \? PanelLeftCloseIcon : PanelLeftOpenIcon/],
   PlusIcon: ['add', /New bead|Create milestone|Add (?:beads|comment)/],
@@ -218,10 +216,10 @@ test('an icon that says something else is found out', () => {
   }
 });
 
-test('the Go menu lists every view of the sidebar in its order, in the page and on macOS', () => {
-  const want = SIDEBAR_VIEWS.filter((v) => v.place === 'top').map((v) => `go:${v.view}`);
+test('the Go menu lists every view of the sidebar in its order, on 1 to n, in the page and on macOS', () => {
+  const want = SIDEBAR_VIEWS.filter((v) => v.place === 'top').map((v, i) => [`go:${v.view}`, i + 1]);
   const page = appMenus({ platform: 'win32', desktop: true, devBuild: false, updateReady: false }).find((m) => m.id === 'go')!.items;
-  assert.deepEqual(page.flatMap((e) => (e !== 'separator' && 'action' in e && e.action.startsWith('go:') ? [e.action] : [])), want);
+  assert.deepEqual(page.flatMap((e) => (e !== 'separator' && 'action' in e && e.action.startsWith('go:') ? [[e.action, Number(e.shortcut?.replace('Ctrl+', ''))]] : [])), want);
   const mac = menuTemplate({ packaged: true, updateReady: false }).find((m) => m.label === 'Go')!.submenu!;
-  assert.deepEqual(mac.flatMap((i) => (i.command?.startsWith('go:') ? [i.command] : [])), want);
+  assert.deepEqual(mac.flatMap((i) => (i.command?.startsWith('go:') ? [[i.command, Number(i.accelerator?.replace('Cmd+', ''))]] : [])), want);
 });

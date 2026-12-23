@@ -54,8 +54,6 @@ const ORDER: Record<string, (a: string, b: string) => number> = {
   Status: byPlace(STATUS),
   Stage: byPlace(STAGE),
   'Blocked by': byId,
-  Change: byText,
-  'Pull request': byNumber,
   Session: (a, b) => (a < b ? -1 : a > b ? 1 : 0),
   Started: (a, b) => Date.parse(`${a.replace(' ', 'T')}Z`) - Date.parse(`${b.replace(' ', 'T')}Z`),
   State: byPlace(STATE),
@@ -76,14 +74,14 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.evaluate(() => void document.documentElement.classList.remove('dark'));
 }
 
-/** What a cell says, as the engineer reads it. The epic's dot says its id in its title, and a first line stands for a Change. */
+/** What a cell says, as the engineer reads it. The epic's dot says its id in its title. */
 const column = (table: Locator, i: number): Promise<string[]> =>
   table.locator('tbody tr').evaluateAll(
     (rows, n) =>
       rows.map((r) => {
         const cell = (r as HTMLTableRowElement).cells[n]!;
         const dot = cell.querySelector<HTMLElement>('[title^="Epic "]');
-        const text = dot ? dot.title.slice(5) : (cell.querySelector('b, a') ?? cell).textContent!.trim();
+        const text = dot ? dot.title.slice(5) : (cell.querySelector('a') ?? cell).textContent!.trim();
         return text === '—' || (cell.querySelector('[role="checkbox"]') && !/#\d/.test(text)) ? '' : text;
       }),
     i,
@@ -216,7 +214,7 @@ async function main(): Promise<void> {
 
     const go = async (hash: string) => {
       await page.evaluate((h) => void (location.hash = h), hash);
-      await page.locator('main table, main .briefgrid').first().waitFor({ timeout: 20_000 });
+      await page.locator('main table, main .board').first().waitFor({ timeout: 20_000 });
       await page.waitForTimeout(300);
     };
     const inPage = page.locator('main table');
@@ -227,18 +225,16 @@ async function main(): Promise<void> {
     const sessions = page.getByRole('region', { name: 'Sessions' }).locator('table');
     const comments = page.getByRole('region', { name: 'Comments' }).locator('table');
 
-    // Brief has no table. If it gets one, this check has to know.
-    await go('#/brief');
-    if (await inPage.count()) fail('Brief has a table now: check it here');
+    // Board has no table. If it gets one, this check has to know.
+    await go('#/board');
+    if (await inPage.count()) fail('Board has a table now: check it here');
 
     await go(`#/epics/${epic}`);
     await page.getByRole('checkbox', { name: 'Hide closed' }).click();
     await checkTable(page, 'Epics', inPage);
     await go(`#/milestones/${milestone}`);
     await checkTable(page, 'Milestones', inPage);
-    await go('#/review');
-    await checkTable(page, 'Review', inPage);
-    await activity('#/review');
+    await activity(`#/milestones/${milestone}`);
     await checkTable(page, 'Sessions', sessions);
     // The page shows a comment's minute and these are seconds apart, so the time comes from the API, by the text.
     const said = new Map((JSON.parse((await api(page, `/api/beads/${specify}`)).text) as { comments: { text: string; created_at: string }[] }).comments.map((c) => [c.text, c.created_at]));
@@ -282,14 +278,10 @@ async function main(): Promise<void> {
     await go(`#/milestones/${milestone}`);
     await inPage.getByRole('button', { name: 'Stage', exact: true }).click();
     if ((await sorted(inPage)) === 'Stage ascending') await inPage.getByRole('button', { name: 'Stage', exact: true }).click();
-    await go('#/review');
-    await inPage.getByRole('button', { name: 'Bead', exact: true }).click();
-    if ((await sorted(inPage)) === 'Bead descending') await inPage.getByRole('button', { name: 'Bead', exact: true }).click();
-    await activity('#/review');
+    await activity(`#/milestones/${milestone}`);
     const want: [string, Locator, string][] = [
       [`#/epics/${epic}`, inPage, 'Title ascending'],
       [`#/milestones/${milestone}`, inPage, 'Stage descending'],
-      ['#/review', inPage, 'Bead ascending'],
     ];
     const drawerWas = [await sorted(sessions), await sorted(comments)];
     await page.reload();
@@ -297,7 +289,7 @@ async function main(): Promise<void> {
       await go(hash);
       if ((await sorted(table)) !== sort) fail(`after a reload ${hash} is by ${await sorted(table)}, not ${sort}`);
     }
-    await activity('#/review');
+    await activity(`#/milestones/${milestone}`);
     const drawerNow = [await sorted(sessions), await sorted(comments)];
     if (drawerNow.join() !== drawerWas.join() || drawerNow.includes(undefined)) fail(`after a reload the drawer is by ${drawerNow.join()}, not ${drawerWas.join()}`);
     await page.evaluate(() => {
@@ -308,21 +300,21 @@ async function main(): Promise<void> {
       await go(hash);
       if ((await sorted(table)) !== 'Prio ascending') fail(`with a broken stored sort ${hash} is by ${await sorted(table)}`);
     }
-    await activity('#/review');
+    await activity(`#/milestones/${milestone}`);
     if ((await sorted(sessions)) !== 'Started ascending' || (await sorted(comments)) !== 'When descending') fail(`with a broken stored sort the drawer is by ${await sorted(sessions)} and ${await sorted(comments)}`);
     console.log(`AT-4: a reload keeps ${want.map((w) => w[2]).join(', ')}, ${drawerWas.join(', ')}, each its own; a broken value is the default`);
 
     // It fits, narrow and wide, with the drawer and the chat open too.
     for (const [size, viewport] of [['wide', WIDE], ['narrow', NARROW]] as const) {
       await page.setViewportSize(viewport);
-      for (const [name, hash] of [['epics', `#/epics/${epic}`], ['milestones', `#/milestones/${milestone}`], ['review', '#/review']] as const) {
+      for (const [name, hash] of [['epics', `#/epics/${epic}`], ['milestones', `#/milestones/${milestone}`]] as const) {
         await go(hash);
         await inPage.scrollIntoViewIfNeeded();
         await inPage.locator('thead').evaluate((el) => el.scrollIntoView({ block: 'start' }));
         await checkFit(page, `${name} ${size}`);
         await shot(page, `${name}-${size}`);
       }
-      await activity('#/review');
+      await activity(`#/milestones/${milestone}`);
       await checkFit(page, `drawer ${size}`);
       await shot(page, `drawer-${size}`);
     }

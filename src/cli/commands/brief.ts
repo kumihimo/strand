@@ -21,7 +21,7 @@ export type Brief = {
 };
 
 /** What a bead in this stage waits on you for: a review, or approval of a spec that meets the approval rules. */
-export function waitingAction(stage: Stage, specReady: boolean): 'approve spec' | 'review' | undefined {
+function waitingAction(stage: Stage, specReady: boolean): 'approve spec' | 'review' | undefined {
   if (stage === 'review') return 'review';
   if (stage === 'specify' && specReady) return 'approve spec';
   return undefined;

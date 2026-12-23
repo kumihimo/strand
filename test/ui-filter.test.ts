@@ -412,6 +412,17 @@ test('boardColumns with hideClosed: Done shows nothing, its total counts every c
   assert.deepEqual([done.shown.length, done.total], [0, 1]);
 });
 
+test('a closed bead with a live session is not hidden, on the Board and among an epic\'s children; the other filters still are', () => {
+  const live = card({ id: 'l-1', status: 'closed', stage: 'done', live: true });
+  assert.equal(matches(live, DEFAULT_VIEW), true);
+  assert.equal(matches({ ...live, live: false }, DEFAULT_VIEW), false);
+  assert.equal(matches(live, view({ text: 'zzz' })), false);
+  const done = boardColumns([OPEN, CLOSED, live], DEFAULT_VIEW).find((c) => c.stage === 'done')!;
+  assert.deepEqual([ids(done.shown), done.total], [['l-1'], 2]);
+  const [e] = applyEpics([{ ...EPICS[0]!, counts: { closed: 2, inProgress: 0, ready: 1, blocked: 0 }, total: 3, children: [OPEN, CLOSED, live] }], DEFAULT_VIEW);
+  assert.deepEqual([ids(e!.children).sort(), e!.counts.closed, e!.total], [['l-1', 'o-1'], 2, 3]);
+});
+
 test('applyEpics with hideClosed drops closed children and keeps the counts', () => {
   const e: Epic = { id: 'e-9', title: 'E', priority: 1, subEpics: 0, total: 2, children: [OPEN, CLOSED], counts: { closed: 1, inProgress: 0, ready: 0, blocked: 0 } };
   const [out] = applyEpics([e], DEFAULT_VIEW);

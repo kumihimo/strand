@@ -26,8 +26,6 @@ export function registerReadRoutes(app: FastifyInstance, model: CockpitModel): v
   });
   app.get('/api/epics', async () => model.epics());
   app.get('/api/milestones', async () => model.milestones());
-  app.get('/api/review', async () => model.reviewQueue());
-  app.get('/api/brief', async () => model.brief());
 }
 
 /** The messages createBead and editBead throw for bad input, the capture and spec rules, and repo names. */

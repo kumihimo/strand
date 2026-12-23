@@ -20,14 +20,15 @@ const offer = (tool: 'but' | 'claude' | 'gh', available = true) => ({
 
 const view = (tools: ToolState[], ready: boolean): SetupView => ({ tools, offers: [offer('but'), offer('claude'), offer('gh')], ready });
 
-test('AT-3 the app lands on Setup instead of the Brief while setup is needed and not skipped', () => {
+test('AT-3 the app lands on Setup instead of the Board while setup is needed and not skipped', () => {
   const needed = view([t({ name: 'but', status: 'missing' })], false);
   const done = view([t({ name: 'but', status: 'ok' })], true);
-  assert.equal(landOnSetup(needed, 'brief', false), true);
-  assert.equal(landOnSetup(needed, 'brief', true), false, 'skipped for this window');
-  assert.equal(landOnSetup(needed, 'board', false), false, 'only the landing view moves');
-  assert.equal(landOnSetup(done, 'brief', false), false);
-  assert.equal(landOnSetup(undefined, 'brief', false), false);
+  for (const start of ['', '#', '#/']) assert.equal(landOnSetup(needed, start, false), true, start);
+  assert.equal(landOnSetup(needed, '', true), false, 'skipped for this window');
+  for (const page of ['#/board', '#/board?bead=b-1', '#/epics', '#/settings']) assert.equal(landOnSetup(needed, page, false), false, `${page} was asked for: a reload keeps it`);
+  assert.equal(landOnSetup(done, '', false), false);
+  assert.equal(landOnSetup(undefined, '', false), false);
+  assert.deepEqual(parseRoute(''), { view: 'board' }, 'once the tools are there, the start is the Board');
 });
 
 test('AT-7 Setup lives in Settings: #/setup opens Settings, and a first run lands there', () => {

@@ -8,11 +8,9 @@ import type { ThemeChoice } from '../src/core/theme.ts';
 export const COMMANDS = [
   'new-bead',
   'settings',
-  'go:brief',
   'go:board',
   'go:epics',
   'go:milestones',
-  'go:review',
   'sessions',
   'back',
   'forward',
@@ -44,11 +42,9 @@ export type Command = (typeof COMMANDS)[number];
 export const PAGE_COMMANDS = [
   'new-bead',
   'settings',
-  'go:brief',
   'go:board',
   'go:epics',
   'go:milestones',
-  'go:review',
   'sessions',
   // The macOS View > Theme items: the page applies and stores the choice, then reports it back as theme-<name>.
   'theme:system',
@@ -164,11 +160,9 @@ export function menuTemplate(o: { packaged: boolean; updateReady: boolean; theme
     {
       label: 'Go',
       submenu: [
-        { label: 'Brief', command: 'go:brief', accelerator: 'Cmd+1' },
-        { label: 'Board', command: 'go:board', accelerator: 'Cmd+2' },
-        { label: 'Epics', command: 'go:epics', accelerator: 'Cmd+3' },
-        { label: 'Milestones', command: 'go:milestones', accelerator: 'Cmd+5' },
-        { label: 'Review Queue', command: 'go:review', accelerator: 'Cmd+4' },
+        { label: 'Board', command: 'go:board', accelerator: 'Cmd+1' },
+        { label: 'Epics', command: 'go:epics', accelerator: 'Cmd+2' },
+        { label: 'Milestones', command: 'go:milestones', accelerator: 'Cmd+3' },
         SEP,
         { label: 'Sessions…', command: 'sessions', accelerator: 'Cmd+Shift+E' },
         SEP,

@@ -34,13 +34,13 @@ test('AT-2 macOS keeps the native Strand, File, Edit, View, Go, Window and Help 
   assert.equal(t.find((m) => m.label === 'Window')?.role, 'windowMenu');
 });
 
-test('AT-3 macOS Go has the views on Cmd+1-5, Sessions, Back and Forward; File has New Bead on Cmd+N', () => {
+test('AT-3 macOS Go has the views on Cmd+1-3, Sessions, Back and Forward; File has New Bead on Cmd+N', () => {
   const t = build();
   const go = menu(t, 'Go');
-  assert.deepEqual(labels(go), ['Brief', 'Board', 'Epics', 'Milestones', 'Review Queue', 'Sessions…', 'Back', 'Forward']);
+  assert.deepEqual(labels(go), ['Board', 'Epics', 'Milestones', 'Sessions…', 'Back', 'Forward']);
   assert.deepEqual(
-    go.slice(0, 5).map((i) => [i.command, i.accelerator]),
-    [['go:brief', 'Cmd+1'], ['go:board', 'Cmd+2'], ['go:epics', 'Cmd+3'], ['go:milestones', 'Cmd+5'], ['go:review', 'Cmd+4']],
+    go.slice(0, 3).map((i) => [i.command, i.accelerator]),
+    [['go:board', 'Cmd+1'], ['go:epics', 'Cmd+2'], ['go:milestones', 'Cmd+3']],
   );
   assert.equal(find(t, 'Sessions…')?.accelerator, 'Cmd+Shift+E');
   assert.equal(find(t, 'Back')?.accelerator, 'Cmd+[');
@@ -76,7 +76,7 @@ test('AT-6 mainCommandAllowed: only the fixed list, and devtools only when not p
   for (const c of MAIN_COMMANDS) assert.equal(mainCommandAllowed(c, { packaged: false }), true, c);
   for (const c of MAIN_COMMANDS.filter((x) => x !== 'devtools')) assert.equal(mainCommandAllowed(c, { packaged: true }), true, c);
   assert.equal(mainCommandAllowed('devtools', { packaged: true }), false);
-  for (const bad of ['new-bead', 'go:brief', 'open:repo', 'reload', '', 'ZOOM-IN', 'zoom-in ', 'constructor', '__proto__', 42, null, undefined, { c: 'quit' }, ['quit']]) {
+  for (const bad of ['new-bead', 'go:board', 'open:repo', 'reload', '', 'ZOOM-IN', 'zoom-in ', 'constructor', '__proto__', 42, null, undefined, { c: 'quit' }, ['quit']]) {
     assert.equal(mainCommandAllowed(bad, { packaged: false }), false, String(bad));
   }
 });

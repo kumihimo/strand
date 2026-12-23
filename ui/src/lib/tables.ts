@@ -59,22 +59,6 @@ export const MILESTONE_TABLE: TableDef<BeadCard> = {
   tie: byPriorityThenId,
 };
 
-export const REVIEW_TABLE: TableDef<BeadCard> = {
-  key: 'cockpit.review.sort',
-  columns: [
-    col('id', 'Bead'),
-    col('priority', 'Prio'),
-    col('title', 'Change'),
-    {
-      key: 'pr',
-      label: 'Pull request',
-      order: orderBy((c) => c.pr, (a, b) => compareText(`${a.owner}/${a.repo}`, `${b.owner}/${b.repo}`) || a.number - b.number),
-    },
-  ],
-  sort: URGENT_FIRST,
-  tie: byPriorityThenId,
-};
-
 /* ---------- bead detail ---------- */
 
 type Session = BeadDetail['sessions'][number];

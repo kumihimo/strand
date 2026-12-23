@@ -21,7 +21,7 @@ import { ROOT, api, expectWindowFit, fail, launchApp, quitApp, run, sandbox, sta
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 640, height: 800 };
-const PAGES = ['brief', 'board', 'epics', 'milestones', 'review'] as const;
+const PAGES = ['board', 'epics', 'milestones'] as const;
 type PageName = (typeof PAGES)[number];
 
 /** What scrolls on each page: the board's columns, elsewhere the page. */
@@ -46,7 +46,7 @@ async function shot(page: Page, name: string): Promise<void> {
 
 const drawer = (page: Page, id: string) => page.locator(`section.detail[aria-label^="Bead ${id}:"]`);
 const hash = (page: Page) => page.evaluate(() => location.hash);
-const heading = (view: PageName) => (view === 'board' ? 'section[aria-label="Board"]' : view === 'review' ? 'section[aria-label="Review queue"]' : `section[aria-label="${view[0]!.toUpperCase()}${view.slice(1)}"]`);
+const heading = (view: PageName) => `section[aria-label="${view[0]!.toUpperCase()}${view.slice(1)}"]`;
 
 /** Go to a page as the engineer does, by its link in the sidebar, and wait for its beads. */
 async function goTo(page: Page, view: PageName | 'settings'): Promise<void> {
@@ -104,7 +104,7 @@ async function checkPage(page: Page, view: PageName): Promise<void> {
   if ((await page.locator('main [data-bead-id][aria-current="true"]').evaluateAll((els, i) => els.some((e) => (e as HTMLElement).dataset.beadId !== i), id))) fail(`${view}: another bead is marked`);
   if ((await scrollTop(page, sel)) !== top) fail(`${view}: opening the drawer moved the page to ${await scrollTop(page, sel)}`);
   if (JSON.stringify(await kept()) !== JSON.stringify(before)) fail(`${view}: opening the drawer changed ${JSON.stringify(before)} to ${JSON.stringify(await kept())}`);
-  // The bar's buttons fit at a narrow width too, beside a PR button when the bead has one.
+  // The bar's buttons fit at a narrow width too.
   await page.setViewportSize(NARROW);
   await page.waitForTimeout(200);
   const cut = await page.evaluate(() => ({ by: document.querySelector('button[aria-label="Close the bead"]')!.getBoundingClientRect().right - innerWidth }));
@@ -157,7 +157,7 @@ async function checkDetails(c: Ctx): Promise<void> {
     }
     // Leave nothing for the next check to trip on.
     answer(true);
-    await page.evaluate(() => void (location.hash = '#/brief'));
+    await page.evaluate(() => void (location.hash = '#/board'));
     await page.locator('.pagecol > .detail').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => undefined);
     await page.setViewportSize(WIDE);
     dialogs.splice(0);
@@ -174,18 +174,18 @@ async function checkDetails(c: Ctx): Promise<void> {
   await check('a deleted bead never comes back', async () => {
     const id = await made('Short lived');
     await go(`#/epics?bead=${id}`, id);
-    await go(`#/review?bead=${id}`, id);
+    await go(`#/milestones?bead=${id}`, id);
     await drawer(page, id).getByRole('button', { name: 'Actions' }).click();
     await page.getByRole('menuitem', { name: /^Delete/ }).click();
     await page.getByRole('button', { name: 'Delete bead', exact: true }).click();
-    await expectHash(page, '#/review', 'deleting');
+    await expectHash(page, '#/milestones', 'deleting');
     await page.evaluate(() => history.back());
     await expectHash(page, '#/epics', 'back past a deleted bead');
     await page.waitForTimeout(500);
     if (await page.getByRole('alert').count()) fail(`the page says ${await page.getByRole('alert').allTextContents()}`);
     await page.reload();
-    await page.evaluate((h) => void (location.hash = h), `#/review?bead=${id}`);
-    await expectHash(page, '#/review', 'its address after a reload');
+    await page.evaluate((h) => void (location.hash = h), `#/milestones?bead=${id}`);
+    await expectHash(page, '#/milestones', 'its address after a reload');
     return 'back, and its address after a reload, open the page with no bead and no error';
   });
 
@@ -413,9 +413,6 @@ async function main(): Promise<void> {
     const tracker = path.join(s.ws, 'tracker');
     const bd = (...args: string[]) => run('bd', args, s.env, tracker);
     for (let i = 1; i <= 24; i++) await bd('create', `Filler card ${i}`, '--type', 'task', '--priority', '3', '--parent', epic);
-    for (let i = 1; i <= 16; i++) {
-      await bd('create', `In review ${i}`, '--type', 'task', '--priority', '3', '--acceptance', '- [x] Done (check: true) (verified: ok)', '--notes', `plan-approved 2026-01-0${1 + (i % 9)}T00:00:00.000Z`, '--labels', `repo:orders-service,branch:demo/r${i},pr:demo/orders-service#${20 + i}`);
-    }
 
     launched = await launchApp(electron, s.env, [ROOT]);
     const { app, page } = launched;
@@ -459,7 +456,7 @@ async function main(): Promise<void> {
     await page.evaluate(() => void ((document.querySelector('.pagecol .xterm') as unknown as { e2e: boolean }).e2e = true));
     const opened = sockets.length;
     const sized = (await api(page, '/api/terminals')).text;
-    for (const view of ['milestones', 'review', 'brief', 'board', 'settings', 'epics'] as const) {
+    for (const view of ['milestones', 'board', 'settings', 'epics'] as const) {
       await goTo(page, view);
       await expectHash(page, `#/${view}?bead=${build}`, `moving to ${view}`);
       await page.waitForTimeout(300);
@@ -476,7 +473,7 @@ async function main(): Promise<void> {
     await page.keyboard.press('b');
     await shows(page, 'KEY-62');
     await shows(page, 'KEY-61');
-    console.log(`AT-3: across six pages the same claude (pid ${pid}), terminal and socket stay, with the scrollback where it was, and it still takes keys`);
+    console.log(`AT-3: across four pages the same claude (pid ${pid}), terminal and socket stay, with the scrollback where it was, and it still takes keys`);
     await shot(page, 'epics-terminal');
     await goTo(page, 'settings');
     await shot(page, 'settings-terminal');
@@ -539,9 +536,9 @@ async function main(): Promise<void> {
 
     // AT-4: every way to open a bead writes the same address; back, forward and reload restore page and bead.
     await page.getByRole('button', { name: 'Close the bead' }).click();
-    await goTo(page, 'brief');
+    await goTo(page, 'board');
     await page.locator(`main [data-bead-id="${specify}"]`).first().click();
-    await expectHash(page, `#/brief?bead=${specify}`, 'Brief');
+    await expectHash(page, `#/board?bead=${specify}`, 'Board');
     await goTo(page, 'epics');
     await page.locator(`main [data-bead-id="${blocked}"]`).click();
     await expectHash(page, `#/epics?bead=${blocked}`, 'another bead');
@@ -555,7 +552,7 @@ async function main(): Promise<void> {
     await until('focus in the terminal', 10_000, async () => ((await page.evaluate(() => !!document.activeElement?.closest('.pagecol .xterm'))) ? true : undefined));
     await page.keyboard.press('c');
     await shows(page, 'KEY-63');
-    const trail = [`#/epics`, `#/epics?bead=${build}`, `#/epics?bead=${blocked}`, `#/epics?bead=${specify}`, `#/brief?bead=${specify}`, `#/brief`];
+    const trail = [`#/epics`, `#/epics?bead=${build}`, `#/epics?bead=${blocked}`, `#/epics?bead=${specify}`, `#/board?bead=${specify}`, `#/board`];
     const beadOf = (h: string) => /bead=(.*)$/.exec(h)?.[1];
     const expectAt = async (h: string, what: string) => {
       await expectHash(page, h, what);
@@ -581,27 +578,27 @@ async function main(): Promise<void> {
     await page.evaluate((h) => void (location.hash = h), `#/board/${encodeURIComponent(verify)}`);
     await drawer(page, verify).locator('.panelbar').waitFor({ timeout: 20_000 });
     if (!(await page.locator(`main ${heading('board')}`).isVisible())) fail('an old bead address does not open the board');
-    console.log('AT-4: Brief, Epics, relations and the Sessions menu write page and bead; back, forward and reload restore both; an old #/board/<id> opens');
+    console.log('AT-4: Board, Epics, relations and the Sessions menu write page and bead; back, forward and reload restore both; an old #/board/<id> opens');
 
     // New bead opens on the page it was made from.
-    await goTo(page, 'review');
+    await goTo(page, 'milestones');
     await page.getByRole('button', { name: '+ New bead' }).click();
     const form = page.getByRole('dialog');
-    await form.locator('#nb-title').fill('Made on Review');
+    await form.locator('#nb-title').fill('Made on Milestones');
     await form.locator('#nb-parent').selectOption(epic);
     await form.getByRole('button', { name: /^Create/ }).click();
     const fresh = await until('the new bead in the address', 20_000, async () => {
       const h = await hash(page);
-      return h.startsWith('#/review?bead=') && beadOf(h) !== verify ? beadOf(h) : undefined;
+      return h.startsWith('#/milestones?bead=') && beadOf(h) !== verify ? beadOf(h) : undefined;
     });
     await drawer(page, fresh).locator('.panelbar').waitFor({ timeout: 20_000 });
     // Deleting it closes the drawer and leaves no address of it to go back to.
     await drawer(page, fresh).getByRole('button', { name: 'Actions' }).click();
     await page.getByRole('menuitem', { name: /^Delete/ }).click();
     await page.getByRole('button', { name: 'Delete bead', exact: true }).click();
-    await expectHash(page, '#/review', 'deleting');
+    await expectHash(page, '#/milestones', 'deleting');
     await page.evaluate(() => history.back());
-    await expectAt(`#/review?bead=${verify}`, 'back after a delete');
+    await expectAt(`#/milestones?bead=${verify}`, 'back after a delete');
     console.log('New bead opens in the drawer on the page it was made from; deleting it closes the drawer');
 
     // AT-5: an unsaved edit.
@@ -638,9 +635,9 @@ async function main(): Promise<void> {
     await page.evaluate(() => history.forward());
     await until('the question', 5_000, () => dialogs.length || undefined);
     await held('forward');
-    await page.locator('[data-slot="sidebar"] a[href^="#/review"]').first().dispatchEvent('click');
-    await expectHash(page, `#/review?bead=${specify}`, 'a page change');
-    await page.locator(`main ${heading('review')}`).waitFor({ state: 'attached' });
+    await page.locator('[data-slot="sidebar"] a[href^="#/milestones"]').first().dispatchEvent('click');
+    await expectHash(page, `#/milestones?bead=${specify}`, 'a page change');
+    await page.locator(`main ${heading('milestones')}`).waitFor({ state: 'attached' });
     if (dialogs.length || (await title.inputValue()) !== `${was} changed`) fail(`a page change asked ${JSON.stringify(dialogs)} or lost the draft`);
     await shot(page, 'draft-other-page');
     // Reload asks through the app's own dialog.
@@ -661,7 +658,7 @@ async function main(): Promise<void> {
     await page.locator('button[aria-label="Close the bead"]').dispatchEvent('click');
     await drawer(page, specify).waitFor({ state: 'detached', timeout: 5_000 });
     await title.waitFor({ state: 'detached', timeout: 5_000 });
-    await expectHash(page, '#/review', 'closing with yes');
+    await expectHash(page, '#/milestones', 'closing with yes');
     expectAsked('closing with yes');
     console.log(`AT-5: closing, another bead, back and forward ask, and No keeps the draft and the history; another page keeps the draft; reload asks "${asked.join()}"`);
 

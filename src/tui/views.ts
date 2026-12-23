@@ -7,7 +7,7 @@ import { sessionLight, stageLabel, statusPill, wipState } from '../../ui/src/lib
 import { dueText } from '../../ui/src/lib/milestones.ts';
 import { epicEmptyText, epicProgress, milestoneProgress, percentText } from '../../ui/src/lib/progress.ts';
 import { liveElsewhere } from '../../ui/src/lib/terminal.ts';
-import { ACCEPTANCE_PLACEHOLDER, DESCRIPTION_PLACEHOLDER, NEEDS_PRIMARY, NO_PARENT_OPTION, NO_REPO_NOTE, PRIORITIES, epicSegments, lacksPrimary, reviewRows, waitingOnYou, wipBanners, wipBars } from '../../ui/src/lib/views.ts';
+import { ACCEPTANCE_PLACEHOLDER, DESCRIPTION_PLACEHOLDER, NEEDS_PRIMARY, NO_PARENT_OPTION, NO_REPO_NOTE, PRIORITIES, approveCount, epicSegments, lacksPrimary } from '../../ui/src/lib/views.ts';
 import { cursorOf, editLines, type Edit } from './edit.ts';
 import { BINDINGS, FORM_FIELDS, MIN_COLS, MIN_ROWS, TABS, VIEWS, picked, tooSmall, type FormField, type Overlay, type Picker, type State, type Tab, type View } from './state.ts';
 import { cleanLine, lineText, marked, pad, truncate, width, wrap, type Line, type Span, type Style } from './text.ts';
@@ -18,7 +18,7 @@ export type Frame = { lines: Line[]; cursor?: { row: number; col: number } };
 /** One entry of a list: what it opens and folds, and its lines. Only one with a key can be selected. */
 export type Row = { key?: string; bead?: string; folds?: string; lines: Line[] };
 
-const VIEW_LABEL: Record<View, string> = { brief: 'Brief', board: 'Board', epics: 'Epics', milestones: 'Milestones', review: 'Review' };
+const VIEW_LABEL: Record<View, string> = { board: 'Board', epics: 'Epics', milestones: 'Milestones' };
 const TAB_LABEL: Record<Tab, string> = { story: 'Story', criteria: 'Criteria', spec: 'Spec', activity: 'Activity' };
 
 /** The lines around the page: the views, the status, the message and the keys. */
@@ -98,38 +98,13 @@ const idCols = (ids: readonly string[]): number => Math.min(20, Math.max(0, ...i
 /** The rows of the view on screen. The filter and the closed toggle are the cockpit's own (ui/src/lib/filter.ts). */
 export function rowsOf(s: State): Row[] {
   if (!s.data) return [];
-  const rows = { brief: briefRows, board: boardRows, epics: epicRows, milestones: milestoneRows, review: reviewQueue }[s.view](s, s.data);
+  const rows = { board: boardRows, epics: epicRows, milestones: milestoneRows }[s.view](s, s.data);
   // The first heading needs no space above it.
   const first = rows[0];
   return first && first.lines[0]?.length === 0 ? [{ ...first, lines: first.lines.slice(1) }, ...rows.slice(1)] : rows;
 }
 
 type D = NonNullable<State['data']>;
-
-function briefRows(s: State, d: D): Row[] {
-  const { brief, board } = d;
-  const cards = new Map(board.cards.map((c) => [c.id, c]));
-  const w = waitingOnYou(brief, board.cards);
-  const cols = idCols([...brief.waiting, ...brief.ready, ...brief.blocked].map((b) => b.id).concat(brief.sessions.map((x) => x.beadId)));
-  const row = (at: string, b: { id: string; title: string }, more: Partial<Item> = {}): Row => item(s, cols, { key: `${at}:${b.id}`, id: b.id, title: b.title, priority: cards.get(b.id)?.priority, card: cards.get(b.id), ...more });
-  const out: Row[] = wipBanners(brief.wip, board.wip.mode).map((b) => ({ lines: [[[`${b}.`, 'warn']]] }));
-  out.push(heading('Waiting on you', w.total));
-  if (w.total === 0) out.push(note('Nothing waits on you.'));
-  out.push(...w.approve.map((b) => row('approve', b, { right: [['approve spec', 'warn']] })), ...w.review.map((b) => row('review', b, { right: [['review', 'warn']] })));
-  out.push(heading('Ready', brief.ready.length), ...(brief.ready.length ? brief.ready.map((b) => row('ready', b)) : [note('Nothing ready.')]));
-  out.push(heading('Blocked', brief.blocked.length));
-  if (brief.blocked.length === 0) out.push(note('Nothing blocked.'));
-  out.push(...brief.blocked.map((b) => row('blocked', b, { right: [dim(b.blockers.length ? `by ${b.blockers.join(', ')}` : 'marked blocked')] })));
-  out.push(heading('Work in progress'));
-  for (const b of wipBars(brief.wip)) {
-    const full = Math.round(b.pct / 5);
-    out.push({ lines: [[`  ${pad(b.label, 7)} `, ['█'.repeat(full), b.full ? 'warn' : 'good'], dim('░'.repeat(20 - full)), ` ${b.count}/${b.limit}`, ...(b.full ? [[' at the limit', 'warn'] as Span] : [])]] });
-  }
-  out.push(heading('Live sessions', brief.sessions.length));
-  if (brief.sessions.length === 0) out.push(note('No live Claude Code sessions.'));
-  out.push(...brief.sessions.map((x) => row(`session-${x.sessionId}`, { id: x.beadId, title: cards.get(x.beadId)?.title ?? '' }, { right: [dim(`since ${day(x.startedAt)}`)] })));
-  return out;
-}
 
 function boardRows(s: State, d: D): Row[] {
   const { board, queue } = d;
@@ -146,9 +121,20 @@ function boardRows(s: State, d: D): Row[] {
     const count = wip ? `${board.wip[wip]}/${limit}${full ? ' at the limit' : ''}` : hidden ? `${shown.length} of ${total}` : total;
     out.push(heading(label, count, key === 'queued' ? 'starts by itself while the desktop app runs' : sub.replace('◆ ', '').replaceAll(' → ', ', ')));
     if (shown.length === 0) out.push(note(total === 0 ? 'Empty' : key === 'done' && s.filter.hideClosed && !s.filter.text ? 'Closed beads are hidden. x shows them.' : 'No matches'));
-    out.push(...shown.map((c) => item(s, cols, { key: c.id, id: c.id, title: c.title, priority: c.priority, card: c })));
+    out.push(...shown.map((c) => item(s, cols, { key: c.id, id: c.id, title: c.title, priority: c.priority, card: c, under: pullOf(c, s.cols - 4) })));
   }
   return out;
+}
+
+/** Where the pull request of a bead in review is, and that its CI is not known: the address gives way, in `max` cells. */
+function pullOf(c: BeadCard, max: number): string | undefined {
+  if (c.stage !== 'review' || !c.pr) return undefined;
+  const pr = prRef(c.pr);
+  const ci = c.ciUnknown ? ' · CI unknown' : '';
+  const room = max - width(ci);
+  const number = `#${c.pr.number}`;
+  const at = [pr.url, pr.text].find((x) => x && width(x) <= room) ?? `${truncate(`${c.pr.owner}/${c.pr.repo}`, room - width(number))}${number}`;
+  return `${at}${ci}`;
 }
 
 /** The beads under an epic or a milestone, each with its stage and state. */
@@ -189,21 +175,6 @@ function milestoneRows(s: State, d: D): Row[] {
     const head: Row = { key: m.id, bead: m.id, folds: m.id, lines: [[' ', foldMark(s, m.id), [m.id, 'accent'], ' ', [m.title, 'bold'], ...status], ['   ', dim(counts)]] };
     return s.folded.includes(m.id) ? [head] : [head, ...children(s, m.id, m.children, cols)];
   });
-}
-
-function reviewQueue(s: State, d: D): Row[] {
-  const rows = reviewRows(d.review);
-  if (rows.length === 0) return [note('Nothing waiting for review.')];
-  const cols = idCols(rows.map((c) => c.id));
-  return [
-    heading('Review queue', rows.length, 'Merge on the forge; the bead closes when the merge lands.'),
-    ...rows.map((c) => {
-      const pr = c.pr && prRef(c.pr);
-      const under = [c.type, c.repo, c.branch].filter(Boolean).join(' · ');
-      const row = item(s, cols, { key: c.id, id: c.id, title: c.title, priority: c.priority, card: c, under, right: [dim(c.ciUnknown ? 'CI unknown' : '')] });
-      return { ...row, lines: [...row.lines, ['    ', dim(pr ? (pr.url ?? pr.text) : 'no PR')] as Line] };
-    }),
-  ];
 }
 
 /* ---------- a bead ---------- */
@@ -432,16 +403,16 @@ function hints(s: State): string {
     const spec = d && approveState(d).show ? 'a approve  c request changes  ' : '';
     return `Esc back  Tab next tab  ${d?.status === 'closed' ? '' : `s start  r resume  ${spec}`}? keys`;
   }
-  const more = { brief: '', board: '/ filter  x closed  ', epics: 'Space fold  / filter  x closed  ', milestones: 'Space fold  ', review: '' }[s.view];
+  const more = { board: '/ filter  x closed  ', epics: 'Space fold  / filter  x closed  ', milestones: 'Space fold  ' }[s.view];
   return `Enter open  Tab next view  n new  ${more}? keys  q quit`;
 }
 
 function top(s: State): Line[] {
-  const review = s.data ? reviewRows(s.data.review).length : 0;
-  const labels = VIEWS.map((v, i) => `${i + 1} ${VIEW_LABEL[v]}${v === 'review' && review ? ` (${review})` : ''}`);
+  const approve = s.data ? approveCount(s.data.board.cards) : 0;
+  const labels = VIEWS.map((v, i) => `${i + 1} ${VIEW_LABEL[v]}${v === 'board' && approve ? ` (${approve} to approve)` : ''}`);
   const all = tabLine(labels, VIEWS.indexOf(s.view));
-  // Too narrow for all five: the one on screen, and how to reach the others.
-  const views: Line = width(lineText(all)) <= s.cols ? all : [[` ${labels[VIEWS.indexOf(s.view)]} `, 'mark'], dim('  1-5 other views')];
+  // Too narrow for all three: the one on screen, and how to reach the others.
+  const views: Line = width(lineText(all)) <= s.cols ? all : [[` ${labels[VIEWS.indexOf(s.view)]} `, 'mark'], dim('  1-3 views')];
   const wip = s.data?.board.wip;
   const left: Line = wip ? [dim(`Build ${wip.build}/${wip.limits.build} · Review ${wip.review}/${wip.limits.review}`)] : [];
   const right: Line = s.problem ? [['not refreshed', 'bad']] : [dim(s.loading ? 'reading...' : s.data ? `read ${clock(s.data.at)}` : '')];

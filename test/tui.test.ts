@@ -291,7 +291,7 @@ class Driver {
     await this.event({ type: 'key', key: { name: 'paste', text: s } });
   }
   async open(id: string): Promise<void> {
-    await this.keys('2', 'home');
+    await this.keys('1', 'home');
     if (this.s.filter.hideClosed) await this.keys('x');
     for (let i = 0; i < 50 && this.s.lists.board.key !== id; i++) await this.keys('down');
     assert.equal(this.s.lists.board.key, id);
@@ -346,7 +346,7 @@ before(async () => {
   milestone = (await ctx.beads.create({ title: 'First release', type: 'milestone', due: '2027-01-15' })).id;
 });
 
-test('the five views show what the cockpit model has, from one bd list', { skip }, async () => {
+test('the three views show what the cockpit model has, from one bd list', { skip }, async () => {
   const beads = new CountingBeads(ctx.config.trackerDir);
   const counted = { ...ctx, beads };
   const source = createSource(counted, host, new Model(counted));
@@ -355,29 +355,38 @@ test('the five views show what the cockpit model has, from one bd list', { skip 
   assert.deepEqual(beads.calls, ['listAll'], 'one list, no call per bead');
   const model = new Model(ctx);
 
-  assert.match(d.screen, /Waiting on you 2/);
-  for (const b of (await model.brief()).ready) assert.ok(d.screen.includes(b.id), b.id);
+  assert.deepEqual(VIEWS, ['board', 'epics', 'milestones']);
+  assert.equal(d.s.view, 'board', 'it starts on the Board');
+  assert.match(d.screen, /^ 1 Board \(1 to approve\) {3}2 Epics {3}3 Milestones$/m);
+  assert.match(d.screen, /^Build 1\/3 · Review 1\/3/m, 'the limits are on every view');
 
-  await d.keys('2', 'x');
-  const at = rowsOf(d.s).map((r) => lineText(r.lines.at(-1)!)).join('\n');
+  await d.keys('x');
+  const at = rowsOf(d.s).flatMap((r) => r.lines.map(lineText)).join('\n');
   for (const c of (await model.board()).cards) assert.ok(at.includes(`${c.id} `) && at.includes(c.title), c.id);
   for (const h of ['Backlog', 'Specify', 'Build', 'Verify', 'Review', 'Done']) assert.ok(at.includes(h), h);
 
-  await d.keys('3');
+  // A bead in review says where its pull request is.
+  assert.match(at, /Document the export format[^]*demo\/orders-service#12 · CI unknown/);
+
+  await d.keys('2');
   assert.match(d.screen, /Orders export v2/);
   assert.match(d.screen, /13% · 1\/8 closed/);
-  await d.keys('4');
+  await d.keys('3');
   assert.match(d.screen, /First release {2}(due|overdue)/);
-  await d.keys('5');
-  assert.match(d.screen, /Document the export format/);
-  assert.match(d.screen, /CI unknown/);
+  await d.keys('4', '5');
+  assert.equal(d.s.view, 'milestones', 'there is no fourth view');
+  await d.keys('tab');
+  assert.equal(d.s.view, 'board', 'Tab goes round');
+  await d.keys('?');
+  assert.doesNotMatch(d.screen, /Brief|Review queue/);
+  await d.keys('esc');
   assert.deepEqual(beads.calls, ['listAll'], 'changing view reads nothing');
 });
 
 test('a refresh shows what changed and keeps the selection and its place on screen', { skip }, async () => {
   const d = await driver(80, 12);
   // Down to the end and up again: the row is not at an edge, where scrolling it into view would hide a jump.
-  await d.keys('2', 'end', 'up', 'up');
+  await d.keys('end', 'up', 'up');
   const key = d.s.lists.board.key!;
   const line = () => d.screen.split('\n').findIndex((l) => l.startsWith('>'));
   const was = line();
@@ -399,7 +408,7 @@ test('a failed refresh keeps the old data and says so', { skip }, async () => {
   await d.event({ type: 'data-failed', problem: 'bd: no database' });
   assert.match(d.screen, /not refreshed/);
   assert.match(d.screen, /bd: no database/);
-  assert.match(d.screen, /Waiting on you/);
+  assert.match(d.screen, /Backlog \d/);
 });
 
 test('a bead opens to its story, criteria, spec and activity', { skip }, async () => {
@@ -608,7 +617,7 @@ test('every screen fits its terminal, at any size, and the selection stays visib
 
 test('folding, the filter and the closed toggle', { skip }, async () => {
   const d = await driver();
-  await d.keys('3', ' ');
+  await d.keys('2', ' ');
   assert.doesNotMatch(d.screen, /CSV header/);
   await d.keys(' ');
   assert.match(d.screen, /CSV header/);
@@ -619,6 +628,38 @@ test('folding, the filter and the closed toggle', { skip }, async () => {
   assert.doesNotMatch(d.screen, /Bump Node/);
   await d.keys('x');
   assert.match(d.screen, /Bump Node/);
+});
+
+test('a closed bead whose session still runs stays on the Board and Epics, with its light', { skip }, async () => {
+  const sessionId = randomUUID();
+  recordStart(ctx.config.trackerDir, { sessionId, beadId: ids.chore });
+  const d = await driver(100, 50);
+  assert.equal(d.s.filter.hideClosed, true);
+  assert.match(d.screen, /^Done 1 of \d/m);
+  assert.match(d.screen, /● .*Bump Node/);
+  await d.keys('2');
+  assert.match(d.screen, /● .*Bump Node/);
+  const counts = /\d+\/\d+ closed/.exec(d.screen)?.[0];
+  assert.ok(counts);
+  recordEnd(ctx.config.trackerDir, { sessionId });
+  await d.keys('R');
+  assert.doesNotMatch(d.screen, /Bump Node/);
+  assert.ok(d.screen.includes(counts), 'the counts are of the whole epic, shown or not');
+});
+
+test('a pull request line shortens the address, never the CI state or the number', { skip }, async () => {
+  const d = await driver(100, 50);
+  const line = (cols: number, pr: object) => {
+    const cards = d.s.data!.board.cards.map((c) => (c.id === ids.review ? { ...c, pr: { owner: 'demo', repo: 'orders-service', number: 12, ...pr }, ciUnknown: true } : c));
+    d.s = { ...d.s, cols, data: { ...d.s.data!, board: { ...d.s.data!.board, cards } } };
+    const at = rowsOf(d.s).find((r) => r.key === ids.review)!.lines[1]!;
+    assert.ok(width(lineText(at)) <= cols, lineText(at));
+    return lineText(at).trim();
+  };
+  const url = 'https://github.com/demo/orders-service/pull/12';
+  assert.equal(line(80, { url }), `${url} · CI unknown`);
+  assert.equal(line(60, { url }), 'demo/orders-service#12 · CI unknown');
+  assert.equal(line(40, { url, repo: 'a-service-with-a-long-name' }), 'demo/a-service-with…#12 · CI unknown');
 });
 
 test('an escape sequence in a title is shown, not sent', { skip }, async () => {

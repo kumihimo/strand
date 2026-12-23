@@ -15,8 +15,7 @@ import { assertSafeSegment, liveSessions, sessionsFor, type SessionEntry } from 
 import { defaultSpecFormat, type SpecFormat } from '../core/spec.ts';
 import { deriveStage, isHeld, type Stage, type StageFacts } from '../core/stage.ts';
 import { isWorkItem, localFacts, parentOf } from '../core/snapshot.ts';
-import { checkBuild, wipCounts, type WipCounts } from '../core/wip.ts';
-import { waitingAction, type Brief } from '../cli/commands/brief.ts';
+import { wipCounts, type WipCounts } from '../core/wip.ts';
 import { originOf } from '../cli/commands/work.ts';
 import type { Ctx, Gitea } from '../cli/ctx.ts';
 
@@ -331,10 +330,6 @@ export class Model {
     });
   }
 
-  async reviewQueue(): Promise<BeadCard[]> {
-    return (await this.board()).cards.filter((c) => c.stage === 'review');
-  }
-
   async epics(): Promise<Epic[]> {
     const s = await this.snapshot();
     const out: Epic[] = [];
@@ -421,34 +416,6 @@ export class Model {
       if (reason) detail.wipWarning = reason;
     }
     return detail;
-  }
-
-  /** `strand brief` from the cached data: no per-bead `bd show` (same `Brief` shape as collectBrief). */
-  async brief(): Promise<Brief> {
-    const s = await this.snapshot();
-    const work = [...s.cards.values()].filter((c) => !isContainerType(c.type) && c.status !== 'closed');
-    const waiting: Brief['waiting'] = [];
-    const blocked: Brief['blocked'] = [];
-    for (const c of work) {
-      const action = waitingAction(c.stage, c.awaitingApproval);
-      if (action) waiting.push({ id: c.id, title: c.title, action });
-      if (c.status === 'blocked' || c.blockedBy.length) blocked.push({ id: c.id, title: c.title, blockers: c.blockedBy });
-    }
-    const ready = work.filter((c) => c.ready).map((c) => ({ id: c.id, title: c.title, priority: c.priority }));
-    const { wip } = await this.board();
-    const briefWip: Brief['wip'] = {
-      build: { count: wip.build, limit: wip.limits.build },
-      review: { count: wip.review, limit: wip.limits.review },
-    };
-    const reason = checkBuild(wip, wip.limits, 'warn').reason;
-    if (reason) briefWip.warning = reason;
-    return {
-      waiting,
-      ready,
-      blocked,
-      wip: briefWip,
-      sessions: s.live.map(({ sessionId, beadId, startedAt }) => ({ sessionId, beadId, startedAt })),
-    };
   }
 
   /** WIP counts over open work items, optionally leaving one bead out. */

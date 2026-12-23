@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { LEAVE_DRAFT, beadHref, leavesDraft, parseRoute, routeHref, viewHref, type Route } from './lib/route.ts';
 
 /** The route on screen, for the links of any component: they keep the page or the open bead. App provides it. */
-export const RouteContext = createContext<Route>({ view: 'brief' });
+export const RouteContext = createContext<Route>({ view: 'board' });
 export const useCurrentRoute = (): Route => useContext(RouteContext);
 
 /* Moves made by code, not by a link. Each adds a history entry, as a link does, so Back undoes it. */

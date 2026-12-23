@@ -19,7 +19,7 @@ import { ROOT, api, fail, launchApp, quitApp, run, sandbox, standIn, stopHost, w
 
 const WIDE = { width: 1280, height: 800 };
 const SIZES = [WIDE, { width: 1920, height: 1080 }, { width: 640, height: 800 }];
-const VIEWS = ['brief', 'board', 'epics', 'milestones', 'review', 'settings'];
+const VIEWS = ['board', 'epics', 'milestones', 'settings'];
 const TABS = ['Story', 'Spec', 'Activity', 'Artefacts', 'Diff', 'Criteria'];
 /** The steps of the mixed order. The same numbers every run, so a failure comes back. */
 const STEPS = 120;
@@ -243,7 +243,7 @@ async function others({ look, note, tally, app, page, button, settle, go, tab, p
   await page.mouse.move(700, 20);
   for (const [what, text] of Object.entries(ERRORS)) {
     await page.route('**/api/board', (r) => r.fulfill({ status: 500, json: { error: text } }));
-    await go('review', true);
+    await go('epics', true);
     const alert = page.getByRole('alert').filter({ has: page.getByRole('button', { name: 'Dismiss', exact: true }) });
     await alert.waitFor({ timeout: 20_000 });
     for (const to of [WIDE, { width: 640, height: 800 }, { width: 480, height: 400 }]) {

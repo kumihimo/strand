@@ -6,6 +6,7 @@ import { ApiError, addToQueue, getBoard, getQueue, releaseBead, removeFromQueue,
 import { cn } from 'cn';
 import { Card } from '../components/Card.tsx';
 import { IconButton } from '../components/IconButton.tsx';
+import { PrButton } from '../components/PrButton.tsx';
 import { Dot } from '../components/SessionLight.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.tsx';
@@ -284,6 +285,17 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
           drag={busy ? undefined : { onDragStart: dragStart(c.id, stage), onDragEnd: dragEnd }}
         />
       );
+      // Beside the card, not in it: the card is a link.
+      if (stage === 'review' && c.pr) {
+        return (
+          <div key={c.id}>
+            {card}
+            <div className="-mt-1 mb-2 flex justify-end text-xs text-muted-foreground">
+              <PrButton pr={c.pr} short onError={onError} />
+            </div>
+          </div>
+        );
+      }
       if (stage !== 'queued') return card;
       const at = queue.indexOf(c.id);
       const next = queue[at + 1] ?? queue[at - 1];
