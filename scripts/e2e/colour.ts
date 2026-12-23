@@ -1,11 +1,11 @@
 /**
- * End-to-end check (Linux): the colour of an epic, chosen in the app, and the board cards filled with it.
+ * End-to-end check (Linux): the colour of an epic, chosen in the app, and the pill and the edge it gives a board card.
  *
  *   npm run test:colour           (builds the UI first)
  *   node scripts/e2e/colour.ts    (with dist/ui already built)
  *
  * Launches the app from this checkout in a sandbox with the demo workspace seeded, and an epic of every colour beside
- * it. Fills are read as computed styles. What a form wrote is read back from the tracker with bd. Set STRAND_E2E_SHOTS
+ * it. Looks are read as computed styles and compared with the theme's tokens. What a form wrote is read back from the tracker with bd. Set STRAND_E2E_SHOTS
  * to a folder to keep screenshots in every theme, wide and narrow. Needs a display, bd on PATH and git. The sandbox is
  * removed on a pass and kept on a failure.
  */
@@ -67,6 +67,21 @@ const token = (page: Page, name: string) =>
     return c;
   }, name);
 
+/** A tint of a token, as Tailwind writes it. */
+const some = (name: string, percent: number) => `color-mix(in oklab, var(--${name}) ${percent}%, transparent)`;
+/** A pill's background, text and border. */
+type Look = [background: string, text: string, border: string];
+const tinted = (name: string): Look => [some(name, 10), `var(--${name})`, some(name, 30)];
+/** The look of each pill of a card but the epic's, from the tokens. The card had these before a fill was tried (ADR 0050) and has them again (ADR 0052). */
+const PILLS = (theme: Theme): Record<string, Look> => {
+  const [muted, red]: Look[] = [['transparent', 'var(--muted-foreground)', 'var(--border)'], [some('destructive', theme === 'light' ? 10 : 20), 'var(--destructive)', 'transparent']];
+  return {
+    P0: ['var(--destructive)', 'var(--background)', 'transparent'], P1: red!, P2: tinted('warning'), P3: muted!,
+    task: muted!, feature: muted!, bug: muted!,
+    ready: tinted('success'), 'in progress': tinted('info'), blocked: red!,
+  };
+};
+
 async function main(): Promise<void> {
   if (process.platform !== 'linux') fail('this check runs on Linux only');
   if (!existsSync(path.join(ROOT, 'dist', 'ui', 'index.html'))) fail('no dist/ui: run npm run build:ui (npm run test:colour does)');
@@ -85,9 +100,9 @@ async function main(): Promise<void> {
     const colours = async (id: string) => ((await rows()).find((r) => r.id === id)?.labels ?? []).filter((l) => l.startsWith('colour:'));
     const ms = await bdNew('First release', 'milestone');
     /** The bead of each epic, and the token each epic must take. */
-    const beads: { id: string; epic: string; title: string; n: number }[] = [];
+    const beads: { id: string; epic: string; title: string; n: number; cards: Record<string, string> }[] = [];
     for (const [i, c] of EPIC_COLOURS.entries()) {
-      const title = `Work in ${c}`;
+      const title = c === 'yellow' ? 'Work in yellow, with a title that is far too long for a card' : `Work in ${c}`;
       const e = await bdNew(title, 'epic', '-p', '3', '-l', `colour:${c}`);
       // Every pill, spread over the colours by priority: P0 to P3, ready, blocked, on hold.
       const id = await bdNew(`A bead under the ${c} epic`, 'task', '-p', String(i % 4), '--parent', e, '--no-inherit-labels', '-l', `milestone:${ms}`);
@@ -95,9 +110,11 @@ async function main(): Promise<void> {
       await bd('update', claimed, '--claim');
       const waits = await bdNew(`One that waits under ${c}`, 'bug', '-p', String((i + 2) % 4), '--parent', e, '--no-inherit-labels');
       await bd('dep', 'add', waits, id);
-      beads.push({ id, epic: e, title, n: i + 1 });
+      beads.push({ id, epic: e, title, n: i + 1, cards: { ready: id, claimed, waiting: waits } });
     }
     const loose = await bdNew('A bead with no epic', 'task');
+    const feature = await bdNew('A feature with a bead', 'feature');
+    const under = await bdNew('A bead under a feature', 'task', '--parent', feature);
 
     launched = await launchApp(electron, s.env, [ROOT]);
     const { page } = launched;
@@ -119,27 +136,72 @@ async function main(): Promise<void> {
       await dialog.waitFor({ state: 'detached', timeout: 30_000 });
     };
 
-    // AT-3: the whole card has the fill of its epic; with no epic it is the plain card.
+    const edge = (id: string) => card(id).locator('[data-epic-edge]');
+    /** The pill with the parent of the bead: its epic's title, or the id of a parent that is no epic. */
+    const parentPill = (id: string) => card(id).locator('[data-variant]').filter({ hasText: '⤴' });
+
+    // AT-1, AT-2, AT-3: the card is plain, whatever its epic. Only the edge and one pill have the colour.
     await go('#/board');
     await card(loose).waitFor();
     for (const theme of Object.keys(THEMES) as Theme[]) {
       await setTheme(page, theme);
-      const plain = await token(page, '--card');
-      same(`${theme}: the card with no epic`, await painted(card(loose)), plain);
-      const seen = new Set([plain]);
+      await painted(card(loose));
+      const looks = PILLS(theme);
+      /** What is on the card that is not as the tokens say. */
+      const wrong = (id: string, left: number) =>
+        card(id).evaluate((el, { looks, left }) => {
+          const out: string[] = [];
+          const ref = document.body.appendChild(document.createElement('i'));
+          const as = (css: string) => ((ref.style.cssText = css), getComputedStyle(ref));
+          const check = (what: string, got: string, want: string) => void (got !== want && out.push(`${what}: ${got}, not ${want}`));
+          const own = getComputedStyle(el);
+          const shadow = as('box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)').boxShadow;
+          check('background', own.backgroundColor, as('background: var(--card)').backgroundColor);
+          check('text', own.color, as('color: var(--card-foreground)').color);
+          // Tailwind lists shadows that are not there too, as transparent.
+          check('ring', own.boxShadow.split(/, (?=[a-z]+\()/).filter((x) => !x.startsWith('rgba(0, 0, 0, 0)')).join(), shadow);
+          check('border', own.borderWidth, '0px');
+          check('padding', own.padding, as(`padding: 8px 10px 8px ${left}px`).padding);
+          const [ids, title] = [...el.children].filter((c) => !c.hasAttribute('data-epic-edge'));
+          check('id', getComputedStyle(ids!).color, as('color: var(--muted-foreground)').color);
+          check('title', getComputedStyle(title!).color, as('color: var(--card-foreground)').color);
+          const pills = [...el.querySelectorAll('[data-variant]')].filter((p) => !p.textContent!.startsWith('⤴'));
+          if (pills.length < 3) out.push(`${pills.length} pills`);
+          for (const p of pills) {
+            const look = looks[p.textContent!];
+            if (!look) { out.push(`a pill "${p.textContent}"`); continue; }
+            const [got, want] = [getComputedStyle(p), as(`background: ${look[0]}; color: ${look[1]}; border: 1px solid ${look[2]}`)];
+            for (const k of ['backgroundColor', 'color', 'borderTopColor', 'borderTopWidth'] as const) check(`${p.textContent} ${k}`, got[k], want[k]);
+          }
+          ref.remove();
+          return out;
+        }, { looks, left });
+      const seen = new Set<string>();
       for (const b of beads) {
-        const fill = await painted(card(b.id));
-        same(`${theme}: the card of ${b.title}`, fill, await token(page, `--epic-${b.n}-fill`));
-        seen.add(fill);
+        for (const [what, id] of Object.entries(b.cards)) same(`${theme}: the ${what} card of ${b.title}`, await wrong(id, 14), []);
+        const colour = await token(page, `--epic-${b.n}`);
+        same(`${theme}: the edge and the pill of ${b.title}`, [await painted(edge(b.id)), await painted(parentPill(b.id))], [colour, colour]);
+        same(`${theme}: the text of that pill`, await parentPill(b.id).evaluate((el) => getComputedStyle(el).color), await token(page, '--epic-foreground'));
+        seen.add(colour);
       }
-      same(`${theme}: different fills`, seen.size, EPIC_COLOURS.length + 1);
-      const [outer, inner] = [await link(beads[0]!.id).boundingBox(), await card(beads[0]!.id).boundingBox()];
-      same(`${theme}: the fill covers the card`, [inner!.width, inner!.height], [outer!.width, outer!.height]);
+      same(`${theme}: different colours`, seen.size, EPIC_COLOURS.length);
+      for (const [what, id, pills] of [['no epic', loose, []], ['a parent that is no epic', under, [`⤴ ${feature}`]]] as const) {
+        same(`${theme}: the card with ${what}`, await wrong(id, 10), []);
+        same(`${theme}: its edge and parent pill`, [await edge(id).count(), await parentPill(id).allTextContents()], [0, pills]);
+      }
+      same(`${theme}: the pill of that parent`, await painted(parentPill(under)), await token(page, '--secondary'));
     }
     await setTheme(page, 'light');
-    console.log('AT-3: every card is filled with the colour of its epic, in three themes; one with no epic is plain');
+    // A title too long for the pill is cut, and the pill stays in the card.
+    const long = beads[EPIC_COLOURS.indexOf('yellow')]!;
+    const cut = await parentPill(long.id).evaluate((el) => {
+      const [text, room, on] = [el.firstElementChild!, el.getBoundingClientRect(), el.closest('[data-slot="card"]')!.getBoundingClientRect()];
+      return { cut: text.scrollWidth > text.clientWidth, dots: getComputedStyle(text).textOverflow, inside: room.right <= on.right && room.height === 20 };
+    });
+    same('a long title', cut, { cut: true, dots: 'ellipsis', inside: true });
+    console.log('AT-1, AT-2, AT-3: in three themes the cards are plain, with the edge and one pill in the colour of the epic; one with no epic has neither');
 
-    // AT-4: the states of a card on a fill, with the look of the plain card's.
+    // AT-4: the states of a card.
     const first = beads[0]!;
     const style = (l: Locator, k: 'boxShadow' | 'outlineStyle' | 'outlineColor' | 'borderLeftStyle') => l.evaluate((el, p) => getComputedStyle(el)[p], k);
     await page.mouse.move(0, 0);
@@ -153,9 +215,9 @@ async function main(): Promise<void> {
     same('the focused card', await page.evaluate(() => document.activeElement?.getAttribute('data-bead-id')), first.id);
     same('its outline', [await style(link(first.id), 'outlineStyle'), await style(link(first.id), 'outlineColor')], ['solid', await token(page, '--foreground')]);
     await shot(page, 'board-focus');
-    // Windows' contrast themes drop the fill: the edge keeps the colour, and the card gets a border.
+    // Windows' contrast themes drop the fill of the pill: it has a border and its text, the edge keeps the colour, and the card gets a border.
     await page.emulateMedia({ forcedColors: 'active' });
-    same('forced colours: the edge', await painted(card(first.id).locator('[data-epic-edge]')), await token(page, `--epic-${first.n}`).then(async () => page.evaluate((n) => {
+    same('forced colours: the edge', await painted(edge(first.id)), await token(page, `--epic-${first.n}`).then(async () => page.evaluate((n) => {
       const el = document.body.appendChild(document.createElement('i'));
       el.style.cssText = `forced-color-adjust: none; background: var(--epic-${n})`;
       const c = getComputedStyle(el).backgroundColor;
@@ -163,21 +225,30 @@ async function main(): Promise<void> {
       return c;
     }, first.n)));
     same('forced colours: the border', await style(card(first.id), 'borderLeftStyle'), 'solid');
+    const forced = await parentPill(first.id).evaluate((el) => {
+      const c = getComputedStyle(el);
+      return { border: `${c.borderTopStyle} ${c.borderTopWidth}`, shows: c.borderTopColor === c.color, plain: c.backgroundColor === getComputedStyle(el.closest('[data-slot="card"]')!).backgroundColor, says: el.textContent };
+    });
+    same('forced colours: the pill', forced, { border: 'solid 1px', shows: true, plain: true, says: `⤴ ${first.title}` });
     await shot(page, 'board-forced');
     await page.emulateMedia({ forcedColors: null });
-    console.log('AT-4: hover and focus show on a filled card, and forced colours keep the edge and a border');
+    console.log('AT-4: hover and focus show on a card, and forced colours keep the edge, a border and the pill');
 
-    // AT-6: the epic is named on the card, and in full under the pointer.
-    const pill = card(first.id).getByText(first.title);
-    await pill.waitFor();
-    await page.mouse.move(0, 0);
-    await pill.hover();
-    await page.getByRole('tooltip').filter({ hasText: `Epic ${first.epic} ${first.title}` }).waitFor({ state: 'attached' });
+    // AT-2: the epic is named in full under the pointer.
+    for (const b of [first, long]) {
+      await page.mouse.move(0, 0);
+      // A scroll closes a tooltip, so it comes first.
+      await parentPill(b.id).scrollIntoViewIfNeeded();
+      await page.waitForTimeout(300);
+      await parentPill(b.id).hover();
+      await page.getByRole('tooltip').filter({ hasText: `Epic ${b.epic} ${b.title}` }).waitFor({ state: 'attached' });
+      same('the pill', await parentPill(b.id).textContent(), `⤴ ${b.title}`);
+    }
     await shot(page, 'board-epic-name');
     await page.mouse.move(0, 0);
-    console.log('AT-6: the card says the title of its epic, and its tooltip the id and the whole title');
+    console.log('AT-2: the pill says the title of the epic, cut when it is long, and its tooltip the id and the whole title');
 
-    // AT-1: picked, changed and set back to automatic where the epic is edited.
+    // AT-5: picked, changed and set back to automatic where the epic is edited.
     const page_ = async (id: string, title: string) => {
       await go(`#/epics/${id}`);
       await main.locator('section .epics').getByRole('heading', { name: title, exact: true }).waitFor();
@@ -214,13 +285,13 @@ async function main(): Promise<void> {
     // AT-5: every place has that colour.
     const teal = `--epic-${EPIC_COLOURS.indexOf('teal') + 1}`;
     const dot = (where: Locator, id: string) => where.locator(`[data-epic-dot="${id}"]`);
-    const everywhere = async (what: string, want: string, wantFill: string) => {
+    const everywhere = async (what: string, want: string) => {
       await page_(epic, DEMO);
       await until(`${what}: the Epics list`, 20_000, async () => ((await painted(listEdge(epic))) === want ? true : undefined));
       const got: Record<string, string> = { 'the heading of Epics': await painted(dot(main.locator('section .epics'), epic).first()) };
       await go('#/board');
-      await until(`${what}: the board`, 20_000, async () => ((await painted(card(bug))) === wantFill ? true : undefined));
-      got['the edge of a card'] = await painted(card(bug).locator('[data-epic-edge]'));
+      await until(`${what}: the board`, 20_000, async () => ((await painted(parentPill(bug))) === want ? true : undefined));
+      got['the edge of a card'] = await painted(edge(bug));
       await main.locator('select[id$="-epic"]').selectOption(epic);
       same('the filter names the epic', (await main.locator('select[id$="-epic"] option:checked').textContent())!, `${epic} ${DEMO}`);
       got['the filter'] = await painted(dot(main.locator('.vtools'), epic));
@@ -240,7 +311,7 @@ async function main(): Promise<void> {
       await dialog.waitFor({ state: 'detached' });
       for (const [k, v] of Object.entries(got)) same(`${what}: ${k}`, v, want);
     };
-    await everywhere('chosen', await token(page, teal), await token(page, `${teal}-fill`));
+    await everywhere('chosen', await token(page, teal));
     const bead = main.getByRole('img', { name: `Epic ${first.epic} ${first.title}` });
     same('a row of a milestone', await painted(dot(bead, first.epic)), await token(page, `--epic-${first.n}`));
     await bead.hover();
@@ -259,18 +330,17 @@ async function main(): Promise<void> {
     await choice('Automatic').click();
     await save();
     same('no label for automatic', await colours(epic), []);
-    const n = /--epic-\d+/.exec((await listEdge(epic).getAttribute('style'))!)![0];
-    await everywhere('automatic', automatic, await token(page, `${n}-fill`));
-    console.log('AT-1, AT-5: a colour is picked, changed and taken back in Edit; the Board, filter, Epics, Milestones, Add beads and the drawer all have it');
+    await everywhere('automatic', automatic);
+    console.log('AT-5: a colour is picked, changed and taken back in Edit; the Board, filter, Epics, Milestones, Add beads and the drawer all have it');
 
-    // AT-2: a value written by something else.
+    // AT-5: a value written by something else.
     await bd('update', epic, '--add-label=colour:mauve);display:none');
     await go('#/board');
     await page.reload();
-    same('an unknown colour is automatic', await painted(card(bug).locator('[data-epic-edge]')), automatic);
+    same('an unknown colour is automatic', await painted(edge(bug)), automatic);
     await card(build).waitFor();
 
-    // AT-1: a new epic, and a new bead that turns into one.
+    // AT-5: a new epic, and a new bead that turns into one.
     await go('#/epics');
     await main.getByRole('button', { name: 'New epic' }).click();
     await dialog.locator('#nb-title').fill('Made in pink');
@@ -289,7 +359,7 @@ async function main(): Promise<void> {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click();
     // By id: the form has no role while the question is over it.
     await page.locator('#nb-title').waitFor({ state: 'detached' });
-    console.log('AT-1: New epic takes a colour');
+    console.log('AT-5: New epic takes a colour');
 
     // A task that takes the type epic: its Edit form gets the field, and a colour label it was made with is gone.
     const task = await bdNew('Grows into an epic', 'task', '--parent', first.epic);
@@ -306,7 +376,7 @@ async function main(): Promise<void> {
     same('nothing is chosen for it', await choice('Automatic').getAttribute('aria-checked'), 'true');
     await save();
     same('the label it was made with', await colours(task), []);
-    console.log('AT-1: a task that becomes an epic can have a colour, and has none it was not given');
+    console.log('AT-5: a task that becomes an epic can have a colour, and has none it was not given');
 
     // The selected card, and its room at both widths.
     await go(`#/board?bead=${beads[4]!.id}`);
@@ -314,7 +384,7 @@ async function main(): Promise<void> {
     same('the selected card', await link(beads[4]!.id).getAttribute('aria-current'), 'true');
     await drawer.getByRole('group', { name: 'Parent', exact: true }).waitFor();
     await shot(page, 'board-selected', card(beads[4]!.id));
-    // With no fills and no ring, the selected card and the colour chosen have a thick border.
+    // With no ring, the selected card and the colour chosen have a thick border.
     await page.emulateMedia({ forcedColors: 'active' });
     const border = (l: Locator) => l.evaluate((el) => getComputedStyle(el).borderTopWidth);
     same('forced colours: the border of the selected card and of another', [await border(card(beads[4]!.id)), await border(card(first.id))], ['3px', '1px']);

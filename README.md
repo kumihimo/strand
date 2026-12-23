@@ -7,7 +7,7 @@ Strand brings tasks, specifications, implementation, verification and code revie
 Keep development organised, make progress visible, and put human approval where it matters.
 
 <p align="center">
-  <img src=".github/images/strand-cockpit.png" alt="The Strand cockpit in its light and dark themes: the board grouped by milestone, and below it a task's acceptance criteria beside its live Claude Code session" width="100%" />
+  <img src=".github/images/strand-cockpit.png" alt="The Strand cockpit in its light and dark themes: the board grouped by milestone, and below it a task's acceptance criteria beside its session pane" width="100%" />
 </p>
 <p align="center"><em>The Strand cockpit, in light and dark</em></p>
 
@@ -18,7 +18,7 @@ Keep development organised, make progress visible, and put human approval where 
 - **Human approval** — Review specifications and acceptance criteria before implementation begins.
 - **Evidence-based verification** — Track acceptance criteria with verification evidence.
 - **Integrated cockpit** — Manage tasks, inspect specifications and interact with live Claude Code sessions.
-- **Epics and milestones**: Make, edit, fill, colour, close, reopen and delete them in the cockpit or in the text UI. A task's card on the board has the colour of its epic. See an epic as a list, or as a tree of what waits for what.
+- **Epics and milestones**: Make, edit, fill, colour, close, reopen and delete them in the cockpit or in the text UI. A task's card on the board names its epic in the epic's colour. See an epic as a list, or as a tree of what waits for what.
 - **Text UI for SSH**: See the board, approve specs, manage epics and milestones and start sessions in a terminal with `strand tui`, with no display.
 - **Manager chats**: Plan, file and manage related tasks in one Claude chat for the whole workspace, a milestone or an epic.
 - **Git integration** — Connect tasks, branches and pull requests throughout the workflow, with GitButler or with a git worktree for each task.
@@ -28,9 +28,9 @@ Keep development organised, make progress visible, and put human approval where 
 ## Screenshots
 
 <p align="center">
-  <img src=".github/images/strand-session.png" alt="A task open in the cockpit beside a live Claude Code session asking its first question" width="100%" />
+  <img src=".github/images/strand-session.png" alt="A task open in the cockpit, with the terminal of its session beside it" width="100%" />
 </p>
-<p align="center"><em>A task with its Claude Code session running inside the app.</em></p>
+<p align="center"><em>A task with the terminal where its Claude Code session runs. The pictures show demo data, and a stand-in for Claude Code.</em></p>
 
 <p align="center">
   <img src=".github/images/strand-board.png" alt="The Strand board with tasks in Backlog, Specify, Build, Verify and Review" width="100%" />
@@ -38,9 +38,9 @@ Keep development organised, make progress visible, and put human approval where 
 <p align="center"><em>The board: every task, in the stage its facts put it in.</em></p>
 
 <p align="center">
-  <img src=".github/images/strand-task.png" alt="A task in Specify with its story, criteria, spec and the Approve spec button" width="100%" />
+  <img src=".github/images/strand-task.png" alt="A task in Specify with its criteria, their checks and the Approve spec button" width="100%" />
 </p>
-<p align="center"><em>A task waiting for approval: story, criteria with their checks, and the spec.</em></p>
+<p align="center"><em>A task waiting for approval: its criteria, each with its check.</em></p>
 
 ## Download
 

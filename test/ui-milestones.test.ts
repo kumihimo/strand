@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import type { BeadCard, MilestoneRef } from '../src/cockpit/model.ts';
 import { DEFAULT_VIEW, type ViewState } from '../ui/src/lib/filter.ts';
 import { EPIC_COLOURS } from '../src/core/epic-colour.ts';
-import { epicColour, epicFill, milestoneLanes, NO_MILESTONE_LANE } from '../ui/src/lib/lanes.ts';
+import { epicColour, milestoneLanes, NO_MILESTONE_LANE } from '../ui/src/lib/lanes.ts';
 import { tokenBlock } from './fixtures/oklch.ts';
 
 const card = (o: Partial<BeadCard>): BeadCard => ({
@@ -27,25 +27,22 @@ test('AT-10 an epic with no choice gets the same palette colour every time, from
 
 test('AT-2 a chosen colour wins over the id; a value that is no colour never reaches a style', () => {
   assert.deepEqual(EPIC_COLOURS.map((colour) => epicColour({ id: 'e-1', colour })), EPIC_COLOURS.map((_, i) => `var(--epic-${i + 1})`));
-  assert.deepEqual(EPIC_COLOURS.map((colour) => epicFill({ id: 'e-1', colour })), EPIC_COLOURS.map((_, i) => `var(--epic-${i + 1}-fill)`));
   assert.equal(epicColour({ id: 'e-1', colour: 'red);x:url(' as never }), epicColour({ id: 'e-1' }));
-  assert.equal(epicFill(undefined), undefined);
 });
 
-test('AT-10 every epic colour and its fill are tokens defined in every theme that changes them', () => {
+test('AT-10 every epic colour is a token defined in every theme that changes it', () => {
   const css = readFileSync(new URL('../ui/src/index.css', import.meta.url), 'utf8');
   EPIC_COLOURS.forEach((_, i) => {
     for (const sel of [':root', '.dark']) assert.match(tokenBlock(css, sel)[`--epic-${i + 1}`] ?? '', /^oklch\(/, `${sel} --epic-${i + 1}`);
-    for (const sel of [':root', '.dark', '.contrast']) assert.match(tokenBlock(css, sel)[`--epic-${i + 1}-fill`] ?? '', /^oklch\(/, `${sel} --epic-${i + 1}-fill`);
   });
 });
 
-test('AT-5 only EpicDot, the card and the tree draw an epic colour, all from epicColour', () => {
+test('AT-5 only EpicDot draws an epic colour, from epicColour', () => {
   const ui = new URL('../ui/src/', import.meta.url);
   const using = readdirSync(ui, { recursive: true, encoding: 'utf8' })
-    .filter((f) => /\.tsx?$/.test(f) && /epicColour\(|epicFill\(|--epic-/.test(readFileSync(new URL(f.replaceAll('\\', '/'), ui), 'utf8')))
+    .filter((f) => /\.tsx?$/.test(f) && /epicColour\(|--epic-/.test(readFileSync(new URL(f.replaceAll('\\', '/'), ui), 'utf8')))
     .map((f) => f.replaceAll('\\', '/'));
-  assert.deepEqual(using.sort(), ['components/Card.tsx', 'components/EpicDot.tsx', 'components/TreeCanvas.tsx', 'lib/lanes.ts']);
+  assert.deepEqual(using.sort(), ['components/EpicDot.tsx', 'lib/lanes.ts']);
 });
 
 test('AT-11 lanes follow the milestone order, then No milestone; each keeps the stage columns', () => {

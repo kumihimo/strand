@@ -15,11 +15,8 @@ function placeOf(epic: Pick<EpicRef, 'id' | 'colour'>): number {
   return (h % EPIC_COLOURS.length) + 1;
 }
 
-/** The epic's colour (index.css), for a dot, an edge or a line; undefined for a bead with no epic. Every view takes it from here. */
+/** The epic's colour (index.css), for a dot, an edge or a pill; undefined for a bead with no epic. Every view takes it from here. */
 export const epicColour = (epic: Pick<EpicRef, 'id' | 'colour'> | undefined): string | undefined => epic && `var(--epic-${placeOf(epic)})`;
-
-/** The same colour as a surface for text, which needs the class `epicfill` on it. */
-export const epicFill = (epic: Pick<EpicRef, 'id' | 'colour'> | undefined): string | undefined => epic && `var(--epic-${placeOf(epic)}-fill)`;
 
 /** The key of the lane for beads in no milestone. */
 export const NO_MILESTONE_LANE = '(none)';

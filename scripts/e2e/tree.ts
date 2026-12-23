@@ -229,6 +229,24 @@ async function main(): Promise<void> {
       same(`the legend of ${kind}`, [await look(entry.locator('path')), (await entry.textContent())!.toLowerCase().startsWith(kind)], [want, true]);
     }
     await main.getByText('beads have no parent line').waitFor();
+    // The boxes are plain cards. The edge has the colour of the epic, and so has the type of an epic.
+    const inks = (x: string) =>
+      node(x).evaluate(async (el) => {
+        // A pill fades from one theme's colour to the next.
+        await Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => undefined)));
+        const ref = document.body.appendChild(document.createElement('i'));
+        const of = (value: string) => ((ref.style.background = value), getComputedStyle(ref).backgroundColor);
+        const names = ['card', 'background', ...Array.from({ length: 8 }, (_, i) => `epic-${i + 1}`)].map((n) => [of(`var(--${n})`), n] as const);
+        // In the light theme a page and a card are the same white.
+        const name = (e: Element | null) => (e ? (names.find(([c]) => c === getComputedStyle(e).backgroundColor)?.[1] ?? 'none') : 'none');
+        const type = [...el.querySelectorAll('[data-variant]')].find((p) => /^(epic|task|feature|bug|spike)$/.test(p.textContent!))!;
+        const out = [name(el.querySelector('[data-slot="card"]')), name(el.querySelector('[data-epic-edge]')), name(type)];
+        ref.remove();
+        return out;
+      });
+    await setTheme(page, 'dark');
+    same('the boxes', [await inks('mix'), await inks('writer'), await inks('rates')], [['card', 'epic-5', 'epic-5'], ['card', 'epic-5', 'none'], ['card', 'epic-2', 'none']]);
+    await setTheme(page, 'light');
     await namesAll('Orders export');
     await shot('mix');
     await page.emulateMedia({ forcedColors: 'active' });
@@ -245,6 +263,9 @@ async function main(): Promise<void> {
     await main.locator('.vtools input').first().fill('write');
     await main.getByText('beads do not match the filters and are pale.').waitFor();
     same('a filter takes none out and does not move the picture', [(await ids()).length, await camera()], [11, before]);
+    await setTheme(page, 'dark');
+    same('a pale box has no colour of an epic, one that matches has', [await inks('schema'), await inks('sub'), await inks('writer')], [['background', 'none', 'none'], ['background', 'none', 'none'], ['card', 'epic-5', 'none']]);
+    await setTheme(page, 'light');
     await shot('mix-filtered');
     await main.locator('.vtools').getByRole('button', { name: 'Clear' }).click();
     await main.getByText('are pale').waitFor({ state: 'detached' });

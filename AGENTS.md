@@ -98,7 +98,7 @@ npm run test:sort   # build the UI, then scripts/e2e/sort.ts: sorting every tabl
 npm run test:resize  # build the UI, then scripts/e2e/resize.ts: the size of the drawer, the chat and the Edit sheet in the desktop app (Linux, needs a display)
 npm run test:window  # build the UI, then scripts/e2e/window.ts: the desktop app fills its window and the document never scrolls, whatever is open (Linux, needs a display)
 npm run test:containers  # build the UI, then scripts/e2e/containers.ts: epics and milestones from New to Delete in the desktop app (Linux, needs a display)
-npm run test:colour  # build the UI, then scripts/e2e/colour.ts: the colour of an epic, its form and the board cards filled with it, in the desktop app (Linux, needs a display)
+npm run test:colour  # build the UI, then scripts/e2e/colour.ts: the colour of an epic, its form, and the pill and edge it gives a board card, in the desktop app (Linux, needs a display)
 npm run test:tree   # build the UI, then scripts/e2e/tree.ts: an epic as a tree, with a hundred beads too, in the desktop app (Linux, needs a display)
 npm run test:progress  # build the UI, then scripts/e2e/progress.ts: the percent on epics and milestones in the desktop app (Linux, needs a display)
 npm run test:placement  # build the UI, then scripts/e2e/placement.ts: where icons and controls sit in every view of the desktop app (Linux, needs a display)

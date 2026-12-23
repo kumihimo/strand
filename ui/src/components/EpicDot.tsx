@@ -1,6 +1,9 @@
+import type { ComponentProps } from 'react';
+import { cn } from 'cn';
 import type { EpicRef } from '../../../src/core/epic-colour.ts';
 import { epicColour } from '../lib/lanes.ts';
 import { Hint } from './IconButton.tsx';
+import { Badge } from './ui/badge.tsx';
 
 type Coloured = Pick<EpicRef, 'id' | 'colour'>;
 
@@ -26,4 +29,9 @@ export function NamedEpicDot({ epic }: { epic?: EpicRef }) {
 /** The epic's colour down the left edge of a card. */
 export function EpicEdge({ epic }: { epic: Coloured }) {
   return <span aria-hidden="true" data-epic-edge={epic.id} className={`absolute inset-y-0 left-0 w-1 ${KEEP}`} style={{ background: epicColour(epic) }} />;
+}
+
+/** shadcn's badge filled with the epic's colour. Contrast themes of Windows drop the fill and give it a border, as they do every badge. */
+export function EpicPill({ epic, className, ...props }: { epic: Coloured } & Omit<ComponentProps<typeof Badge>, 'variant' | 'style'>) {
+  return <Badge {...props} variant="secondary" className={cn('text-epic-foreground', className)} style={{ background: epicColour(epic) }} />;
 }

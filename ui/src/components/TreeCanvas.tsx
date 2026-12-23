@@ -4,7 +4,6 @@ import { MaximizeIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react';
 import { Handle, Position, ReactFlow, type Edge, type EdgeProps, type Node, type NodeProps, type ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/base.css';
 import type { TreeLinkKind, TreeNode } from '../../../src/cockpit/epic-tree.ts';
-import { epicFill } from '../lib/lanes.ts';
 import { FORCED_EDGE } from '../lib/look.ts';
 import { beadHref } from '../lib/route.ts';
 import {
@@ -12,10 +11,9 @@ import {
   type PlacedLine, type TreeLayout, type TreeViewport, type VisibleTree,
 } from '../lib/tree.ts';
 import { useCurrentRoute } from '../useRoute.ts';
-import { EpicEdge } from './EpicDot.tsx';
+import { EpicEdge, EpicPill } from './EpicDot.tsx';
 import { IconButton } from './IconButton.tsx';
 import { Pill } from './Pill.tsx';
-import { Badge } from './ui/badge.tsx';
 import { Card } from './ui/card.tsx';
 
 type BeadData = { node: TreeNode; name: string; pale: boolean; hidden?: string };
@@ -30,8 +28,9 @@ const Keys = createContext<{ stop: string; onKey: (id: string, e: KeyboardEvent)
 const Ends = createContext('');
 
 /**
- * A bead of the tree: a link that opens it, as a card on the Board is, filled with the same colour. One from outside the
- * epic says so and has a dashed edge. One the filters do not match has no fill.
+ * A bead of the tree: a link that opens it, as a card on the Board is, with the same edge. An epic has its
+ * type in its colour. One from outside the epic says so and has a dashed border. One the filters do not match is grey and
+ * has no colour of an epic.
  */
 function BeadNode({ data: { node, name, pale, hidden } }: NodeProps<BeadFlow>) {
   const route = useCurrentRoute();
@@ -39,7 +38,6 @@ function BeadNode({ data: { node, name, pale, hidden } }: NodeProps<BeadFlow>) {
   const { card, outside } = node;
   const under = underText(node);
   const epic = card.type === 'epic' ? { id: card.id, colour: card.colour } : card.epic;
-  const fill = pale ? undefined : epicFill(epic);
   const selected = route.beadId === card.id;
   return (
     <>
@@ -59,26 +57,25 @@ function BeadNode({ data: { node, name, pale, hidden } }: NodeProps<BeadFlow>) {
         <Card
           size="sm"
           className={cn(
-            'relative h-full gap-0.5 px-2.5 py-1.5 hover:ring-foreground/25',
+            // Lines end at a box, so its outline is stronger than that of a card on the Board.
+            'relative h-full gap-0.5 px-2.5 py-1.5 ring-foreground/30 hover:ring-foreground/50',
             FORCED_EDGE,
             epic && 'pl-3.5',
-            fill && 'epicfill',
             outside && 'border-2 border-dashed border-foreground/60 forced-colors:border-dashed',
             pale && 'bg-background text-muted-foreground',
-            selected && cn('ring-3 forced-colors:border-3 forced-colors:border-[Highlight]', fill ? 'ring-primary hover:ring-primary' : 'ring-foreground hover:ring-foreground'),
+            selected && 'ring-3 ring-foreground hover:ring-foreground forced-colors:border-3 forced-colors:border-[Highlight]',
           )}
-          style={{ background: fill }}
         >
-          {epic && <EpicEdge epic={epic} />}
+          {epic && !pale && <EpicEdge epic={epic} />}
           <div className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
             <span className="truncate">{card.id}</span>
             <span className="spacer" />
-            {outside && <Badge variant="secondary">Outside</Badge>}
+            {outside && <Pill variant={pale ? 'muted' : 'secondary'}>Outside</Pill>}
           </div>
           <div className={cn('line-clamp-2 leading-tight [overflow-wrap:anywhere]', !pale && 'font-medium')}>{card.title}</div>
           <div className="mt-auto flex items-center gap-1 overflow-hidden">
-            <Pill className="min-w-0 shrink">{card.type}</Pill>
-            <Badge variant="secondary">{stageText(node)}</Badge>
+            {epic && card.type === 'epic' && !pale ? <EpicPill epic={epic}>{card.type}</EpicPill> : <Pill className="min-w-0 shrink">{card.type}</Pill>}
+            <Pill variant={pale ? 'muted' : 'secondary'}>{stageText(node)}</Pill>
             {under && <span className="truncate text-xs text-muted-foreground">{under}</span>}
           </div>
           {hidden && <div className="truncate text-xs text-muted-foreground">{hidden}</div>}

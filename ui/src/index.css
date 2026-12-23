@@ -45,6 +45,7 @@
     --color-success-foreground: var(--success-foreground);
     --color-info: var(--info);
     --color-info-foreground: var(--info-foreground);
+    --color-epic-foreground: var(--epic-foreground);
     --radius-sm: calc(var(--radius) * 0.6);
     --radius-md: calc(var(--radius) * 0.8);
     --radius-lg: var(--radius);
@@ -93,7 +94,7 @@
     --success-foreground: oklch(0.985 0 0);
     --info: oklch(0.546 0.245 262.881);
     --info-foreground: oklch(0.985 0 0);
-    /* epic colours, in the order of EPIC_COLOURS (src/core/epic-colour.ts): a dot or an edge, and the fill of a board card (.epicfill) */
+    /* epic colours, in the order of EPIC_COLOURS (src/core/epic-colour.ts): a dot, an edge, and the pill with the epic's title. Its text is --epic-foreground in every theme */
     --epic-1: oklch(0.6 0.2 25);
     --epic-2: oklch(0.65 0.17 52);
     --epic-3: oklch(0.64 0.13 88);
@@ -102,14 +103,7 @@
     --epic-6: oklch(0.62 0.15 243);
     --epic-7: oklch(0.62 0.18 288);
     --epic-8: oklch(0.64 0.19 335);
-    --epic-1-fill: oklch(0.843 0.085 19);
-    --epic-2-fill: oklch(0.885 0.075 60);
-    --epic-3-fill: oklch(0.93 0.111 95);
-    --epic-4-fill: oklch(0.885 0.115 145);
-    --epic-5-fill: oklch(0.875 0.075 185);
-    --epic-6-fill: oklch(0.86 0.075 240);
-    --epic-7-fill: oklch(0.834 0.087 287);
-    --epic-8-fill: oklch(0.87 0.11 330);
+    --epic-foreground: oklch(0 0 0);
 }
 
 .dark {
@@ -150,7 +144,7 @@
     --success-foreground: oklch(0.153 0.006 107.1);
     --info: oklch(0.707 0.165 254.624);
     --info-foreground: oklch(0.153 0.006 107.1);
-    /* epic colours, in the order of EPIC_COLOURS (src/core/epic-colour.ts): a dot or an edge, and the fill of a board card (.epicfill) */
+    /* epic colours, as above */
     --epic-1: oklch(0.7 0.18 25);
     --epic-2: oklch(0.76 0.15 57);
     --epic-3: oklch(0.86 0.165 98);
@@ -159,14 +153,6 @@
     --epic-6: oklch(0.73 0.14 243);
     --epic-7: oklch(0.72 0.15 288);
     --epic-8: oklch(0.74 0.17 335);
-    --epic-1-fill: oklch(0.323 0.103 20);
-    --epic-2-fill: oklch(0.367 0.095 52);
-    --epic-3-fill: oklch(0.36 0.074 102);
-    --epic-4-fill: oklch(0.34 0.101 143);
-    --epic-5-fill: oklch(0.33 0.058 185);
-    --epic-6-fill: oklch(0.33 0.08 244);
-    --epic-7-fill: oklch(0.33 0.12 285);
-    --epic-8-fill: oklch(0.34 0.11 330);
 }
 
 /* High contrast (ADR 0032): on top of .dark (the html element has both classes). White on black, yellow for
@@ -204,47 +190,6 @@
     --success-foreground: oklch(0 0 0);
     --info: oklch(0.85 0.12 230);
     --info-foreground: oklch(0 0 0);
-    --epic-1-fill: oklch(0.252 0.102 18);
-    --epic-2-fill: oklch(0.287 0.077 50);
-    --epic-3-fill: oklch(0.274 0.058 105);
-    --epic-4-fill: oklch(0.231 0.081 142);
-    --epic-5-fill: oklch(0.271 0.048 180);
-    --epic-6-fill: oklch(0.247 0.062 246);
-    --epic-7-fill: oklch(0.26 0.14 285);
-    --epic-8-fill: oklch(0.265 0.12 330);
-}
-
-/* A board card filled with its epic's colour. Grey and status colours chosen for a plain card are too faint on a fill,
-   so they are stronger inside it. test/theme-contrast.test.ts checks each on every fill. A solid red pill has its own
-   background, so only the red text pill changes. */
-.epicfill {
-    --border: oklch(0.153 0.006 107.1 / 30%);
-    --muted-foreground: oklch(0.4 0.03 107);
-    --on-fill-destructive: oklch(0.42 0.17 27);
-    --warning: oklch(0.41 0.11 49);
-    --success: oklch(0.39 0.11 150);
-    --info: oklch(0.41 0.2 263);
-}
-.dark .epicfill {
-    --border: oklch(0.988 0.003 106.5 / 35%);
-    --primary: oklch(0.8 0.12 184);
-    --muted-foreground: oklch(0.84 0.02 107);
-    --on-fill-destructive: oklch(0.89 0.062 20);
-    --warning: oklch(0.88 0.16 90);
-    --success: oklch(0.87 0.17 152);
-    --info: oklch(0.87 0.07 250);
-}
-.contrast .epicfill {
-    --border: oklch(1 0 0);
-    --primary: oklch(0.968 0.211 109.769);
-    --muted-foreground: oklch(0.93 0 0);
-    --on-fill-destructive: oklch(0.955 0.032 20);
-    --warning: oklch(0.93 0.15 98);
-    --success: oklch(0.92 0.15 150);
-    --info: oklch(0.93 0.05 225);
-}
-.epicfill [data-variant="destructive"] {
-    --destructive: var(--on-fill-destructive);
 }
 
 /* The terminal's own colours, per theme (ADR 0032). TerminalPane reads them from its host and re-reads them when
