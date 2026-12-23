@@ -58,15 +58,15 @@ test('AT-2 no file is open at first, and one button expands or collapses all tha
 
 test('the room kept for code counts its rows: side by side, a change is as high as its longer side', () => {
   const patch = 'diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,3 +1,4 @@\n same\n-old\n+new\n+more\n same\n\\ No newline at end of file\n';
-  assert.deepEqual([codeHeight(patch, 'unified'), codeHeight(patch, 'split')], [16 + 6 * 18, 16 + 5 * 18]);
+  assert.deepEqual([codeHeight(patch, 'unified'), codeHeight(patch, 'split')], [18 + 6 * 18, 18 + 5 * 18]);
   // The row that names a part of the file, for each but one that starts the file, and one for a last line with no end.
   const parts = '@@ -1,2 +1,2 @@\n same\n-old\n+new\n@@ -40,2 +40,2 @@ name\n same\n-old\n\\ No newline at end of file\n+new\n';
-  assert.deepEqual([codeHeight(parts, 'unified'), codeHeight(parts, 'split')], [16 + 32 + 7 * 18, 16 + 32 + 5 * 18]);
+  assert.deepEqual([codeHeight(parts, 'unified'), codeHeight(parts, 'split')], [18 + 32 + 7 * 18, 18 + 32 + 5 * 18]);
   // Two patches in one, for a type change.
   const gone = 'diff --git a/a b/a\n@@ -1 +0,0 @@\n-x\n';
-  assert.equal(codeHeight(gone + gone, 'unified'), 2 * (16 + 18));
+  assert.equal(codeHeight(gone + gone, 'unified'), 2 * (18 + 18));
   // A line that starts with -- or ++ is code once the header is over.
-  assert.equal(codeHeight('--- a/a\n+++ b/a\n@@ -1 +0,0 @@\n--- x\n', 'unified'), 16 + 18);
+  assert.equal(codeHeight('--- a/a\n+++ b/a\n@@ -1 +0,0 @@\n--- x\n', 'unified'), 18 + 18);
 });
 
 test('the view is unified unless split was chosen', () => {

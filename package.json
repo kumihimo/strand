@@ -32,6 +32,7 @@
     "test:placement": "npm run build:ui && node scripts/e2e/placement.ts",
     "test:progress": "npm run build:ui && node scripts/e2e/progress.ts",
     "test:resize": "npm run build:ui && node scripts/e2e/resize.ts",
+    "test:scroll": "npm run build:ui && node scripts/e2e/scroll.ts",
     "test:sort": "npm run build:ui && node scripts/e2e/sort.ts",
     "test:files": "npm run build:ui && node scripts/e2e/files.ts",
     "test:tree": "npm run build:ui && node scripts/e2e/tree.ts",

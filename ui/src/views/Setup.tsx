@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { cn } from 'cn';
 import type { OfferedTool } from '../../../src/core/offered.ts';
 import { getInstall, getSetup, startInstall, type InstallState, type SetupView as Setup } from '../api.ts';
 import { Loading, Notice } from '../components/Notice.tsx';
@@ -7,7 +8,9 @@ import { Button } from '../components/ui/button.tsx';
 import { Card, CardContent } from '../components/ui/card.tsx';
 import { Checkbox } from '../components/ui/checkbox.tsx';
 import { Label } from '../components/ui/label.tsx';
+import { ScrollArea } from '../components/ui/scroll-area.tsx';
 import { goToView } from '../useRoute.ts';
+import { SCROLL_LIST } from '../lib/look.ts';
 import { optionalNote, rowOf, SKIP_KEY, type SetupRow } from '../lib/setup.ts';
 
 const POLL_MS = 1000;
@@ -128,7 +131,9 @@ export function SetupView({ onError }: { onError: (e: unknown) => void }) {
                 {install.state === 'failed' && <Notice kind="error">{install.error}</Notice>}
                 {install.state === 'done' && doneOffer && <p className="mt-1 text-sm">{doneOffer.after}</p>}
                 {install.log.length > 0 && (
-                  <pre className="mt-2 max-h-60 overflow-auto rounded bg-muted p-2 font-mono text-xs whitespace-pre-wrap" data-testid="install-log">{install.log.join('\n')}</pre>
+                  <ScrollArea type="auto" className={cn(SCROLL_LIST, 'mt-2 max-h-60 rounded bg-muted')}>
+                    <pre className="p-2 pr-2.5 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="install-log">{install.log.join('\n')}</pre>
+                  </ScrollArea>
                 )}
               </CardContent>
             </Card>

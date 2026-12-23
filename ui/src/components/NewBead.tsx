@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { cn } from 'cn';
 import type { Epic } from '../../../src/cockpit/model.ts';
 import type { ContainerKind } from '../../../src/core/container-rules.ts';
 import { defaultSpecFormat } from '../../../src/core/spec.ts';
@@ -36,9 +37,10 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldTitle
 import { Input } from './ui/input.tsx';
 import { Label } from './ui/label.tsx';
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from './ui/native-select.tsx';
+import { ScrollArea } from './ui/scroll-area.tsx';
 import { Textarea } from './ui/textarea.tsx';
 import { useDirty } from '../useDirty.ts';
-import { LONG_FORM, LONG_FORM_BODY } from '../lib/look.ts';
+import { LONG_FORM, LONG_FORM_BODY, SCROLL_LIST } from '../lib/look.ts';
 import { focusField, showFocused } from '../fieldInView.ts';
 import { useDiscard } from './useDiscard.tsx';
 
@@ -112,27 +114,29 @@ export function RepoPicker({ id, value, onChange, error }: { id: string; value: 
       </div>
       {loadError && <FieldError>Repos unavailable: {loadError}</FieldError>}
       {!repos && !loadError && <Loading>Loading repos…</Loading>}
-      <ul className="max-h-[150px] overflow-auto">
-        {shown.map((r) => {
-          const on = ticked.includes(r);
-          const primary = value[0] === r;
-          return (
-            <li key={r} className="flex items-center gap-1.5 py-px text-xs">
-              <Label className="min-w-0 flex-1 gap-1.5 font-mono text-xs leading-normal font-normal [overflow-wrap:anywhere]">
-                <Checkbox checked={on} onCheckedChange={() => onChange(toggleRepo(value, r))} />
-                {r}
-              </Label>
-              {primary && <Pill>primary</Pill>}
-              {on && !primary && (
-                <Button type="button" variant="outline" size="xs" onClick={() => onChange(makePrimary(value, r))}>
-                  Make primary
-                </Button>
-              )}
-            </li>
-          );
-        })}
-        {repos && shown.length === 0 && <li className="text-muted-foreground">No repo matches.</li>}
-      </ul>
+      <ScrollArea type="auto" className={cn(SCROLL_LIST, 'max-h-[150px]')}>
+        <ul className="relative pr-2.5 pb-1.5">
+          {shown.map((r) => {
+            const on = ticked.includes(r);
+            const primary = value[0] === r;
+            return (
+              <li key={r} className="flex items-center gap-1.5 py-px text-xs">
+                <Label className="min-w-0 flex-1 gap-1.5 font-mono text-xs leading-normal font-normal [overflow-wrap:anywhere]">
+                  <Checkbox checked={on} onCheckedChange={() => onChange(toggleRepo(value, r))} />
+                  {r}
+                </Label>
+                {primary && <Pill>primary</Pill>}
+                {on && !primary && (
+                  <Button type="button" variant="outline" size="xs" onClick={() => onChange(makePrimary(value, r))}>
+                    Make primary
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+          {repos && shown.length === 0 && <li className="text-muted-foreground">No repo matches.</li>}
+        </ul>
+      </ScrollArea>
       {ticked.length === 0 && <FieldDescription className="text-warning">{NO_REPO_NOTE}</FieldDescription>}
       {lacksPrimary(value) && !error && <FieldDescription className="text-warning">{NEEDS_PRIMARY}</FieldDescription>}
       {error && <FieldError id={`${id}-err`}>{error}</FieldError>}
@@ -357,7 +361,7 @@ export function NewBead({ what, onClose, onCreated, onDirty }: P) {
           </div>
 
           {/* By the buttons, in view wherever the form is scrolled. */}
-          {serverError && <FieldError className="mt-3 max-h-[20vh] flex-none overflow-auto">{serverError}</FieldError>}
+          {serverError && <FieldError className="mt-3 max-h-[20vh] flex-none overflow-auto scrollbar-gutter-stable">{serverError}</FieldError>}
           <DialogFooter className="mt-3 flex-none">
             <Button type="button" variant="outline" onClick={discard.leave} disabled={busy}>Cancel</Button>
             <Button type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create'}</Button>

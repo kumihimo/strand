@@ -35,7 +35,7 @@ import { RepoPicker } from './NewBead.tsx';
 import { Alert, AlertDescription } from './ui/alert.tsx';
 import { Button } from './ui/button.tsx';
 import { useDirty } from '../useDirty.ts';
-import { LONG_FORM, LONG_FORM_BODY } from '../lib/look.ts';
+import { LONG_FORM, LONG_FORM_BODY, SCROLL_LIST } from '../lib/look.ts';
 import { focusField, showFocused } from '../fieldInView.ts';
 import { useDiscard } from './useDiscard.tsx';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible.tsx';
@@ -44,6 +44,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from './u
 import { Input } from './ui/input.tsx';
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from './ui/native-select.tsx';
 import { PaneEdge } from './PaneEdge.tsx';
+import { ScrollArea } from './ui/scroll-area.tsx';
 import { Sheet, SheetContent, SheetTitle } from './ui/sheet.tsx';
 import { Textarea } from './ui/textarea.tsx';
 
@@ -83,7 +84,12 @@ function serverField(message: string): FieldKey | undefined {
 }
 
 const actions = 'flex flex-wrap items-center gap-2 py-2';
-const preBox = 'my-1 max-h-[180px] overflow-auto whitespace-pre-wrap rounded-lg border bg-muted px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]';
+/** Plain text in a box that is at most 180 px high. */
+const PreBox = ({ children }: { children: string }) => (
+  <ScrollArea type="auto" className={cn(SCROLL_LIST, 'my-1 max-h-[180px] rounded-lg border bg-muted')}>
+    <pre className="px-2.5 py-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</pre>
+  </ScrollArea>
+);
 /** Fixed height from `rows`, resizable by hand. */
 const area = 'field-sizing-fixed resize-y';
 
@@ -359,7 +365,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
                             </Button>
                           </CollapsibleTrigger>
                           <CollapsibleContent>
-                            <pre className={preBox}>{shown(c.theirs, c.field)}</pre>
+                            <PreBox>{shown(c.theirs, c.field)}</PreBox>
                           </CollapsibleContent>
                         </Collapsible>
                         <div className={actions}>
@@ -369,7 +375,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
                         {dropped.length > 0 && (
                           <div className="text-muted-foreground">
                             <p className="mb-1">Keep mine removes {dropped.length} {dropped.length === 1 ? 'criterion' : 'criteria'} the newer version has:</p>
-                            <pre className={preBox}>{dropped.join('\n')}</pre>
+                            <PreBox>{dropped.join('\n')}</PreBox>
                           </div>
                         )}
                       </div>
@@ -494,7 +500,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
             </FieldGroup>
           </div>
           {/* By the buttons, in view wherever the form is scrolled. */}
-          <div className="mt-3 flex max-h-[20vh] flex-none flex-col gap-1 overflow-auto empty:hidden">
+          <div className="mt-3 flex max-h-[20vh] flex-none flex-col gap-1 overflow-auto scrollbar-gutter-stable empty:hidden">
             {formError && <FieldError>{formError}</FieldError>}
             {blocked && <FieldDescription id="eb-blocked" className="text-warning">{blocked}</FieldDescription>}
             {!blocked && approve.reason && base.stage === 'specify' && <FieldDescription id="eb-approve-why">{approve.reason}</FieldDescription>}

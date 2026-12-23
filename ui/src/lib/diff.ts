@@ -77,9 +77,9 @@ export function toggled(set: ReadonlySet<string>, item: string): ReadonlySet<str
 
 /** The height of a line of code, as `--diffs-line-height` in index.css has it. */
 const LINE = 18;
-/** What @pierre/diffs sets: the height of a row that names a part of the file (`@@`), and the space above and below the code. */
+/** What @pierre/diffs sets: the height of a row that names a part of the file (`@@`), and the space above the code (8) and below it (its scroll bar, 10). */
 const PART = 32;
-const PADDING = 16;
+const PADDING = 18;
 
 /**
  * About how high the code of a patch will be, in pixels. It keeps the room of a file that is open and not drawn yet,

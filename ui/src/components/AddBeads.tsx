@@ -50,7 +50,7 @@ export function AddBeads({ kind, id, title, focusBack, onClose, onError }: P) {
   };
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-auto sm:max-w-lg forced-colors:border" onFocus={showFocused} onCloseAutoFocus={(e) => (e.preventDefault(), focusBack()?.focus())}>
+      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-lg forced-colors:border" onFocus={showFocused} onCloseAutoFocus={(e) => (e.preventDefault(), focusBack()?.focus())}>
         <DialogHeader>
           <DialogTitle>Add beads to {title}</DialogTitle>
           <DialogDescription>A bead already in another {kind} moves here.</DialogDescription>
@@ -62,7 +62,7 @@ export function AddBeads({ kind, id, title, focusBack, onClose, onError }: P) {
         </Label>
         {!data && <Loading />}
         {data && groups.length === 0 && <Nothing>{query.trim() ? 'No bead matches.' : `No ${closed ? '' : 'open '}beads to add.`}</Nothing>}
-        <div className="max-h-[50vh] overflow-auto" role="group" aria-label="Beads to add">
+        <div className="relative -mr-4 max-h-[50vh] min-h-16 overflow-auto pr-1.5 scrollbar-gutter-stable empty:hidden" role="group" aria-label="Beads to add">
           {groups.map((g) => (
             <FieldSet key={g.epic ?? ''} className="mb-3 gap-0">
               <FieldLegend variant="label" className="mb-1">

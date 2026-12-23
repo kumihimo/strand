@@ -1,16 +1,18 @@
 import { useRef, useState } from 'react';
+import { cn } from 'cn';
 import { ChevronDownIcon } from 'lucide-react';
 import { closeVerdict, deleteVerdict, reopenVerdict, type ActionFacts } from '../../../src/core/bead-rules.ts';
 import { containerQuestion, type ContainerAction, type ContainerPlan } from '../../../src/core/container-rules.ts';
 import { AskFirstError, endContainer, reopenBead } from '../api.ts';
 import { messageOf } from '../lib/errors.ts';
 import { keepFocus } from '../keepFocus.ts';
-import { DANGER, FORCED_EDGE } from '../lib/look.ts';
+import { DANGER, FORCED_EDGE, SCROLL_LIST } from '../lib/look.ts';
 import { MenuItem } from './MenuItem.tsx';
 import { Notice } from './Notice.tsx';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from './ui/alert-dialog.tsx';
 import { Button } from './ui/button.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu.tsx';
+import { ScrollArea } from './ui/scroll-area.tsx';
 
 type P = {
   id: string;
@@ -119,9 +121,11 @@ function EndDialog({ plan, again, busy, problem, onNo, onYes, onFocusBack }: { p
           <AlertDialogDescription>{q.text}</AlertDialogDescription>
         </AlertDialogHeader>
         {q.beads.length > 0 && (
-          <ul className="max-h-[40vh] min-w-0 overflow-auto rounded-lg border bg-muted px-2.5 py-2 text-xs [overflow-wrap:anywhere]" aria-label="Beads in it">
-            {q.beads.map((b) => <li key={b}>{b}</li>)}
-          </ul>
+          <ScrollArea type="auto" className={cn(SCROLL_LIST, 'max-h-[40vh] rounded-lg border bg-muted text-xs [overflow-wrap:anywhere]')}>
+            <ul className="px-2.5 py-2" aria-label="Beads in it">
+              {q.beads.map((b) => <li key={b}>{b}</li>)}
+            </ul>
+          </ScrollArea>
         )}
         {problem && <Notice kind="error" className="my-0">{problem}</Notice>}
         <AlertDialogFooter>

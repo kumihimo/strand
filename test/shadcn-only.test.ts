@@ -124,7 +124,7 @@ const LAYOUT = new Set([
   'flex', 'flex-direction', 'flex-wrap', 'align-items', 'align-content', 'justify-content', 'gap',
   'grid-column', 'grid-template-columns', 'grid-template-rows',
   'overflow', 'overflow-x', 'overflow-y', 'white-space', 'text-overflow', 'writing-mode', 'pointer-events',
-  'container-type', 'app-region', '-webkit-app-region', 'user-select', '--header-height',
+  'container-type', 'scrollbar-gutter', 'app-region', '-webkit-app-region', 'user-select', '--header-height',
 ]);
 
 test('layout.css sets layout properties only', () => {

@@ -6,7 +6,9 @@
 body { height: 100vh; }
 #root { height: 100%; display: flex; flex-direction: column; }
 .spacer { flex: 1; }
-main { flex: 1; overflow: auto; padding: 14px 16px; }
+main { flex: 1; overflow: auto; padding: 14px calc(16px - var(--scroll-bar)) 14px 16px; }
+/* The scroll bar of a pane lies in its right padding, in room that is always there (ADR 0055). So nothing moves when it comes. */
+main:not(.boardview), .board, .dbody, .sessiontab { scrollbar-gutter: stable; }
 /* All that scroll here are positioned. What is placed in them (a screen reader's words, sr-only, are absolute) then
    scrolls and is cut with them. Else it is placed against the document, and a long text makes that longer than the
    window: a blank strip under the app. The drawer is positioned to stay over the page in a window too short for both. */
@@ -77,7 +79,7 @@ main.boardview { padding: 0; overflow: hidden; display: grid; grid-template-rows
 main.boardview.nosel { grid-template-rows: minmax(0, 1fr) auto; }
 main.boardview.nosel .detail.empty { padding: 6px 14px; }
 .boardpane { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.board { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; padding: 10px 14px; overflow: auto; }
+.board { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; padding: 10px calc(14px - var(--scroll-bar)) 10px 14px; overflow: auto; }
 .boardpane .board { flex: 1; min-height: 0; }
 .col { min-width: 0; }
 /* Group by milestone: one full-width heading per lane, then that lane's cell of each column */
@@ -117,16 +119,18 @@ main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
 /* a narrow drawer (the chat beside it) puts the buttons on a line of their own, then the tabs on two */
 /* Over the tab's body: the line under the tab in use hangs into it, and a card scrolled there would hide it. */
 .tabbar { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 0 14px; }
-.dbody { padding: 6px 14px; overflow: auto; flex: 1 1 60px; min-height: 60px; }
+.dbody { padding: 6px calc(14px - var(--scroll-bar)) 6px 14px; overflow: auto; flex: 1 1 60px; min-height: 60px; }
 
 /* session pane and terminal: the tabs and the controls keep their height and the terminal takes the rest, so the pane
    does not scroll (it can only when the drawer is too short for the terminal's minimum) */
 .session { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .sessiontabs { position: relative; z-index: 1; flex: none; display: flex; padding: 0 14px; }
-.sessiontab { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; padding: 8px 14px 12px; overflow: auto; }
+.sessiontab { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; padding: 8px calc(14px - var(--scroll-bar)) 12px 14px; overflow: auto; }
+/* The chat has no tabs: the pane itself is what the session tab is in the drawer. */
+.chatpane:not(.chatbar) { padding: 12px calc(14px - var(--scroll-bar)) 12px 14px; overflow: auto; scrollbar-gutter: stable; }
 /* The tab that is not in use stays mounted with no size: the terminal then keeps its own, and is fitted when it shows again. */
 :is(.sessiontab, .difftab)[data-state="inactive"] { display: none; }
-.sessiontab > *, .chatbody > * { flex: none; }
+.sessiontab > *, .chatpane > *, .chatbody > * { flex: none; }
 .chatbody { display: contents; }
 .chatbar .chatbody { display: none; }
 .sessiontab > .termwrap, .chatbody > .termwrap { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
@@ -160,7 +164,10 @@ main:has(.treecanvas) { container-type: size; }
   .board { grid-template-columns: repeat(7, minmax(170px, 1fr)); }
   /* one column: the drawer's body scrolls through the details, then the session */
   .pbody, .pbody.dcol { grid-template-columns: minmax(0, 1fr); grid-template-rows: max-content max-content; overflow: auto; }
+  /* with the details hidden the session fills the drawer, up to its edge */
+  .pbody:not(.dcol) { scrollbar-gutter: stable; }
   .pbody:not(.dcol) > .session, .pbody:not(.dcol) :is(.sessiontab, .difftab, .difftab > .dbody) { flex: none; overflow: visible; }
+  .pbody:not(.dcol) :is(.sessiontab, .difftab > .dbody) { padding-right: 14px; }
   /* a tab of the details is as high as what it holds, up to most of the window, so the session is not far below a long one */
   .pbody:not(.dcol) .left .dbody { flex: none; max-height: 60vh; }
   /* the tabs stay in reach while the drawer scrolls through a long diff */

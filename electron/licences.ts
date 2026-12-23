@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { PAGE_SCROLL_BAR } from './handoff.ts';
 
 /**
  * Help > Licences (ADR 0031): the notices of Strand and of everything the app carries, built from the files
@@ -59,7 +60,8 @@ export function licencesPage(notices: readonly Notice[], o: { chromiumUrl: strin
     '<!doctype html><html lang="en"><head><meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`,
     '<title>Strand licences</title>',
-    '<style>body{font:14px system-ui,sans-serif;margin:1.5rem 2rem;max-width:56rem;color:#222;background:#fff}',
+    `<style>${PAGE_SCROLL_BAR}`,
+    'body{font:14px system-ui,sans-serif;margin:1.5rem 2rem;max-width:56rem;color:#222;background:#fff}',
     'h1{font-size:1.4rem}h2{font-size:1.1rem;margin:1.6rem 0 .2rem}.v,.meta{color:#666;font-weight:normal}',
     '.offer{border-left:3px solid #999;padding-left:.8rem}',
     'pre{background:#f4f4f4;padding:.8rem;overflow:auto;white-space:pre-wrap;font-size:12px}',

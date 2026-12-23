@@ -67,6 +67,9 @@ function attach(el: HTMLElement, tid: string, hooks: Hooks): () => void {
     hooks.leave();
     return false;
   });
+  // xterm hides its scroll bar until it is used, and says in the same way that there is nothing to scroll. The page's
+  // bars show at rest, so index.css needs to know which it is.
+  term.onRender(() => el.toggleAttribute('data-scrolls', term.buffer.active.baseY > 0));
   let fitted = false; // it has had a size on screen
   const refit = () => {
     // A collapsed drawer, or the Diff tab over the session, can give the host no size. The fit addon would then propose

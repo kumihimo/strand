@@ -12,7 +12,7 @@ export const FORCED_EDGE = 'forced-colors:border';
 
 /** A form longer than its dialog or sheet: the body scrolls, and what is before and after it (title, buttons) stays. */
 export const LONG_FORM = 'flex min-h-0 flex-1 flex-col';
-export const LONG_FORM_BODY = 'relative -mx-4 min-h-0 flex-1 overflow-auto px-4 pb-1';
+export const LONG_FORM_BODY = 'relative -mx-4 min-h-0 flex-1 overflow-auto pr-1.5 pb-1 pl-4 scrollbar-gutter-stable';
 
 /** The status cell of a bead table, its widest: in a narrow table (DataTable) the pill may wrap, so the columns after it stay in view. */
 export const PILL_WRAPS = '@max-[900px]:whitespace-normal @max-[900px]:[&_[data-slot=badge]]:h-auto @max-[900px]:[&_[data-slot=badge]]:whitespace-normal';
@@ -25,3 +25,11 @@ export const TAB = 'h-8 flex-none px-2 text-xs forced-colors:data-active:border-
 
 /** One choice of a toggle group, as tall as the buttons beside it. The one chosen is grey with bold text. Windows' contrast themes drop the grey, so there it has a thick border. */
 export const CHOICE = 'h-6 px-2 text-xs data-[state=on]:bg-secondary data-[state=on]:font-semibold data-[state=on]:text-secondary-foreground forced-colors:data-[state=on]:border-3 forced-colors:data-[state=on]:border-[Highlight]';
+
+/**
+ * On shadcn's scroll area, with a `max-h-*`: a short list or text whose lines wrap, in a box of its own. Its bar lies over
+ * the content, so that needs 10 px on its right. Not for what cuts a long line (`truncate`): the scroll area gives its
+ * content the width it asks for. With ticks in it the content is `relative`, else their hidden fields lengthen the form
+ * around it. Everything else scrolls by itself, with the same bar (index.css, ADR 0055).
+ */
+export const SCROLL_LIST = 'flex min-w-0 flex-col';

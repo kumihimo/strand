@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { contrast, oklchToRgb, over, tokenBlock } from './fixtures/oklch.ts';
+import { contrast, hexToRgb, oklchToRgb, over, tokenBlock } from './fixtures/oklch.ts';
 import { EPIC_COLOURS } from '../src/core/epic-colour.ts';
 import { DONE_PART, OPEN_PART, STATE_STRIPS } from '../ui/src/lib/progress.ts';
 import { LINES } from '../ui/src/lib/tree.ts';
@@ -69,6 +69,24 @@ for (const [theme, min] of [['light', 3], ['dark', 3], ['contrast', 7]] as const
         const ratio = contrast(oklchToRgb(t[`--${fill}`]!), oklchToRgb(t[under]!));
         if (ratio < min) low.push(`${part}, --${fill} on ${under}: ${ratio.toFixed(2)}`);
       }
+    }
+    assert.deepEqual(low, []);
+  });
+}
+
+/** What scrolls has one of these behind it; the terminal has its own. */
+const UNDER_BARS = ['--background', '--card', '--popover', '--muted', '--sidebar'];
+/** At rest a thumb is quiet: 1.7 to 1 shows it to who looks for it. In use it has the 3 of a control. High contrast has 7 always. */
+for (const [theme, rest, use] of [['light', 1.7, 3], ['dark', 1.7, 3], ['contrast', 7, 7]] as const) {
+  test(`AT-4 the thumb of a scroll bar in the ${theme} theme shows at rest, and more in use and under the pointer`, () => {
+    const t = tokens(theme);
+    const value = (token: string) => t[/^var\((--[\w-]+)\)$/.exec(t[token]!)?.[1] ?? token]!;
+    const terminal = { ...tokenBlock(css, '.termhost'), ...(theme === 'light' ? {} : tokenBlock(css, `${BLOCKS[theme]} .termhost`)) }['--term-bg']!;
+    const low: string[] = [];
+    for (const [name, under] of [...UNDER_BARS.map((b) => [b, oklchToRgb(t[b]!)] as const), ['the terminal', hexToRgb(terminal)] as const]) {
+      const [r, u, g] = ['--scroll-thumb', '--scroll-thumb-use', '--scroll-thumb-grab'].map((k) => contrast(over(oklchToRgb(value(k)), under), under)) as [number, number, number];
+      // High contrast has the yellow of a focus for what is dragged.
+      if (r < rest || Math.min(u, g) < use || r >= u || (theme !== 'contrast' && u >= g)) low.push(`on ${name}: ${[r, u, g].map((x) => x.toFixed(2)).join(', ')}`);
     }
     assert.deepEqual(low, []);
   });

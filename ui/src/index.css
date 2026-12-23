@@ -104,6 +104,14 @@
     --epic-7: oklch(0.62 0.18 288);
     --epic-8: oklch(0.64 0.19 335);
     --epic-foreground: oklch(0 0 0);
+    /* a scroll bar's thumb: at rest, in use (its scroller has the pointer or moves), and under the pointer or dragged */
+    --scroll-thumb: oklch(0.53 0.031 107.3 / 50%);
+    --scroll-thumb-use: oklch(0.6 0.031 107.3);
+    --scroll-thumb-grab: var(--muted-foreground);
+    --scroll-bar: 10px;
+    --scroll-edge: transparent;
+    /* what the browser draws itself: the list of a select, the icon of a date field, spin buttons */
+    color-scheme: light;
 }
 
 .dark {
@@ -153,6 +161,9 @@
     --epic-6: oklch(0.73 0.14 243);
     --epic-7: oklch(0.72 0.15 288);
     --epic-8: oklch(0.74 0.17 335);
+    --scroll-thumb: oklch(0.737 0.021 106.9 / 35%);
+    --scroll-thumb-use: oklch(0.58 0.031 107.3);
+    color-scheme: dark;
 }
 
 /* High contrast (ADR 0032): on top of .dark (the html element has both classes). White on black, yellow for
@@ -190,6 +201,9 @@
     --success-foreground: oklch(0 0 0);
     --info: oklch(0.85 0.12 230);
     --info-foreground: oklch(0 0 0);
+    --scroll-thumb: oklch(0.85 0 0);
+    --scroll-thumb-use: oklch(1 0 0);
+    --scroll-thumb-grab: var(--ring);
 }
 
 /* The terminal's own colours, per theme (ADR 0032). TerminalPane reads them from its host and re-reads them when
@@ -208,9 +222,9 @@
 /* The diff's colours, per theme (ADR 0042). @pierre/diffs reads these variables inside its shadow root, so a theme
    change needs no script; DiffCode puts --diff-added and --diff-removed under the changed lines. test/theme-contrast.test.ts checks every text colour on every line colour. */
 .diffcode {
-    color-scheme: light;
     --diffs-background: var(--background); --diffs-foreground: var(--foreground);
     --diffs-font-size: 12px; --diffs-line-height: 18px;
+    --diffs-scrollbar-gutter-override: var(--scroll-bar);
     --diffs-fg-number-override: var(--muted-foreground);
     --diffs-fg-number-addition-override: var(--muted-foreground);
     --diffs-fg-number-deletion-override: var(--muted-foreground);
@@ -230,7 +244,6 @@
     --diffs-token-changed: oklch(0.45 0.13 45);
 }
 .dark .diffcode {
-    color-scheme: dark;
     --diffs-addition-color-override: var(--success); --diffs-deletion-color-override: var(--destructive);
     --diff-added: oklch(0.25 0.045 150);
     --diffs-bg-addition-emphasis-override: oklch(0.34 0.08 150);
@@ -272,10 +285,93 @@
     }
 }
 
+/* Scroll bars (ADR 0055): the only rules for them. Slim, rounded, no track and no arrows; quiet until used. The thumb is
+   6 px and can be taken in all of the bar's 10. Outside the layers, so nothing brings the system's bar back. The standard
+   scrollbar-width and scrollbar-color know no hover and no shape, and while one is set the rules here are ignored. */
+* {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+}
+::-webkit-scrollbar {
+    display: block;
+    width: var(--scroll-bar);
+    height: var(--scroll-bar);
+}
+::-webkit-scrollbar,
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+::-webkit-scrollbar-thumb,
+[data-slot="scroll-area-thumb"],
+.termhost .xterm .xterm-scrollable-element > .scrollbar > .slider {
+    border: 2px solid var(--scroll-edge);
+    border-radius: 5px;
+    background: var(--scroll-thumb) padding-box;
+}
+::-webkit-scrollbar-thumb {
+    min-width: 32px;
+    min-height: 32px;
+}
+/* Chromium draws a bar again only when a property of its scroller changes, and :hover alone changes none. This one is not
+   inherited, so what is in the scroller is not styled again. */
+@property --scroll-used {
+    syntax: '*';
+    inherits: false;
+}
+:is(:hover, :focus-visible, [data-scrolling]) {
+    --scroll-used: 1;
+}
+:is(:hover, :focus-visible, [data-scrolling])::-webkit-scrollbar-thumb,
+[data-slot="scroll-area"]:hover [data-slot="scroll-area-thumb"],
+[data-scrolling] ~ * > [data-slot="scroll-area-thumb"],
+.termhost .xterm .xterm-scrollable-element > .scrollbar.visible > .slider {
+    background-color: var(--scroll-thumb-use);
+}
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active,
+[data-slot="scroll-area-thumb"]:is(:hover, :active),
+.termhost .xterm .xterm-scrollable-element > .scrollbar > .slider:is(:hover, .active) {
+    background-color: var(--scroll-thumb-grab);
+}
+/* shadcn's scroll area draws its own bar, over the content. */
+[data-slot="scroll-area-scrollbar"] {
+    padding: 0;
+    border: 0;
+}
+/* So does the terminal, 14 px wide, and hides it until it is used (TerminalPane.tsx says when there is something to scroll). */
+.termhost .xterm .xterm-scrollable-element > .scrollbar > .slider {
+    border-width: 0 4px;
+    border-color: transparent;
+}
+.termhost [data-scrolls] .xterm-scrollable-element > .scrollbar.vertical {
+    opacity: 1;
+    /* Its "invisible" is a class of Tailwind too. */
+    visibility: visible;
+}
+/* Room that is always there, so nothing moves when the bar comes. It is taken from the padding (layout.css has the panes). */
+textarea {
+    scrollbar-gutter: stable;
+    padding-right: 0;
+}
+@media (forced-colors: active) {
+    :root:root {
+        --scroll-thumb: CanvasText;
+        --scroll-thumb-use: CanvasText;
+        --scroll-thumb-grab: Highlight;
+        --scroll-edge: Canvas;
+    }
+    /* A drawn bar is an element, which would lose its colour. */
+    [data-slot="scroll-area-thumb"],
+    .termhost .slider {
+        forced-color-adjust: none;
+    }
+}
+
 /* A previewed artefact is a page of its own that expects a white page under it, whatever the theme. */
 .preview-body iframe {
     border: 0;
     background: #fff;
+    color-scheme: light;
 }
 
 /* The size of a pane (PaneEdge). Not inherited, so a drag restyles the pane and not all that is in it. */

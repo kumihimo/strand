@@ -142,13 +142,22 @@ export function nativeThemeSource(c: ThemeChoice): 'system' | 'light' | 'dark' {
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+/** The scroll bar of the pages the app writes itself, slim and grey as in the cockpit (ui/src/index.css). The grey shows on both of their backgrounds. */
+export const PAGE_SCROLL_BAR = [
+  ':root{color-scheme:light dark}::-webkit-scrollbar{width:10px;height:10px}',
+  '::-webkit-scrollbar-thumb{min-width:32px;min-height:32px;border:2px solid transparent;border-radius:5px;background:rgb(128 128 128/60%) padding-box}',
+  // The variable makes Chromium draw the bar again (index.css says why).
+  ':hover{--scroll-used:1}:hover::-webkit-scrollbar-thumb{background-color:#808080}',
+].join('');
+
 /** The page shown when the cockpit server cannot start: what went wrong and what to do. */
 export function errorPage(reason: string): string {
   return [
     '<!doctype html><html><head><meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`,
     '<title>Strand</title>',
-    '<style>body{font:15px system-ui,sans-serif;margin:2rem;max-width:48rem;color:#222;background:#fff}',
+    `<style>${PAGE_SCROLL_BAR}`,
+    'body{font:15px system-ui,sans-serif;margin:2rem;max-width:48rem;color:#222;background:#fff}',
     '@media (prefers-color-scheme: dark){body{color:#ddd;background:#1b1b1b}}</style>',
     `</head><body><h1>Strand could not start the cockpit</h1><p>${escapeHtml(reason)}</p>`,
     '<p>Fix it and start Strand again.</p></body></html>',

@@ -18,7 +18,12 @@ const options = (diffStyle: DiffView): FileDiffOptions<undefined, undefined> => 
   diffIndicators: 'classic',
   // The library mixes a line's colour from the background and gives no variable for the result: set it as is, so the
   // colours on screen are the ones the contrast test checks. A fixed string, never text from a diff.
-  unsafeCSS: '[data-line-type=change-addition]{background-color:var(--diff-added)}[data-line-type=change-deletion]{background-color:var(--diff-removed)}',
+  // The rules of index.css for scroll bars end at the shadow root too: the same thumb, from the same variables.
+  unsafeCSS:
+    '[data-line-type=change-addition]{background-color:var(--diff-added)}[data-line-type=change-deletion]{background-color:var(--diff-removed)}' +
+    '[data-code]::-webkit-scrollbar-thumb{min-width:32px;border:2px solid var(--scroll-edge);border-radius:5px;background:var(--scroll-thumb) padding-box}' +
+    '[data-code]:is(:hover,:focus-visible){--scroll-used:1}[data-code]:is(:hover,:focus-visible)::-webkit-scrollbar-thumb{background-color:var(--scroll-thumb-use)}' +
+    '[data-code]::-webkit-scrollbar-thumb:hover,[data-code]::-webkit-scrollbar-thumb:active{background-color:var(--scroll-thumb-grab)}',
 });
 const OPTIONS: Record<DiffView, FileDiffOptions<undefined, undefined>> = { unified: options('unified'), split: options('split') };
 

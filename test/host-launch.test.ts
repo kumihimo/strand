@@ -540,7 +540,7 @@ test('a packaged host and its sessions run from the per-version copy, never from
   const a = await ht.attach(info.id, (b) => (text += b.toString('utf8')), () => {});
   assert.ok(a);
   t.after(() => a.detach());
-  await until(() => /READY/.test(a.scrollback.toString('utf8') + text));
+  await until(() => /READY .+?\r?\n/.test(a.scrollback.toString('utf8') + text)); // the whole line: it can come in two parts
   const ran = /READY (.+?)\r?\n/.exec(a.scrollback.toString('utf8') + text)![1]!;
   assert.equal(ran, join(copy, 'src', 'cli', 'strand.ts'));
 });

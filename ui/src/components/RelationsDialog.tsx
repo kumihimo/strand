@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
+import { cn } from 'cn';
 import type { BeadCard, BeadDetail } from '../../../src/cockpit/model.ts';
 import { linkProblem, type LinkKind } from '../../../src/core/bead-rules.ts';
 import { editLink } from '../api.ts';
@@ -16,6 +17,7 @@ import { Field, FieldError, FieldLabel } from './ui/field.tsx';
 import { Input } from './ui/input.tsx';
 import { Item, ItemActions, ItemContent, ItemGroup } from './ui/item.tsx';
 import { NativeSelect, NativeSelectOption } from './ui/native-select.tsx';
+import { LONG_FORM_BODY } from '../lib/look.ts';
 
 /**
  * The Relations button and its dialog: the bead's blocks, blocked by, related and discovered-from links, each with
@@ -79,7 +81,7 @@ export function RelationsDialog({ d, cards, onChanged, onDirty }: { d: BeadDetai
         <Button type="button" variant="outline" size="xs">Relations</Button>
       </DialogTrigger>
       <DialogContent
-        className="max-h-[90vh] overflow-auto sm:max-w-lg forced-colors:border"
+        className="flex max-h-[90vh] flex-col sm:max-w-lg forced-colors:border"
         onFocus={(e) => {
           discard.onFocus(e);
           showFocused(e);
@@ -90,7 +92,7 @@ export function RelationsDialog({ d, cards, onChanged, onDirty }: { d: BeadDetai
           <DialogTitle>Relations of {d.id}</DialogTitle>
           <DialogDescription>{d.title}</DialogDescription>
         </DialogHeader>
-        <div aria-busy={busy}>
+        <div className={cn(LONG_FORM_BODY, 'min-h-24')} aria-busy={busy}>
           {linkGroups(d.relations).map((g) => (
             <section key={g.kind} className="mb-2" aria-label={g.label}>
               <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.label}</h3>
