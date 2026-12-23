@@ -27,6 +27,12 @@ function sandbox() {
   writeFileSync(path, CONFIG);
   const env: NodeJS.ProcessEnv = { ...baseEnv(), STRAND_WORKSPACE: ws, STRAND_CONFIG_DIR: cfgDir, HOME: ws, USERPROFILE: ws, XDG_CONFIG_HOME: join(ws, 'xdg'), APPDATA: join(ws, 'xdg') };
   for (const k of ['STRAND_GITEA_URL', 'STRAND_GITEA_TOKEN', 'STRAND_CLAUDE_PATH', 'STRAND_BUT_PATH', 'STRAND_GH_PATH']) delete env[k];
+  // A copy of a Windows environment has `Path`. A test that sets PATH would add a second one, which no real environment has.
+  const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
+  if (key && key !== 'PATH') {
+    env.PATH = env[key];
+    delete env[key];
+  }
   const ctx: Ctx = buildCtx(env, { out: () => {}, err: () => {} });
   return { ws, path, ctx };
 }
