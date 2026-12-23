@@ -448,7 +448,7 @@ test('AT-7 a name that the file system has already is left out, and never writte
 });
 
 test('AT-5 the result says when the rules were cut and when code was missing for the agents', async () => {
-  const r = reviewRig({ base: { 'AGENTS.md': 'Rule.\n'.repeat(20_000), 'con.txt': 'x\n' } });
+  const r = reviewRig({ base: { 'AGENTS.md': 'Rule.\n'.repeat(20_000), 'old~1.txt': 'x\n' } });
   const result = await r.review('deep');
   assert.deepEqual([result.rulesCut, result.folderCut], [true, true]);
   assert.deepEqual(readResult(r.tracker, ID), result);
