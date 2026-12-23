@@ -22,6 +22,10 @@ export const BRANCH_MODES: readonly BranchMode[] = ['worktree', 'gitbutler'];
 export const DEFAULT_BRANCHES: BranchMode = 'worktree';
 export const isBranchMode = (v: unknown): v is BranchMode => typeof v === 'string' && (BRANCH_MODES as readonly string[]).includes(v);
 
+/** Whether a bead's session is told when CI fails on its pull request, or somebody comments there (ADR 0057). */
+export type NewsMode = 'on' | 'off';
+export const NEWS_MODES: readonly NewsMode[] = ['on', 'off'];
+
 /**
  * The cockpit's settings. `cockpit.window` went with strand cockpit (ADR 0036) and `cockpit.browserPath` with the
  * Chromium window (ADR 0022): a file that still has either loads, and they are ignored.
@@ -38,6 +42,8 @@ export type Config = {
   branchPrefix?: string;
   /** How branches are made. loadConfig always sets it (`branchModeOf`). */
   branches?: BranchMode;
+  /** loadConfig always sets it. */
+  prNews?: NewsMode;
   claudePath?: string;
   /** The GitButler `but` program, when it is not on PATH (first-run setup saves it, ADR 0029). */
   butPath?: string;
@@ -322,6 +328,10 @@ export function loadConfig(opts: ConfigOptions = {}): Config {
 
   const branches = branchModeOf(env, raw, file, () => isFirstRun(opts));
 
+  const prNews = lenientSetting(
+    'prNews', 'STRAND_PR_NEWS', env, raw, file, (v) => (NEWS_MODES as readonly unknown[]).includes(v), `is not one of ${NEWS_MODES.join(', ')}`, 'on',
+  ) as NewsMode;
+
   const permissionRaw = env.STRAND_CLAUDE_PERMISSION_MODE || raw.claudePermissionMode;
   const claudePermissionMode = permissionRaw === undefined
     ? CLAUDE_DEFAULT
@@ -339,6 +349,7 @@ export function loadConfig(opts: ConfigOptions = {}): Config {
     wip: { build: num(wipRaw.build, 3), review: num(wipRaw.review, 3), mode },
     artefactsVcs,
     branches,
+    prNews,
     claudeModel,
     claudeEffort,
     claudePermissionMode,

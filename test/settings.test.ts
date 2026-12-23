@@ -31,7 +31,7 @@ test('AT-1 every config value is listed with its file value, effective value and
     v.fields.map((f) => f.key),
     [
       'workspaceRoot', 'trackerDir', 'docsRepo', 'giteaUrl', 'wip.build', 'wip.review', 'wip.mode', 'artefactsVcs', 'branches',
-      'branchPrefix', 'claudePath', 'butPath', 'ghPath', 'claudeModel', 'claudeEffort', 'claudePermissionMode', 'cockpit.maxSessions',
+      'branchPrefix', 'prNews', 'claudePath', 'butPath', 'ghPath', 'claudeModel', 'claudeEffort', 'claudePermissionMode', 'cockpit.maxSessions',
     ],
   );
   assert.deepEqual(SETTING_KEYS, v.fields.map((f) => f.key));
@@ -226,4 +226,14 @@ test('a setting saved into an old config adds no choice of branches', () => {
   const { path, opts } = sandbox({ branchPrefix: 'me' });
   assert.equal(field(writeSettings({ 'wip.review': 2 }, opts), 'branches').effective, 'gitbutler');
   assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { branchPrefix: 'me', wip: { review: 2 } });
+});
+
+test('AT-8 the pull request news is on, can be turned off at once, and takes no other value', () => {
+  const { opts } = sandbox({});
+  const live = loadConfig(opts);
+  assert.equal(live.prNews, 'on');
+  assert.equal(field(readSettings(opts), 'prNews').restart, false);
+  applyLiveSettings(live, writeSettings({ prNews: 'off' }, opts) && loadConfig(opts));
+  assert.equal(live.prNews, 'off');
+  assert.throws(() => writeSettings({ prNews: 'never' }, opts), (e: unknown) => e instanceof SettingsError && /on, off/.test(e.fields.prNews ?? ''));
 });

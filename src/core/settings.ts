@@ -2,7 +2,7 @@ import { linkSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import {
-  ARTEFACTS_VCS, BRANCH_MODES, DEFAULT_BRANCHES, ENV_PREFIX, LEGACY_ENV_PREFIX, WIP_MODES, configPath, homeDir, isBranchMode, isFirstRun, loadConfig, readRawConfig,
+  ARTEFACTS_VCS, BRANCH_MODES, DEFAULT_BRANCHES, ENV_PREFIX, LEGACY_ENV_PREFIX, NEWS_MODES, WIP_MODES, configPath, homeDir, isBranchMode, isFirstRun, loadConfig, readRawConfig,
   type BranchMode, type Config, type ConfigOptions,
 } from './config.ts';
 import { CLAUDE_DEFAULT, CLAUDE_EFFORTS, CLAUDE_PERMISSION_MODES, isClaudeEffort, isClaudeModel } from './naming.ts';
@@ -87,6 +87,7 @@ const SPECS: readonly Spec[] = [
     check: (v) => (typeof v === 'string' && BRANCH_PREFIX.test(v) ? undefined : 'must be letters, digits, ".", "_" or "-", starting with a letter or digit, at most 40'),
     effective: (c) => c.branchPrefix,
   },
+  { key: 'prNews', label: 'Pull request news', kind: 'choice', choices: NEWS_MODES, env: 'PR_NEWS', restart: false, check: oneOf(NEWS_MODES), effective: (c) => c.prNews },
   { key: 'claudePath', label: 'Claude Code program', kind: 'path', env: 'CLAUDE_PATH', restart: false, check: existingFile, effective: (c) => c.claudePath },
   { key: 'butPath', label: 'GitButler program', kind: 'path', env: 'BUT_PATH', restart: true, check: existingFile, effective: (c) => c.butPath },
   { key: 'ghPath', label: 'GitHub CLI program', kind: 'path', env: 'GH_PATH', restart: true, check: existingFile, effective: (c) => c.ghPath },
@@ -288,6 +289,7 @@ export function applyLiveSettings(cfg: Config, next: Config): void {
   cfg.wip = { ...next.wip };
   cfg.artefactsVcs = next.artefactsVcs;
   cfg.branches = next.branches;
+  cfg.prNews = next.prNews;
   cfg.claudeModel = next.claudeModel;
   cfg.claudeEffort = next.claudeEffort;
   cfg.claudePermissionMode = next.claudePermissionMode;

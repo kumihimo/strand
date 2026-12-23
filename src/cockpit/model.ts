@@ -2,7 +2,7 @@ import { existsSync, readdirSync, statSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 import { BD_TIMEOUT_MS, type Bead, type Comment, type ListedBead } from '../core/bd.ts';
 import { approvalWip, criteriaChanged } from '../core/approve.ts';
-import { contextOf, isContainerType, mergedAsReason, parseCriteria, planApprovedAt, prsOf, repoOf, specProblems, specReady, type Criterion } from '../core/facts.ts';
+import { contextOf, isContainerType, latestPr, mergedAsReason, parseCriteria, planApprovedAt, repoOf, specProblems, specReady, type Criterion } from '../core/facts.ts';
 import { beadVersion } from '../core/edit-bead.ts';
 import { colourOf, type EpicColour, type EpicRef } from '../core/epic-colour.ts';
 import { MILESTONE_TYPE, dueDateOf, milestoneOf, orderMilestones, type MilestoneRef } from '../core/milestones.ts';
@@ -16,9 +16,13 @@ import { assertSafeSegment, liveSessions, sessionsFor, type SessionEntry } from 
 import { defaultSpecFormat, type SpecFormat } from '../core/spec.ts';
 import { storyStart } from '../core/story-start.ts';
 import { deriveStage, isHeld, type Stage, type StageFacts } from '../core/stage.ts';
-import { isWorkItem, localFacts, parentOf } from '../core/snapshot.ts';
+import { cardNews, type CardNews } from '../core/news.ts';
+import { allNews } from '../core/news-store.ts';
+import { isWorkItem, localFacts, parentOf, snapshotOf } from '../core/snapshot.ts';
 import { wipCounts, type WipCounts } from '../core/wip.ts';
 import { originOf } from '../cli/commands/work.ts';
+import { ForgeAnswers, pullKey } from './forge-answers.ts';
+import type { WatchedPull, WatchedPulls } from './news-watch.ts';
 import { epicTree, type EpicTree } from './epic-tree.ts';
 import type { Ctx, Gitea } from '../cli/ctx.ts';
 
@@ -52,6 +56,8 @@ export type BeadCard = {
   ciUnknown: boolean;
   branch?: string;
   pr?: { owner: string; repo: string; number: number; url?: string };
+  /** News of its pull request that no session was told yet (ADR 0057). */
+  news?: CardNews;
   /** The bead's `created_at`. */
   createdAt?: string;
   /** The bead's `updated_at`, for sorting. */
@@ -167,6 +173,11 @@ type Snapshot = {
   related: Map<string, string[]>;
   spawned: Map<string, string[]>;
   live: SessionEntry[];
+  /** The open pull requests the forges answered about, and the beads whose pull request is over. */
+  pulls: WatchedPull[];
+  over: Set<string>;
+  /** What the forge was asked for each bead (forge-answers.ts). */
+  asked: Map<string, string>;
   /** Worked out when first asked for. */
   starts?: BeadStart[];
 };
@@ -176,6 +187,8 @@ type Origin = { owner: string; repo: string; host?: string };
 const DEFAULT_TTL_MS = 15_000;
 /** detail() re-reads Beads for an unknown id only when the snapshot is at least this old. */
 const UNKNOWN_ID_REREAD_MS = 1_000;
+/** A detail that nobody read for this long is opened: a drawer that is open reads it four times as often. */
+const OPENED_MS = 60_000;
 /** At most this many beads look up PR facts at once, so a Gitea outage costs a few parallel timeouts. */
 const GITEA_CONCURRENCY = 4;
 
@@ -315,8 +328,14 @@ export class Model {
   private bdTimeoutMs: number;
   private originOf: (dir: string) => Promise<Origin | undefined>;
   private github: () => Forge;
+  /** What the forges said, longer than a snapshot lives. */
+  readonly answers: ForgeAnswers;
+  /** Whether a bead's news waits for the engineer's next prompt (news-watch.ts). */
+  newsWithPrompt: (id: string) => boolean = () => false;
   private snap?: Snapshot;
   private pending?: Promise<Snapshot>;
+  /** When the detail of a bead was last read. */
+  private readAt = new Map<string, number>();
   /** Bumped by invalidate(): a refresh started under an older generation must not store its snapshot. */
   private generation = 0;
   /** The start of each story as it was last cut, with the text it is from: few stories change between two reads. */
@@ -331,6 +350,7 @@ export class Model {
       originOf?: (dir: string) => Promise<Origin | undefined>;
       /** A GitHub client for one refresh; defaults to a fresh `createGitHub()`. */
       github?: () => Forge;
+      answers?: ForgeAnswers;
     } = {},
   ) {
     this.ctx = ctx;
@@ -339,6 +359,7 @@ export class Model {
     this.github = opts.github ?? (() => createGitHub());
     this.ttlMs = opts.ttlMs ?? DEFAULT_TTL_MS;
     this.now = opts.now ?? Date.now;
+    this.answers = opts.answers ?? new ForgeAnswers({ now: this.now });
   }
 
   /** Drop the cache (after any write action). */
@@ -346,6 +367,25 @@ export class Model {
     this.generation++;
     this.snap = undefined;
     this.pending = undefined;
+  }
+
+  /** What the news of the pull requests is looked for in (news-watch.ts). */
+  async pulls(): Promise<WatchedPulls> {
+    const s = await this.snapshot();
+    const { prefixes, ids } = snapshotOf([...s.beads.values()]);
+    return { open: s.pulls, over: (id) => s.over.has(id), gone: (id) => (s.beads.get(id)?.status ?? 'closed') === 'closed', prefixes, ids };
+  }
+
+  /** Put the news that waits on the cards, again after it changed. */
+  readNews(s = this.snap): void {
+    if (!s) return;
+    const on = this.ctx.config.prNews !== 'off';
+    const news = on ? this.guard('the pull request news', () => allNews(this.ctx.config.trackerDir), new Map()) : new Map();
+    for (const c of s.cards.values()) {
+      const n = c.pr && c.status !== 'closed' ? news.get(c.id) : undefined;
+      if (n) c.news = cardNews(n, this.newsWithPrompt(c.id));
+      else delete c.news;
+    }
   }
 
   async board(): Promise<Board> {
@@ -422,6 +462,7 @@ export class Model {
     }
     const listed = s.beads.get(id);
     if (!listed) throw notFound(id);
+    this.opened(id, s);
     let shown: Bead;
     let comments: Comment[];
     try {
@@ -485,6 +526,14 @@ export class Model {
       if (reason) detail.wipWarning = reason;
     }
     return detail;
+  }
+
+  /** When somebody opens a bead, its pull request is asked about at once. The detail does not wait: the next read has it. */
+  private opened(id: string, s: Snapshot): void {
+    const last = this.readAt.get(id) ?? -Infinity;
+    this.readAt.set(id, this.now());
+    const key = s.asked.get(id);
+    if (key !== undefined && this.now() - last >= OPENED_MS && this.answers.renew(key)) void this.snapshot(true).catch(() => {});
   }
 
   /** WIP counts over open work items, optionally leaving one bead out. */
@@ -581,6 +630,9 @@ export class Model {
     const root = this.ctx.config.workspaceRoot;
     /** This refresh closed a bead: its snapshot is handed out but not cached, so the next read is from Beads. */
     let closedAny = false;
+    const pulls: WatchedPull[] = [];
+    const over = new Set<string>();
+    const asked = new Map<string, string>();
 
     // Facts start from the bead's own fields. Only a bead with a `pr:` label asks the forge, and a forge
     // error keeps the local answer (an open PR with unknown CI).
@@ -596,7 +648,7 @@ export class Model {
     };
     const factsFor = async (b: ListedBead): Promise<{ facts: StageFacts; pr?: BeadCard['pr'] }> => {
       const facts = localFacts(b);
-      const label = prsOf(b.labels).at(-1);
+      const label = latestPr(b.labels);
       if (!label) return { facts };
       let pr: BeadCard['pr'] = { ...label };
       // A closed bead is done whatever its PR says: asking the forge would only add calls per refresh.
@@ -611,12 +663,16 @@ export class Model {
         if (!origin) return { facts, pr };
         forge = pickForge(origin.host, { giteaUrl: this.ctx.config.giteaUrl, gitea, github });
         if (!forge) return { facts, pr };
-        const pull = await forge.findPullForBranch(origin.owner, origin.repo, branch);
-        if (!pull) return { facts, pr };
+        asked.set(b.id, pullKey(forge.name, origin, branch, label.number));
+        const answer = await this.answers.pull(forge, origin, branch, label.number);
+        if (!answer) return { facts, pr };
+        const { pull, checks } = answer;
+        // Only the pull request that the bead's own label names is the bead's: another one is an older one from a reused
+        // branch name. One from a fork closes its bead too, but gives no news: others may push to it.
+        const named = pull.number === label.number && label.owner === origin.owner && label.repo === origin.repo;
         const state = pull.merged ? 'merged' : pull.state;
-        // Close on merge (ADR 0019): only the PR the bead's own label names, in the origin repo. A merged PR
-        // with another number is an older one from a reused branch name.
-        if (pull.merged && pull.number === label.number && label.owner === origin.owner && label.repo === origin.repo) {
+        // Close on merge (ADR 0019).
+        if (pull.merged && named) {
           try {
             await this.ctx.beads.close(b.id, mergedAsReason(`${origin.owner}/${origin.repo}`, pull.number));
             b.status = 'closed';
@@ -627,8 +683,13 @@ export class Model {
             this.ctx.err(`strand: cannot close ${b.id} after its PR merged: ${message(e)}`);
           }
         }
-        const ci = state === 'open' ? await forge.ciState(origin.owner, origin.repo, pull.headSha) : 'none';
-        facts.pr = { state, ci };
+        const open = pull.state === 'open';
+        facts.pr = { state, ci: checks?.state ?? (open ? 'unknown' : 'none') };
+        if (answer.error !== undefined) warn(`strand: ${forge.name}: a pull request or its checks cannot be read: ${message(answer.error)}`);
+        if (open && named && !pull.fork) {
+          const parent = parentOf(b);
+          pulls.push({ id: b.id, ...(parent ? { parent } : {}), forge, owner: origin.owner, repo: origin.repo, pull, ...(checks ? { checks } : {}), ...(answer.error === undefined ? {} : { old: true }) });
+        } else if (named && !open) over.add(b.id);
         pr = { owner: origin.owner, repo: origin.repo, number: pull.number, url: pull.url };
       } catch (e) {
         warn(`strand: ${forge?.name ?? 'forge'} unavailable: ${message(e)}`);
@@ -716,7 +777,8 @@ export class Model {
     );
     const cards = new Map(cardList.sort(byPriorityThenId).map((c) => [c.id, c]));
 
-    const snap: Snapshot = { at, beads, cards, children, blocks, related, spawned, live };
+    const snap: Snapshot = { at, beads, cards, children, blocks, related, spawned, live, pulls, over, asked };
+    this.readNews(snap);
     // A write invalidated the cache while this refresh ran: hand the data to its callers, do not cache it.
     if (generation === this.generation && !closedAny) this.snap = snap;
     return snap;

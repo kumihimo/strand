@@ -20,6 +20,15 @@
     ],
     "Notification": [
       { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hooks/notification.ts\"", "timeout": 2 } ] }
+    ],
+    "PermissionRequest": [
+      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hooks/permission-request.ts\"", "timeout": 2 } ] }
+    ],
+    "PostToolUseFailure": [
+      { "matcher": "Edit|Write|NotebookEdit|Bash|PowerShell|ExitPlanMode|AskUserQuestion", "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hooks/post-tool-use-failure.ts\"", "timeout": 2 } ] }
+    ],
+    "SubagentStop": [
+      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hooks/subagent-stop.ts\"", "timeout": 2 } ] }
     ]
   }
 }

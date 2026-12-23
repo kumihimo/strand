@@ -12,8 +12,9 @@ import { beadMode, beginBead, existingWorktree, worktreeLines } from '../core/wo
 import { appTitleAsk, appTitleStale, bound, describeBead, ensureIndexed, findBead, isBead, logError, remember, sameFolder, stageChangeLine, titleOf } from './common.ts';
 import type { HookDeps, HookResult } from './common.ts';
 import { promptContext } from './messages.ts';
+import { withNews } from './news.ts';
 import { managerReminder, managerScope, noWork } from './manager.ts';
-import { clearWaiting, markPresent } from './needs-you.ts';
+import { markPresent, markPrompted } from './needs-you.ts';
 
 export type PromptInput = { session_id: string; prompt: string; cwd?: string };
 
@@ -26,9 +27,9 @@ const NO_ID =
  */
 export async function onUserPromptSubmit(input: PromptInput, deps: HookDeps, env: NodeJS.ProcessEnv = process.env): Promise<HookResult> {
   // The engineer answered: the session no longer waits.
-  clearWaiting(deps, input.session_id, 'UserPromptSubmit');
+  markPrompted(deps, input.session_id, 'UserPromptSubmit');
   markPresent(deps, input.session_id, input.cwd, 'UserPromptSubmit');
-  const result = await route(input, deps, env);
+  const result = withNews(await route(input, deps, env), deps, input.session_id, 'UserPromptSubmit');
   // Messages from other sessions go into this prompt's context, after the workflow's own (RFC 0005 section 8).
   const messages = await deps.messages?.();
   if (!messages) return result;

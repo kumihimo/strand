@@ -17,6 +17,7 @@ export function inProcess(t: Terminals): CockpitTerminals {
     },
     kill: async (id) => t.kill(id),
     typeLine: async (beadId, text) => t.typeLine(beadId, text),
+    typeIdle: async (o) => t.typeIdle(o),
     write: async (id, data) => t.write(id, data),
     resize: async (id, cols, rows) => t.resize(id, cols, rows),
     attach: async (id, onData, onExit) => t.attach(id, onData, onExit),

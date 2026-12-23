@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../core/config.ts';
-import type { BranchMode, Config } from '../core/config.ts';
+import type { BranchMode, Config, NewsMode } from '../core/config.ts';
 import { patchBinding } from '../core/binding.ts';
 import type { Binding } from '../core/binding.ts';
 import type { ListedBead } from '../core/bd.ts';
@@ -34,6 +34,8 @@ export type HookDeps = {
   /** How new beads get their branch (ADR 0043). */
   branches?: BranchMode;
   butPath?: string;
+  /** Whether sessions are told of failed CI and comments (ADR 0057). */
+  prNews?: NewsMode;
   wip: Config['wip'];
   /** CLAUDE_CODE_ENTRYPOINT: `claude-desktop` in the desktop app. */
   entrypoint?: string;
@@ -97,6 +99,9 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HookDeps {
     get butPath() {
       return gate.butPath;
     },
+    get prNews() {
+      return config().prNews;
+    },
     managerScope: gate.managerScope,
     entrypoint: env.CLAUDE_CODE_ENTRYPOINT,
     snapshot: () => gate.snapshot(),
@@ -157,11 +162,12 @@ export function release(trackerDir: string, sessionId: string, b: Binding, id: s
  * Put a bound session in the session index, so its transcript is archived with the bead. `replaces` names the
  * session it took over after a /clear, so a cockpit terminal that ran both can end both. `cwd` is the worktree the
  * session began in, when it began in one: only SessionStart knows, a later hook sees where Claude has moved to.
+ * A /clear in a terminal of ours starts a session that only this records, so it names the session host (`env`) too.
  */
-export function ensureIndexed(trackerDir: string, sessionId: string, bead: ListedBead | string, replaces?: string, cwd?: string): void {
+export function ensureIndexed(trackerDir: string, sessionId: string, bead: ListedBead | string, replaces?: string, cwd?: string, env: NodeJS.ProcessEnv = process.env): void {
   const id = typeof bead === 'string' ? bead : bead.id;
   if (beadForSession(trackerDir, sessionId) !== undefined) return;
-  recordStart(trackerDir, { sessionId, beadId: id, branch: typeof bead === 'string' ? undefined : beadBranch(bead), replaces, cwd });
+  recordStart(trackerDir, { sessionId, beadId: id, branch: typeof bead === 'string' ? undefined : beadBranch(bead), replaces, cwd, host: env.STRAND_HOST_ID });
 }
 
 /**

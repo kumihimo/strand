@@ -40,14 +40,18 @@ src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tool
                  story-start (the first 100 characters of a story as plain text; pure),
                  first-run (whether anyone has used Strand here: someone new gets git worktrees, everyone else who never
                  chose stays on GitButler; files only, writes nothing, ADR 0056),
+                 news (what is told of a pull request: safe check names, our link, a plain line, when it is ready; pure, ADR 0057) + news-store (its files
+                 beside the session index: what waits to be told, what was news already, and which bead a session works),
                  tracker (initBeads: bd init and custom types, shared by setup and cockpit start)
 src/cli/         strand CLI: strand.ts dispatches to commands/<name>.ts -> main(args, ctx)
 src/hooks/       Claude Code hooks: one entry file per event; parse.ts (shell parser), git-args.ts (branches, commits and pushes in git's arguments), gate.ts (PreToolUse),
                  track.ts (PostToolUse), prompt.ts, session.ts, stop.ts, common.ts, runtime.ts (runHook),
                  messages.ts (messages from other sessions for UserPromptSubmit and Stop),
+                 news.ts (pull request news for SessionStart and UserPromptSubmit, from its file, never from the forge),
+                 needs-you.ts (Notification, PermissionRequest, PostToolUseFailure and SubagentStop: when Claude asks and when that is over; decides nothing),
                  manager.ts (manager chats: which session is one, its context, what the gate refuses in it)
 src/host/        the session host (RFC 0005): terminals + ring (node-pty sessions and their output ring), terminal-api (what clients
-                 share with it, without node-pty), paths (pipe and file names), hostfile + atomic
+                 share with it, without node-pty), idle (whether a line can be typed without anybody's text or question in the way, ADR 0057), ansi, paths (pipe and file names), hostfile + atomic
                  (host.json, user-only atomic writes), protocol + server + client (framing, handshake, the pipe server and the client), launch
                  (start lock, spawn, find or start the host), copy (the packaged host's per-version copy, ADR 0037), kill (a process and its tree, for End host and a hung host), fds (closing what it inherits from the app), journal (sessions it runs,
                  sweep of a dead host's), records (session index ends), log, main + run (the detached process),
@@ -57,6 +61,7 @@ src/cockpit/     Fastify server, auth, routes, actions (open), read model; share
                  turns.ts (work on one bead or chat runs one at a time); app-server.ts (the server as the app runs it: tracker,
                  host client, work queue, listen and close); terminal-routes.ts (session routes, WebSocket);
                  diff-routes.ts (a bead's git diff);
+                 forge-answers.ts (what the forges answered, shared, the oldest renewed first, and with back-off) + news-watch.ts (tells a session of failed CI and comments, ADR 0057);
                  epic-tree.ts (pure: the beads and links the tree of an epic shows, ADR 0051);
                  chat-routes.ts (manager chats: start, resume, state, release)
 src/tui/         the text UI `strand tui` (ADR 0044): state (keys and events -> next state and effects) + views (state -> lines),
@@ -110,6 +115,7 @@ npm run test:progress  # build the UI, then scripts/e2e/progress.ts: the percent
 npm run test:placement  # build the UI, then scripts/e2e/placement.ts: where icons and controls sit in every view of the desktop app (Linux, needs a display)
 npm run test:worktree  # build the UI, then scripts/e2e/worktree.ts: someone new, from the first run to an open pull request with git worktrees and no GitButler, and the choice between the two, in the desktop app (Linux, needs a display)
 npm run test:views  # build the UI, then scripts/e2e/views.ts: the pages the desktop app has, and old addresses of removed ones (Linux, needs a display)
+npm run test:news   # build the UI, then scripts/e2e/news.ts: failed CI and comments reach a session, with a stand-in Gitea, in the desktop app (Linux, needs a display)
 npm run test:questions  # build the UI, then scripts/e2e/questions.ts: the page's questions, and that nothing typed is lost unasked, in the desktop app (Linux, needs a display)
 npm run test:chats  # build the UI, then scripts/e2e/chats.ts: manager chats in the desktop app (Linux, needs a display)
 node scripts/shadcn.ts  # compare ui/src/components/ui with fresh copies from the shadcn CLI (network); `add <name>` adds one
@@ -133,11 +139,11 @@ On a PC where `BEADS_DIR` is set globally, run tests as `env -u BEADS_DIR -u BEA
 1. **Cross-platform first.** The primary user is on Windows. No shell-specific logic in `src/`; paths via `node:path`; spawn with `shell: false` (`run()` in `src/core/exec.ts`, which uses `cross-spawn` for `.cmd` shims and kills the process tree on timeout). Anything touching paths, processes or file names needs a thought about Windows (drive letters, spaces, trailing dots, `:` streams, case-insensitivity).
 2. **Tests never touch real state.** Sandbox `APPDATA`, `HOME`, `USERPROFILE`, `XDG_CONFIG_HOME`, `STRAND_WORKSPACE` and keep `STRAND_CONFIG_DIR` unset or sandboxed: copy the environment only through `baseEnv()` in `test/fixtures/env.ts`, which drops it with `BEADS_DIR` and `BEADS_ACTOR`, and spawn with an env of your own only through `runWith()` there, since `run()` merges over `process.env` (`test/env-guard.test.ts` checks both; see helpers in `test/cli.test.ts`); inject runners for npm/claude/plugin commands; never write `~/.claude`, the real strand config or the keychain. Every bd call sets `BEADS_DIR` from the config. Make temp folders only with `tmpDir()` in `test/fixtures/tmp.ts`, which removes them when the file's process exits; `test/setup.ts` (loaded by `npm test`) points GitButler's data folder (`E2E_TEST_APP_DATA_DIR`) at one, so `but` never adds a test repo to the engineer's GitButler projects.
 3. **TDD.** Write the failing test, see it fail, implement, see it pass.
-4. **The cockpit stores nothing but the work queue** (ADR 0005, ADR 0023: `queue.json` beside the config). Every other view derives from Beads, git, the session index, the artefacts folder and Gitea. Writes go through the same core functions the CLI uses (`approveSpec`, `requestChanges`, `createBead`, ...); never duplicate a rule between CLI, hooks and cockpit.
+4. **The cockpit stores nothing but the work queue and the pull request news** (ADR 0005, ADR 0023: `queue.json` beside the config; ADR 0057: `.strand/news*/` in the tracker). Every other view derives from Beads, git, the session index, the artefacts folder and Gitea. Writes go through the same core functions the CLI uses (`approveSpec`, `requestChanges`, `createBead`, ...); never duplicate a rule between CLI, hooks and cockpit.
 5. **Performance rule for Beads:** never call `bd show` per bead in a loop (~80 ms per call). Use one `bd list --all --limit 0 --json` and derive in memory (`src/core/snapshot.ts`). There are no gate calls.
 6. **Security model is load-bearing** (cockpit): localhost only, per-launch key cookie, fail-closed Host/Origin allow-list, anti-framing headers, open-in-default-app via an allowlist only, served HTML/SVG with `CSP: sandbox`, the key kept in the app's memory and never in a file, command line or URL (ADR 0036). Don't weaken any of it without an ADR.
 7. **Hooks deny only by a rule in RFC 0003 or, in a manager chat, ADR 0041, or for a bead in a git worktree, ADR 0043** (ADR 0014). On an error or a timeout a hook allows the action, writes to stderr and exits 0 (`runHook`). Hooks never call the forge. SessionEnd does no network or git work (1.5 s budget).
-8. **The terminal endpoint runs only `strand work` or `strand manage`** (ADR 0017, ADR 0041): a validated bead id, mode and session id, in the bead's `repo:` folder (`strand work` itself derives the worktree from the bead id, ADR 0043); or a validated chat scope, mode and session id, in the workspace root. A new session's id is made by the server, never taken from a request. Never let anything else from a request reach a command line.
+8. **The terminal endpoint runs only `strand work` or `strand manage`** (ADR 0017, ADR 0041): a validated bead id, mode and session id, in the bead's `repo:` folder (`strand work` itself derives the worktree from the bead id, ADR 0043); or a validated chat scope, mode and session id, in the workspace root. A new session's id is made by the server, never taken from a request. Never let anything else from a request reach a command line. What others wrote on a forge is data: a comment or its author is never typed into a session, put in its context or shown, and a check's name only when it is made safe (ADR 0057, `src/core/news.ts`).
 
 ## How changes are made here
 

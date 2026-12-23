@@ -21,6 +21,7 @@ Keep development organised, make progress visible, and put human approval where 
 - **Epics and milestones**: Make, edit, fill, colour, close, reopen and delete them in the cockpit or in the text UI. A task's card on the board names its epic in the epic's colour. See an epic as a list, or as a tree of what waits for what.
 - **Text UI for SSH**: See the board, approve specs, manage epics and milestones and start sessions in a terminal with `strand tui`, with no display.
 - **Manager chats**: Plan, file and manage related tasks in one Claude chat for the whole workspace, a milestone or an epic.
+- **Pull request news**: When CI fails or somebody comments on a pull request, the task's Claude session is told and can work on it. With no session, the board shows it.
 - **Git integration**: Connect tasks, branches and pull requests throughout the workflow. Each task gets a git worktree of its own by default. GitButler is optional.
 - **Files and diff**: See the files a task changed as a tree beside its spec, on its branch or not committed yet. Press one to read its diff in a tab beside the session.
 - **Automatic updates** — Keep the desktop application up to date with verified releases.

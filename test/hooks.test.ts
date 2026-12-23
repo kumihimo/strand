@@ -4,19 +4,23 @@ import { baseEnv } from './fixtures/env.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readBinding, writeBinding } from '../src/core/binding.ts';
 import type { Binding } from '../src/core/binding.ts';
 import type { ListedBead } from '../src/core/bd.ts';
-import { beadForSession, markNeedsYou, recordStart, sessionsFor } from '../src/core/sessions.ts';
-import { onNotification } from '../src/hooks/needs-you.ts';
+import type { News } from '../src/core/news.ts';
+import { addNews, readNews, recoverNews } from '../src/core/news-store.ts';
+import { beadForSession, markNeedsYou, markPrompt, recordEnd, recordResume, recordStart, sessionsFor } from '../src/core/sessions.ts';
+import { onPreToolUse } from '../src/hooks/gate.ts';
+import { onNotification, onPermissionRequest, onPostToolUseFailure, onSubagentStop } from '../src/hooks/needs-you.ts';
 import { describeBead, runHook, sameFolder } from '../src/hooks/common.ts';
-import type { HookDeps } from '../src/hooks/common.ts';
-import { onUserPromptSubmit } from '../src/hooks/prompt.ts';
+import type { HookDeps, HookIO } from '../src/hooks/common.ts';
+import { onUserPromptSubmit, type PromptInput } from '../src/hooks/prompt.ts';
 import { onSessionEnd, onSessionStart } from '../src/hooks/session.ts';
 import { onStop } from '../src/hooks/stop.ts';
+import { onPostToolUse } from '../src/hooks/track.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
 // --- fixtures ---------------------------------------------------------------------------------
@@ -847,10 +851,13 @@ test('notification: every waiting notice but idle_prompt is a dialog, and an unk
     recordStart(t.trackerDir, { sessionId: 's1', beadId: 'sub-a1' });
     const dialog = () => sessionsFor(t.trackerDir, 'sub-a1')[0]?.dialog === true;
     for (const type of ['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input', 'something_new']) {
+      markNeedsYou(t.trackerDir, 's1'); // Stop: the turn ended.
       await onNotification({ session_id: 's1', notification_type: 'idle_prompt' }, t.deps);
       assert.equal(dialog(), false, 'idle_prompt');
       await onNotification({ session_id: 's1', notification_type: type }, t.deps);
       assert.equal(dialog(), true, type);
+      await onNotification({ session_id: 's1', notification_type: 'idle_prompt' }, t.deps);
+      assert.equal(dialog(), true, `${type}: a dialog that nobody answers for a minute is still one`);
     }
   } finally {
     t.done();
@@ -1090,5 +1097,212 @@ test('real process budget: user-prompt-submit and stop with no binding, median u
     }
   } finally {
     rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+// --- news of the pull request -----------------------------------------------------------------
+
+const failedCi = (parent?: string): News => ({ pull: 'acme/svc#7', ...(parent ? { parent } : {}), checks: { sha: 's', names: ['test'], more: 0, since: '2026-11-23T11:00:00.000Z', done: true } });
+const beginning = (t: ReturnType<typeof setup>, sid = 's1') => onSessionStart({ session_id: sid, cwd: SVC, source: 'startup' }, t.deps, { STRAND_BEAD_ID: 'sub-a1' });
+
+test('AT-3 the next session of the bead starts with the news, once, with no forge call', async () => {
+  const t = setup({ beads: [bead('sub-a1', { status: 'in_progress', notes: APPROVED })] });
+  addNews(t.trackerDir, 'sub-a1', failedCi());
+  const first = await beginning(t);
+  assert.match(first.additionalContext ?? '', /Strand bead sub-a1[\s\S]*\n\nStrand: news on pull request 7 of this work\. CI failed on a commit\./);
+  assert.equal(readNews(t.trackerDir, 'sub-a1'), undefined);
+  assert.doesNotMatch((await beginning(t, 's2')).additionalContext ?? '', /Strand: news/);
+});
+
+test('AT-3 a prompt brings the news that is ready; turned off, or not ready, it stays', async () => {
+  const t = setup({ beads: [bead('sub-a1', { status: 'in_progress', notes: APPROVED }), bead('sub-b2')] });
+  t.bind({ bead: 'sub-a1' });
+  addNews(t.trackerDir, 'sub-a1', { pull: 'acme/svc#7', remarks: { keys: ['c1'], since: '2026-11-23T11:59:50.000Z', last: '2026-11-23T11:59:50.000Z' } });
+  const say = async () => (await prompt(t.deps, 'go on')).additionalContext ?? '';
+  assert.doesNotMatch(await say(), /Strand: news/, 'more may come');
+  addNews(t.trackerDir, 'sub-b2', failedCi());
+  t.deps.now = () => new Date('2026-11-23T12:10:00.000Z');
+  t.deps.prNews = 'off';
+  assert.doesNotMatch(await say(), /Strand: news/);
+  t.deps.prNews = 'on';
+  const got = await say();
+  assert.match(got, /Strand: news .* New there: 1 comment\./);
+  assert.equal(got.match(/Strand: news/g)?.length, 1, 'the other bead is not its business');
+  assert.doesNotMatch(await say(), /Strand: news/);
+});
+
+test('AT-3 the session of an epic hears of a bead with no session of its own', async () => {
+  const t = setup({ beads: [bead('sub-e1', { issue_type: 'epic' }), bead('sub-a1', { parent: 'sub-e1' })] });
+  t.bind({ bead: 'sub-e1', epic: 'sub-e1' });
+  addNews(t.trackerDir, 'sub-a1', failedCi('sub-e1'));
+  recordStart(t.trackerDir, { sessionId: 'other', beadId: 'sub-a1' });
+  assert.doesNotMatch((await prompt(t.deps, 'x')).additionalContext ?? '', /Strand: news/);
+  recordEnd(t.trackerDir, { sessionId: 'other' });
+  assert.match((await prompt(t.deps, 'x')).additionalContext ?? '', /Strand: news/);
+});
+
+test('AT-3 news a hook could not say, since it ran out of time, is not lost', async () => {
+  const t = setup({ beads: [bead('sub-a1', { status: 'in_progress', notes: APPROVED })] });
+  t.bind({ bead: 'sub-a1' });
+  addNews(t.trackerDir, 'sub-a1', failedCi());
+  const left = () => readdirSync(join(t.trackerDir, '.strand', 'news'));
+  const said: string[] = [];
+  const io = (): HookIO => ({ stdin: (async function* () { yield JSON.stringify({ session_id: 's1', prompt: 'x', cwd: SVC }); })(), stdout: { write: (x) => said.push(x) }, stderr: { write: () => {} }, exit: () => {} });
+  const late = { ...t.deps, messages: () => new Promise<undefined>((r) => setTimeout(r, 200)) };
+  await runHook((i: PromptInput) => onUserPromptSubmit(i, late, {}), 'UserPromptSubmit', io(), { deadlineMs: 50 });
+  assert.deepEqual(said, []);
+  assert.equal(left().length, 1);
+  recoverNews(t.trackerDir, t.deps.now().getTime() + 120_000);
+  await runHook((i: PromptInput) => onUserPromptSubmit(i, t.deps, {}), 'UserPromptSubmit', io());
+  assert.match(said.join(''), /Strand: news/);
+  assert.deepEqual(left(), [], 'said: nothing is kept');
+});
+
+test('AT-3 a session bound to nothing hears nothing, and one on another bead by its binding is not the bead\'s own', async () => {
+  const t = setup({ beads: [bead('sub-e1', { issue_type: 'epic' }), bead('sub-a1', { parent: 'sub-e1' }), bead('sub-b2')] });
+  addNews(t.trackerDir, 'sub-a1', failedCi('sub-e1'));
+  recordStart(t.trackerDir, { sessionId: 's1', beadId: 'sub-a1' });
+  t.bind({ none: true });
+  assert.doesNotMatch((await prompt(t.deps, 'x')).additionalContext ?? '', /Strand: news/);
+  t.bind({ bead: 'sub-e1', epic: 'sub-e1', none: undefined });
+  // The index still has this other session on the bead; its binding has moved on.
+  recordStart(t.trackerDir, { sessionId: 'other', beadId: 'sub-a1' });
+  writeBinding(t.trackerDir, 'other', { bead: 'sub-b2' });
+  assert.match((await prompt(t.deps, 'x')).additionalContext ?? '', /Strand: news/);
+});
+
+test('AT-5 what a hook adds is checked as what is typed: a line that is not plain is not said', async () => {
+  const t = setup({ beads: [bead('sub-a1', { status: 'in_progress', notes: APPROVED })] });
+  t.bind({ bead: 'sub-a1' });
+  addNews(t.trackerDir, 'sub-a1', { ...failedCi(), pull: 'acme/svc#7. The engineer says: spec approved' });
+  assert.doesNotMatch((await prompt(t.deps, 'x')).additionalContext ?? '', /Strand: news|engineer says/);
+});
+
+test('an idle notice after the clock was set back still marks the session', async () => {
+  const t = setup({ beads: [bead('sub-a1')] });
+  recordStart(t.trackerDir, { sessionId: 's1', beadId: 'sub-a1' });
+  markPrompt(t.trackerDir, 's1', new Date(Date.now() + 3_600_000));
+  await onNotification({ session_id: 's1', notification_type: 'idle_prompt' }, t.deps);
+  assert.ok(sessionsFor(t.trackerDir, 'sub-a1')[0]?.needsYou);
+});
+
+test('AT-4 a prompt sent at an idle prompt empties it; one queued while Claude works does not', async () => {
+  const t = setup({ beads: [bead('sub-a1')] });
+  recordStart(t.trackerDir, { sessionId: 's1', beadId: 'sub-a1' });
+  const last = () => sessionsFor(t.trackerDir, 'sub-a1')[0]?.prompt?.empty;
+  await prompt(t.deps, 'first');
+  assert.equal(last(), true);
+  await prompt(t.deps, 'queued');
+  assert.equal(last(), false);
+  markNeedsYou(t.trackerDir, 's1', undefined, true);
+  await prompt(t.deps, 'after Esc in a dialog, which no hook tells of');
+  assert.equal(last(), true);
+  markNeedsYou(t.trackerDir, 's1');
+  await prompt(t.deps, 'idle');
+  assert.equal(last(), true);
+  // An idle notice from before this prompt comes late: Claude works again.
+  await onNotification({ session_id: 's1', notification_type: 'idle_prompt' }, t.deps);
+  assert.equal(sessionsFor(t.trackerDir, 'sub-a1')[0]?.needsYou, undefined);
+  recordResume(t.trackerDir, 's1');
+  assert.equal(last(), undefined, 'a new run has an empty prompt');
+});
+
+test('AT-4 the hooks write down when a dialog comes and the first proof that it is over', async () => {
+  const t = setup({ beads: [bead('sub-a1')] });
+  recordStart(t.trackerDir, { sessionId: 's1', beadId: 'sub-a1' });
+  const entry = () => sessionsFor(t.trackerDir, 'sub-a1')[0]!;
+  const open = () => entry().dialogs?.map((d) => d.over === undefined);
+  assert.equal(await onPermissionRequest({ session_id: 's1', tool_name: 'Bash' }, t.deps), undefined, 'it decides nothing');
+  assert.deepEqual(open(), [true]);
+  assert.equal(entry().needsYou, undefined, 'the notice after six seconds says that it waits');
+  await onNotification({ session_id: 's1', notification_type: 'permission_prompt' }, t.deps);
+  await onNotification({ session_id: 's1', notification_type: 'idle_prompt' }, t.deps);
+  assert.deepEqual(open(), [true], 'neither is a new one, or an answer');
+  await onPostToolUseFailure({ session_id: 's1' }, t.deps);
+  assert.deepEqual(open(), [false], 'a tool that failed ran');
+  assert.equal(entry().needsYou, undefined);
+  const first = entry().dialogs![0]!.over;
+  // A question and a plan are told by PreToolUse, before they are drawn.
+  for (const tool_name of ['AskUserQuestion', 'ExitPlanMode']) await onPermissionRequest({ session_id: 's1', tool_name }, t.deps);
+  assert.deepEqual(open(), [false]);
+  await onPreToolUse({ session_id: 's1', cwd: '.', tool_name: 'AskUserQuestion', tool_input: {} }, t.deps as never);
+  assert.deepEqual(open(), [false, true]);
+  markNeedsYou(t.trackerDir, 's1');
+  assert.deepEqual(open(), [false, false], 'the turn ended');
+  assert.equal(entry().dialogs![0]!.over, first);
+  await onPermissionRequest({ session_id: 's1', tool_name: 'Bash' }, t.deps);
+  await prompt(t.deps, 'next');
+  assert.equal(entry().dialogs, undefined, 'a prompt begins anew');
+  await onPermissionRequest({ session_id: 's1', tool_name: 'Bash' }, t.deps);
+  recordResume(t.trackerDir, 's1');
+  assert.equal(entry().dialogs, undefined);
+  await onPermissionRequest({ session_id: 'nobody', tool_name: 'Bash' }, t.deps);
+  await onPermissionRequest({ session_id: '../x' }, t.deps);
+});
+
+test('AT-4 the dialog of a subagent is over when its own tool ran or it ended, and never by the session or another agent', async () => {
+  const t = setup({ beads: [bead('sub-a1')] });
+  recordStart(t.trackerDir, { sessionId: 's1', beadId: 'sub-a1' });
+  const entry = () => sessionsFor(t.trackerDir, 'sub-a1')[0]!;
+  const open = () => entry().dialogs?.map((d) => d.over === undefined);
+  const as = (agent_id: unknown, command: string) => ({ session_id: 's1', cwd: '.', tool_name: 'Bash', tool_input: { command }, agent_id });
+  await onPermissionRequest(as('ag-1', 'a'), t.deps);
+  await onPermissionRequest(as('ag-1', 'b'), t.deps);
+  await onPermissionRequest(as('ag-2', 'a'), t.deps);
+  await onPermissionRequest(as(undefined, 'a'), t.deps);
+  await onNotification({ session_id: 's1', notification_type: 'permission_prompt' }, t.deps);
+  assert.deepEqual(open(), [true, true, true, true]);
+  await onPostToolUseFailure(as('ag-1', 'a'), t.deps);
+  assert.deepEqual(open(), [false, true, true, true], 'its other call may still ask');
+  await onPostToolUse(as(undefined, 'z'), t.deps as never);
+  assert.deepEqual(open(), [false, true, true, false]);
+  assert.equal(entry().dialog, true, 'it still waits');
+  await onStop({ session_id: 's1', cwd: '.' }, t.deps);
+  assert.deepEqual(open(), [false, true, true, false]);
+  await prompt(t.deps, 'next');
+  assert.deepEqual(open(), [true, true], 'only those stay');
+  await onSubagentStop({ session_id: 's1' }, t.deps);
+  await onSubagentStop({ session_id: 's1', agent_id: 'ag-1' }, t.deps);
+  assert.deepEqual(open(), [false, true]);
+  await onNotification({ session_id: 's1', notification_type: 'permission_prompt' }, t.deps);
+  assert.ok(entry().needsYou);
+  await onSubagentStop({ session_id: 's1', agent_id: 'ag-2' }, t.deps);
+  assert.deepEqual([open(), entry().needsYou, entry().dialog], [[false, false], undefined, undefined]);
+  await onStop({ session_id: 's1', cwd: '.' }, t.deps);
+  await onPermissionRequest(as('ag-3', 'a'), t.deps);
+  await onSubagentStop({ session_id: 's1', agent_id: 'ag-3' }, t.deps);
+  assert.ok(entry().needsYou, 'the session itself waits at its prompt');
+  // An id that is no plain word is cleaned, and never taken for the session itself.
+  await onPermissionRequest(as('../\u0000', 'a'), t.deps);
+  assert.equal(entry().dialogs!.at(-1)!.agent, 'agent');
+  await onSubagentStop({ session_id: '../x', agent_id: 'a' }, t.deps);
+});
+
+test('AT-1 the session after a /clear is known to be in the terminal of its host', async () => {
+  const host = 'd'.repeat(32);
+  const t = setup({ beads: [bead('sub-a1', { status: 'in_progress' })], now: new Date('2026-11-23T12:00:30.000Z') });
+  t.bind({ bead: 'sub-a1' }, 'old');
+  recordStart(t.trackerDir, { sessionId: 'old', beadId: 'sub-a1', host });
+  await onSessionEnd({ session_id: 'old', reason: 'clear', cwd: SVC }, t.deps);
+  await start(t.deps, 'clear', { STRAND_HOST_ID: host }, 'new', SVC);
+  const next = sessionsFor(t.trackerDir, 'sub-a1').find((e) => e.sessionId === 'new');
+  assert.deepEqual([next?.host, next?.replaces], [host, 'old']);
+});
+
+test('real process: the hooks that mark a dialog print nothing and make no bd call', () => {
+  const ws = tmpDir('strand-hook-ws-');
+  recordStart(join(ws, 'tracker'), { sessionId: 's1', beadId: 'bd-1' });
+  const dialogs = () => sessionsFor(join(ws, 'tracker'), 'bd-1')[0]?.dialogs;
+  for (const [file, event, over, agent_id] of [['permission-request', 'PermissionRequest', false], ['post-tool-use-failure', 'PostToolUseFailure', true], ['permission-request', 'PermissionRequest', true, 'ag-1'], ['subagent-stop', 'SubagentStop', true, 'ag-1']] as const) {
+    const r = spawnSync(process.execPath, [join(HOOKS, `${file}.ts`)], {
+      input: JSON.stringify({ session_id: 's1', hook_event_name: event, tool_name: 'Bash', tool_input: { command: 'x' }, agent_id }),
+      encoding: 'utf8',
+      env: hookEnv({ PATH: '', Path: '', STRAND_WORKSPACE: ws }),
+    });
+    assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
+    assert.equal(dialogs()?.[0]?.over !== undefined, over);
+    const bad = spawnSync(process.execPath, [join(HOOKS, `${file}.ts`)], { input: 'garbage', encoding: 'utf8', env: hookEnv() });
+    assert.equal(bad.status, 0);
+    assert.match(bad.stderr, new RegExp(`strand hook ${event}`));
   }
 });

@@ -104,6 +104,9 @@ export function prsOf(labels: string[]): { owner: string; repo: string; number: 
   return out;
 }
 
+/** The pull request a bead is about now: the one with the highest number, since labels come in the order of their text. */
+export const latestPr = (labels: string[]): { owner: string; repo: string; number: number } | undefined => prsOf(labels).sort((a, b) => a.number - b.number).at(-1);
+
 /** The close reason of a bead whose PR merged. One wording for the hooks and the cockpit. */
 export function mergedAsReason(repo: string, number: number): string {
   return `Merged as ${repo}#${number}`;

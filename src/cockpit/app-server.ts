@@ -13,6 +13,7 @@ import { HostTerminals, type CockpitTerminals } from '../host/client.ts';
 import { pruneOtherCopies, sweepIfDead } from '../host/launch.ts';
 import { oneLine } from '../host/terminal-api.ts';
 import { Model } from './model.ts';
+import { NewsWatch } from './news-watch.ts';
 import { WorkQueue } from './queue-runner.ts';
 import { createServer, DEFAULT_UI_DIR, REPO_ROOT, uiNotBuiltHint } from './server.ts';
 
@@ -128,6 +129,8 @@ export async function startAppServer(o: AppServerOptions): Promise<AppServer> {
   const terminals = new HostTerminals({ configDir, root: hostRoot, env: hostEnv, node: o.hostNode });
   const model = new Model(ctx);
   const queue = cockpitQueue(ctx, terminals, model);
+  const news = new NewsWatch({ config: ctx.config, pulls: () => model.pulls(), answers: model.answers, terminals, onChange: () => model.readNews(), warn: ctx.err });
+  model.newsWithPrompt = (id) => news.withPrompt(id);
   const allowedHosts: string[] = [];
   const busy = new Set<unknown>();
   const app = await createServer({ ctx, token: o.token, uiDir: o.uiDir, allowedHosts, model, terminals, queue, busy });
@@ -146,6 +149,7 @@ export async function startAppServer(o: AppServerOptions): Promise<AppServer> {
   const close = () => {
     closed ??= (async () => {
       queue.stop();
+      news.stop();
       // Only this server's connection to the host closes; the sessions keep running.
       terminals.close();
       // Open WebSockets would hold the port: close them with the server.
@@ -175,6 +179,7 @@ export async function startAppServer(o: AppServerOptions): Promise<AppServer> {
   allowedHosts.push(`127.0.0.1:${port}`, `localhost:${port}`);
   // Only a listening server advances the queue: a second cockpit that failed to bind must not start beads.
   queue.start();
+  news.start();
   if (!existsSync(join(o.uiDir ?? DEFAULT_UI_DIR, 'index.html'))) ctx.err(uiNotBuiltHint());
   return { port, close };
 }

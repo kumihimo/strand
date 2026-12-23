@@ -16,12 +16,19 @@ export class RecordingPty implements PtyProcess {
   pid = 1;
   written: string[] = [];
   #exit: ((e: { exitCode: number }) => void)[] = [];
+  #data: ((d: string) => void)[] = [];
   write(d: string) {
     this.written.push(d);
   }
   resize() {}
   kill() {}
-  onData() {}
+  onData(cb: (d: string) => void) {
+    this.#data.push(cb);
+  }
+  /** The program in it writes. */
+  show(d: string) {
+    for (const cb of this.#data) cb(d);
+  }
   onExit(cb: (e: { exitCode: number }) => void) {
     this.#exit.push(cb);
   }

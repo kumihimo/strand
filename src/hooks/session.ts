@@ -16,6 +16,7 @@ import { bound, describeBead, ensureIndexed, findBead, isBead, logError, mergeOf
 import type { HookDeps, HookResult } from './common.ts';
 import { leave } from '../core/presence.ts';
 import { markPresent } from './needs-you.ts';
+import { withNews } from './news.ts';
 import { managerScope, startManager } from './manager.ts';
 
 export type StartInput = { session_id: string; source: string; cwd: string };
@@ -51,7 +52,7 @@ export async function onSessionStart(
   // A /clear handover names the session this one replaces in the same terminal.
   // After a /clear, Claude Code keeps the new transcript beside the one it replaces.
   const place = worktreeAt(deps.workspaceRoot, cwd);
-  if (isBead(b.bead)) ensureIndexed(deps.trackerDir, sid, b.bead, b.handoverFrom, (b.handoverFrom && beganIn(deps.trackerDir, b.handoverFrom)) || place);
+  if (isBead(b.bead)) ensureIndexed(deps.trackerDir, sid, b.bead, b.handoverFrom, (b.handoverFrom && beganIn(deps.trackerDir, b.handoverFrom)) || place, env);
 
   const s = await deps.snapshot();
   // `strand work` launched this session for a bead. The env outlives the bead: a resumed session whose bead
@@ -62,7 +63,7 @@ export async function onSessionStart(
     const lb = findBead(s, launched);
     if (lb && lb.status !== 'closed') {
       b = patchBinding(deps.trackerDir, sid, { bead: lb.id });
-      ensureIndexed(deps.trackerDir, sid, lb, undefined, place);
+      ensureIndexed(deps.trackerDir, sid, lb, undefined, place, env);
     }
   }
   // Title and context first: the slow work below can never lose them.
@@ -79,6 +80,7 @@ export async function onSessionStart(
       if (b.lastStage) out.additionalContext = `${context}\n${stageChangeLine(b.lastStage, stage)}`;
       b = patchBinding(deps.trackerDir, sid, { lastStage: stage });
     }
+    Object.assign(out, withNews(out, deps, sid, 'SessionStart'));
   }
   // Sweep and drift report share their own budget. Past it the hook answers with what it has.
   const said: string[] = [];

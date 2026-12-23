@@ -1,3 +1,4 @@
+import { readSeen } from '../src/core/news-store.ts';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseEnv, runWith } from './fixtures/env.ts';
@@ -401,7 +402,7 @@ test('pr pushes, opens the PR with the given title and body, and labels the bead
 
 test('pr is idempotent when the branch already has an open PR, and adds a missing label', { skip }, async () => {
   const b = await beads.create({ title: 'Already open', type: 'task', labels: ['repo:orders-service', 'branch:ada/already'] });
-  pulls = [{ number: 7, state: 'open', merged: false, html_url: 'http://g/acme/orders-service/pulls/7', head: { ref: 'ada/already', sha: 'abc' } }];
+  pulls = [{ number: 7, state: 'open', merged: false, html_url: 'http://g/acme/orders-service/pulls/7', head: { ref: 'ada/already', sha: 'abc', repo: { full_name: 'acme/orders-service' } } }];
   try {
     const r = await cli(['pr', b.id, '--title', 'Already', '--body', 'Why'], { gitea: true });
     assert.equal(r.code, 0, r.err);
@@ -460,7 +461,9 @@ test('pr on a repo whose origin is github.com opens the PR through the GitHub fo
   ctx.github = {
     name: 'GitHub',
     findPullForBranch: async () => undefined,
-    ciState: async () => 'none',
+    checks: async () => ({ state: 'none', failed: [], done: true }),
+    remarks: async () => [],
+    me: async () => 'ada',
     createPull: async (owner, repo, p) => {
       asked.push({ owner, repo, p });
       return { number: 7, url: 'https://github.com/acme/app/pull/7', state: 'open', merged: false, headSha: 's', headRef: 'ada/t' };
@@ -472,6 +475,7 @@ test('pr on a repo whose origin is github.com opens the PR through the GitHub fo
   assert.deepEqual(pushed, ['ada/t']);
   assert.deepEqual(asked, [{ owner: 'acme', repo: 'app', p: { head: 'ada/t', base: 'main', title: 'Fix it', body: 'Why' } }]);
   assert.ok((await beads.show(b.id)).labels.includes('pr:acme/app#7'));
+  assert.deepEqual(readSeen(tracker, b.id), { pull: 'acme/app#7', remarks: [], commits: [] }, 'its first comment will be news');
   assert.deepEqual(created, [], 'Gitea was not asked');
 });
 

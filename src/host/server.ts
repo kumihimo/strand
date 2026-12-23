@@ -4,6 +4,7 @@ import { isChatTarget, type ChatMode, type ChatTarget } from '../core/chats.ts';
 import { validCols, validRows } from '../core/naming.ts';
 import { MessageRefusal, MessageRouter } from './messages.ts';
 import { encodeBinary, encodeJson, FROZEN_OPS, MAX_FRAME, PROTOCOL, serverHandshake, type Frame, type FrameSource, type HostEvent } from './protocol.ts';
+import type { IdleRequest } from './terminal-api.ts';
 import {
   MAX_INPUT_BYTES,
   TerminalBusyError,
@@ -77,7 +78,7 @@ const str = (v: unknown): v is string => typeof v === 'string';
 
 /** How long the answer to `end` may take to reach the client before the host stops anyway. */
 const END_FLUSH_MS = 1000;
-const CONTROL_OPS: readonly string[] = ['ping', 'list', 'end', 'start', 'stop', 'typeLine', 'write', 'resize', 'watch'];
+const CONTROL_OPS: readonly string[] = ['ping', 'list', 'end', 'start', 'stop', 'typeLine', 'typeIdle', 'write', 'resize', 'watch'];
 /** The message ops, for the `session` role only (RFC 0005 section 8). */
 const SESSION_OPS: readonly string[] = ['list_sessions', 'send_message', 'read_inbox'];
 
@@ -85,6 +86,13 @@ const SESSION_OPS: readonly string[] = ['list_sessions', 'send_message', 'read_i
 function shape(o: Record<string, unknown>, required: string[], optional: string[] = []): void {
   for (const k of Object.keys(o)) if (!required.includes(k) && !optional.includes(k)) throw new Refusal('invalid', 'unknown field');
   for (const k of required) if (!(k in o)) throw new Refusal('invalid', `missing ${k}`);
+}
+
+const list = (v: unknown): v is unknown[] => Array.isArray(v) && v.length > 0 && v.length <= 1000;
+
+function isSession(v: unknown): boolean {
+  const { sessionId, before } = (v ?? {}) as Record<string, unknown>;
+  return str(sessionId) && (before === undefined || Number.isFinite(before));
 }
 
 function need(ok: boolean, what: string): void {
@@ -239,6 +247,18 @@ export function createHostServer(o: HostServerOptions): HostServer {
         need(str(r.beadId), 'bead id');
         need(str(r.text), 'text');
         return { count: terminals.typeLine(r.beadId as string, r.text as string) };
+      }
+      case 'typeIdle': {
+        // An older host refuses this as an unknown op, and the news waits.
+        shape(r, ['id', 'op', 'sessions', 'beadIds'], ['text', 'prompts', 'dialogs']);
+        need(list(r.sessions) && r.sessions.every((x) => isSession(x)), 'sessions');
+        need(list(r.beadIds) && r.beadIds.every(str), 'bead ids');
+        if (r.text !== undefined) need(str(r.text), 'text');
+        if (r.prompts !== undefined) need(Array.isArray(r.prompts) && r.prompts.every((t) => Number.isFinite(t)), 'times');
+        if (r.dialogs !== undefined) need(Array.isArray(r.dialogs) && r.dialogs.every((d) => Number.isFinite(d?.at) && Number.isFinite(d?.over)), 'dialogs');
+        const { sessions, beadIds, text, prompts, dialogs } = r as unknown as IdleRequest;
+        const why = terminals.typeIdle({ sessions, beadIds, text, prompts, dialogs });
+        return why === undefined ? { typed: true } : { typed: false, why };
       }
       case 'write': {
         shape(r, ['id', 'op', 'terminalId', 'data']);

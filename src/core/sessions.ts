@@ -23,6 +23,19 @@ type EntryBase = {
    * line typed into the terminal now would answer it, so the cockpit types nothing. Set only with needsYou.
    */
   dialog?: boolean;
+  /**
+   * The last prompt: when it was sent, and whether it left the prompt empty. A prompt sent while Claude waited at its
+   * prompt takes the whole text with it. One sent while it worked was queued, and what was typed after it may still
+   * stand there. `sent` has the times of those before it: a prompt can come from elsewhere, and what the engineer sent before
+   * it was sent all the same. Absent until the first prompt of a run (ADR 0057).
+   */
+  prompt?: { at: string; empty: boolean; sent?: string[] };
+  /**
+   * The dialogs since the last prompt, oldest first: when a hook told that Claude Code asks, and the first proof after it
+   * that it was over (a tool ran, or the turn ended). The session host tells by them which keys were an answer (ADR 0057).
+   * One of a subagent names it (`agent`) and the tool call it asks for (`call`): it is over when that ran or the agent ended.
+   */
+  dialogs?: { at: string; over?: string; agent?: string; call?: string }[];
   /** The id (32 lower-case hex) of the session host that runs the session, so a later host can tell its sessions from a dead host's. */
   host?: string;
 };
@@ -104,6 +117,8 @@ function readEntry(file: string): AnyEntry | undefined {
       if (e.replaces !== undefined) assertSafeSegment(e.replaces, 'session id');
       if (e.cwd !== undefined && typeof e.cwd !== 'string') delete e.cwd;
       if (typeof e.archivedSize !== 'number') delete e.archivedSize;
+      if (e.prompt !== undefined && !(typeof e.prompt?.at === 'string' && typeof e.prompt.empty === 'boolean' && (e.prompt.sent === undefined || (Array.isArray(e.prompt.sent) && e.prompt.sent.every((t: unknown) => typeof t === 'string'))))) delete e.prompt;
+      if (e.dialogs !== undefined && !(Array.isArray(e.dialogs) && e.dialogs.every((d: Record<string, unknown> | null) => typeof d?.at === 'string' && opt(d.over) && opt(d.agent) && opt(d.call)))) delete e.dialogs;
       // A malformed host is dropped, not the entry: the session stays visible.
       if (e.host !== undefined && !(typeof e.host === 'string' && HOST_ID.test(e.host))) delete e.host;
       return e as AnyEntry;
@@ -167,7 +182,7 @@ export function recordEnd(
   const cur = readEntry(file);
   if (!cur) return undefined;
   // An ended session never needs you.
-  const { needsYou: _waiting, dialog: _dialog, ...live } = cur;
+  const { needsYou: _waiting, dialog: _dialog, prompt: _prompt, dialogs: _dialogs, ...live } = cur;
   const next: AnyEntry = { ...live, endedAt: new Date().toISOString() };
   if (e.transcriptPath !== undefined) next.transcriptPath = e.transcriptPath;
   if (e.branch !== undefined && !isManager(next)) next.branch = e.branch;
@@ -187,38 +202,91 @@ export function recordEnd(
 export function recordResume(trackerDir: string, sessionId: string, host?: string): AnyEntry | undefined {
   const cur = readEntry(entryPath(trackerDir, sessionId));
   if (!cur) return undefined;
-  const { endedAt: _ended, archived: _archived, archivedSize: _size, needsYou: _waiting, dialog: _dialog, host: _oldHost, ...rest } = cur;
+  const { endedAt: _ended, archived: _archived, archivedSize: _size, needsYou: _waiting, dialog: _dialog, prompt: _prompt, dialogs: _dialogs, host: _oldHost, ...rest } = cur;
   const next: AnyEntry = host && HOST_ID.test(host) ? { ...rest, host } : rest;
   writeEntry(trackerDir, next);
   return next;
 }
 
+/** At most this many dialogs of one turn, and prompts of one run, are kept, the last ones. */
+const MAX_DIALOGS = 200;
+const MAX_PROMPTS = 50;
+
+export const dialogWaits = (e: AnyEntry): boolean => e.dialogs?.some((d) => d.over === undefined) === true;
+
+/** Who a hook speaks for: a subagent, or the session itself when `agent` is absent. `call` stands for the tool call. */
+export type Asker = { agent?: string; call?: string };
+
 /**
- * The session has stopped and waits for the engineer, since `now`: in a dialog when `dialog` is true, else at its
- * prompt. Does nothing when the session has no index entry or the entry is ended. A time already there is kept
- * unless it is later than `now`. Returns whether the file was written.
+ * The entry with the dialogs of `by` over by `at`. A tool that ran ends all of the session's own, and of a subagent only
+ * the one for that `call`: it runs several at once, and its other question may still be open while the session has stopped.
  */
-export function markNeedsYou(trackerDir: string, sessionId: string, now: Date = new Date(), dialog = false): boolean {
+function endDialogs(e: AnyEntry, at: string, by: Asker = {}): AnyEntry {
+  const ends = (d: NonNullable<AnyEntry['dialogs']>[number]) => d.over === undefined && d.agent === by.agent && (by.call === undefined || by.call === d.call);
+  return e.dialogs?.some(ends) ? { ...e, dialogs: e.dialogs.map((d) => (ends(d) ? { ...d, over: at } : d)) } : e;
+}
+
+/**
+ * The session has stopped and waits for the engineer, since `now`: in a dialog when `waits` is true, at its prompt after
+ * its turn when it is false. With 'idle' it waits, in a dialog too when one was open or its turn never ended after the last
+ * one. The end of its turn leaves the dialogs of its subagents open. Does nothing when the session has no index entry or the
+ * entry is ended. A time already there is kept unless it is later than `now`. Returns whether the file was written.
+ */
+export function markNeedsYou(trackerDir: string, sessionId: string, now: Date = new Date(), waits: boolean | 'idle' = false): boolean {
   const cur = readEntry(entryPath(trackerDir, sessionId));
   if (!cur || cur.endedAt) return false;
   const at = now.toISOString();
   const needsYou = cur.needsYou !== undefined && cur.needsYou <= at ? cur.needsYou : at;
-  if (needsYou === cur.needsYou && dialog === (cur.dialog === true)) return false;
-  const { dialog: _dialog, ...rest } = cur;
+  const dialog = waits === 'idle' ? cur.dialog === true || (cur.needsYou === undefined && cur.dialogs !== undefined) : waits;
+  const next = waits === false ? endDialogs(cur, at) : cur;
+  if (needsYou === cur.needsYou && dialog === (cur.dialog === true) && next === cur) return false;
+  const { dialog: _dialog, ...rest } = next;
   writeEntry(trackerDir, dialog ? { ...rest, needsYou, dialog: true } : { ...rest, needsYou });
   return true;
 }
 
-/**
- * The session works again. Does nothing when the session has no index entry or the entry is ended. The file is
- * not rewritten when there is no time to remove: PostToolUse calls this on every tool. Returns whether it was written.
- */
-export function clearNeedsYou(trackerDir: string, sessionId: string): boolean {
+/** Claude Code is about to show a dialog. Does nothing for a session with no index entry, or an ended one. */
+export function markDialog(trackerDir: string, sessionId: string, now: Date = new Date(), by?: Asker): void {
   const cur = readEntry(entryPath(trackerDir, sessionId));
-  if (!cur || cur.endedAt || (cur.needsYou === undefined && cur.dialog === undefined)) return false;
-  const { needsYou: _waiting, dialog: _dialog, ...next } = cur;
-  writeEntry(trackerDir, next);
+  if (!cur || cur.endedAt) return;
+  writeEntry(trackerDir, { ...cur, dialogs: [...(cur.dialogs ?? []), { at: now.toISOString(), ...(by?.agent ? by : {}) }].slice(-MAX_DIALOGS) });
+}
+
+/**
+ * The session works again: a tool of `by` ran. It still waits while a dialog of another agent is open. Does nothing when
+ * the session has no index entry or the entry is ended. The file is not rewritten when there is nothing to change:
+ * PostToolUse calls this on every tool. Returns whether it was written.
+ */
+export function clearNeedsYou(trackerDir: string, sessionId: string, now: Date = new Date(), by?: Asker): boolean {
+  const cur = readEntry(entryPath(trackerDir, sessionId));
+  if (!cur || cur.endedAt) return false;
+  const next = endDialogs(cur, now.toISOString(), by);
+  const waits = next.dialogs?.some((d) => d.over === undefined && d.agent !== by?.agent) || (cur.needsYou === undefined && cur.dialog === undefined);
+  if (waits && next === cur) return false;
+  const { needsYou: _waiting, dialog: _dialog, ...works } = next;
+  writeEntry(trackerDir, waits ? next : works);
   return true;
+}
+
+/** A subagent has ended, and its dialogs with it. What waits for the engineer because of one no longer does. */
+export function endAgent(trackerDir: string, sessionId: string, agent: string, now: Date = new Date()): void {
+  const cur = readEntry(entryPath(trackerDir, sessionId));
+  if (!cur || cur.endedAt) return;
+  const next = endDialogs(cur, now.toISOString(), { agent });
+  if (next === cur) return;
+  const { needsYou: _waiting, dialog, ...works } = next;
+  writeEntry(trackerDir, dialog && !dialogWaits(next) ? works : next);
+}
+
+/** A prompt was sent: the session works again. A dialog of a subagent stays open. Does nothing for one with no index entry, or an ended one. */
+export function markPrompt(trackerDir: string, sessionId: string, now: Date = new Date()): void {
+  const cur = readEntry(entryPath(trackerDir, sessionId));
+  if (!cur || cur.endedAt) return;
+  const { needsYou, dialog: _dialog, prompt, dialogs, ...rest } = cur;
+  const open = dialogs?.filter((d) => d.agent !== undefined && d.over === undefined) ?? [];
+  const sent = [...(prompt?.sent ?? []), ...(prompt ? [prompt.at] : [])].slice(-MAX_PROMPTS);
+  // The first prompt of a run finds nothing typed before it, whatever the marks say.
+  writeEntry(trackerDir, { ...rest, ...(open.length > 0 ? { dialogs: open } : {}), prompt: { at: now.toISOString(), empty: prompt === undefined || needsYou !== undefined, ...(sent.length > 0 ? { sent } : {}) } });
 }
 
 /**

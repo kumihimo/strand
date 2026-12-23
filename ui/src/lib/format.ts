@@ -66,7 +66,23 @@ export type ExtraPill ={ label: string; className: string; title: string };
 
 /** Pills shown next to the status pill. */
 export function extraPills(c: BeadCard): ExtraPill[] {
-  return c.ciUnknown
-    ? [{ label: 'CI unknown', className: 'st-ci-unknown', title: 'The forge did not report CI for this PR' }]
-    : [];
+  return [
+    ...(c.ciUnknown ? [{ label: 'CI unknown', className: 'st-ci-unknown', title: 'The forge did not report CI for this PR' }] : []),
+    ...newsLabels(c).map((label) => ({ label, className: label === CI_FAILED ? 'st-ci-failed' : 'st-comments', title: newsNote(c)! })),
+  ];
+}
+
+const CI_FAILED = 'CI failed';
+
+/** News of the pull request that no session was told yet, in a word or two each. */
+export function newsLabels({ news }: Pick<BeadCard, 'news'>): string[] {
+  if (!news) return [];
+  const words = [[news.reviews, 'review'], [news.remarks, 'comment']] as const;
+  const said = words.filter(([n]) => n > 0).map(([n, what], i) => `${n} ${i === 0 ? 'new ' : ''}${what}${n === 1 ? '' : 's'}`);
+  return [...(news.failed ? [CI_FAILED] : []), ...(said.length > 0 ? [said.join(', ')] : [])];
+}
+
+/** The news in full, and who is told next. */
+export function newsNote(c: Pick<BeadCard, 'news' | 'live'>): string | undefined {
+  return c.news && `${c.news.text} ${!c.live ? 'Its next session starts with this.' : c.news.withPrompt ? 'Its session is told with your next prompt.' : 'Its session is told when it is idle.'}`;
 }

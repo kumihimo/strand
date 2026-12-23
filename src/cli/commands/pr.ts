@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { runTool } from '../../core/vendor.ts';
 import { butPush } from '../../core/but.ts';
 import { beadIdsIn, branchesOf } from '../../core/facts.ts';
+import { writeSeen } from '../../core/news-store.ts';
 import { pickForge } from '../../core/forge.ts';
 import { branchOpen } from '../../core/gitfacts.ts';
 import { beadBranch } from '../../core/naming.ts';
@@ -114,6 +115,12 @@ export async function main(args: string[], ctx: Ctx, deps: PrDeps = {}): Promise
   const base = values.base ?? (await defaultBase(repoDir));
   const pull = await forge.createPull(origin.owner, origin.repo, { head: branch, base, title, body });
   await ctx.beads.addLabel(id, label(pull.number));
+  try {
+    // A new pull request has no comments yet, so the first one is news, even while the app is closed (ADR 0057).
+    writeSeen(ctx.config.trackerDir, id, { pull: `${origin.owner}/${origin.repo}#${pull.number}`, remarks: [], commits: [] });
+  } catch (e) {
+    ctx.err(`strand: the first comments on this pull request may not be told: ${(e as Error).message}`);
+  }
   if (values.json) ctx.out(JSON.stringify({ url: pull.url, number: pull.number, branch, base }));
   else ctx.out(pull.url);
   return 0;

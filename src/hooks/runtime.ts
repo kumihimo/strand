@@ -11,8 +11,8 @@ import type { Snapshot } from '../core/snapshot.ts';
 import type { Beads } from '../core/bd.ts';
 import type { approveSpec, recordBaseline } from '../core/approve.ts';
 
-export type HookEvent = 'SessionStart' | 'UserPromptSubmit' | 'PreToolUse' | 'PostToolUse' | 'Stop' | 'SessionEnd' | 'Notification';
-export type HookResult = { additionalContext?: string; sessionTitle?: string; deny?: string; block?: string; systemMessage?: string };
+export type HookEvent = 'SessionStart' | 'UserPromptSubmit' | 'PreToolUse' | 'PostToolUse' | 'Stop' | 'SessionEnd' | 'Notification' | 'PermissionRequest' | 'PostToolUseFailure' | 'SubagentStop';
+export type HookResult = { additionalContext?: string; sessionTitle?: string; deny?: string; block?: string; systemMessage?: string; /** Called once the result was written. */ told?: () => void };
 
 export type HookIO = {
   stdin: AsyncIterable<Buffer | string>;
@@ -24,7 +24,7 @@ export type HookIO = {
 const MAX_STDIN = 1_000_000;
 /**
  * Whole-handler deadlines. SessionEnd shares a 1.5 s budget with Claude Code; PreToolUse runs under a 5 s hook timeout.
- * Notification only marks the session index (one small file), under a 2 s hook timeout.
+ * The last four only mark the session index (one small file), under a 2 s hook timeout.
  */
 export const DEADLINE_MS: Record<HookEvent, number> = {
   SessionStart: 8000,
@@ -34,6 +34,9 @@ export const DEADLINE_MS: Record<HookEvent, number> = {
   Stop: 15000,
   SessionEnd: 1200,
   Notification: 1200,
+  PermissionRequest: 1200,
+  PostToolUseFailure: 1200,
+  SubagentStop: 1200,
 };
 
 async function readAll(stdin: AsyncIterable<Buffer | string>): Promise<string> {
@@ -86,6 +89,7 @@ export async function runHook<I = any>(
     const result = await Promise.race([(async () => handler(JSON.parse(await readAll(io.stdin)) as I))(), deadline]);
     const out = result ? output(event, result) : undefined;
     if (out) io.stdout.write(JSON.stringify(out) + '\n');
+    if (result?.told) result.told();
   } catch (e) {
     io.stderr.write(`strand hook ${event}: ${e instanceof Error ? e.message : String(e)}\n`);
   }

@@ -5,7 +5,9 @@ import { pickForge, type Forge } from '../src/core/forge.ts';
 const stub = (name: Forge['name']): Forge => ({
   name,
   findPullForBranch: async () => undefined,
-  ciState: async () => 'none',
+  checks: async () => ({ state: 'none', failed: [], done: true }),
+  remarks: async () => [],
+  me: async () => 'ada',
   createPull: async () => {
     throw new Error('unused');
   },

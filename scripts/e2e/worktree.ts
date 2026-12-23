@@ -59,7 +59,7 @@ function pathWithoutBut(box: string): string {
 async function forge(): Promise<{ url: string; server: Server; opened: { head: string; title: string }[] }> {
   const opened: { head: string; title: string }[] = [];
   let url = '';
-  const pull = () => ({ number: 9, state: 'open', merged: false, html_url: `${url}/acme/app/pulls/9`, head: { ref: opened[0]?.head, sha: 'abc' } });
+  const pull = () => ({ number: 9, state: 'open', merged: false, html_url: `${url}/acme/app/pulls/9`, head: { ref: opened[0]?.head, sha: 'abc', repo: { full_name: 'acme/app' } } });
   const server = createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));

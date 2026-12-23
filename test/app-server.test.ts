@@ -10,6 +10,7 @@ import { baseEnv } from './fixtures/env.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 import { buildCtx } from '../src/cli/ctx.ts';
 import { newToken } from '../src/cockpit/auth.ts';
+import { addNews, readNews, takeNews } from '../src/core/news-store.ts';
 import { appServerPort, startAppServer } from '../src/cockpit/app-server.ts';
 import { REPO_ROOT } from '../src/cockpit/server.ts';
 
@@ -68,6 +69,29 @@ test('AT-1 the app server runs in this process on 127.0.0.1, on any free port', 
     assert.equal(health.status, 200);
   } finally {
     await s.close();
+  }
+});
+
+test('AT-7 the app looks for pull request news while it runs, and not once it is closed', async () => {
+  const running = await startAsMain();
+  const closed = await startAsMain();
+  // What a crash left behind comes back at the first look, before anybody is asked anything.
+  const left = (s: typeof running) => {
+    const dir = s.ctx.config.trackerDir;
+    addNews(dir, 'sub-a1', { pull: 'a/b#1', checks: { sha: 's', names: [], more: 1, since: '2026-11-25T10:00:00.000Z', done: true } });
+    assert.ok(takeNews(dir, 'sub-a1', Date.now() - 120_000));
+    return () => readNews(dir, 'sub-a1') !== undefined;
+  };
+  const [isBack, never] = [left(running), left(closed)];
+  await closed.close();
+  try {
+    const end = Date.now() + 15_000;
+    while (!isBack() && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(isBack());
+    await new Promise((r) => setTimeout(r, 1_000));
+    assert.equal(never(), false);
+  } finally {
+    await running.close();
   }
 });
 

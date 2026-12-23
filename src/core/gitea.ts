@@ -1,21 +1,21 @@
+import { ForgeError, byOf, loginOf, odd, pages, pickPull, pullOf, retryAfter, rows, silence, withIds, type Checks, type RawPull, type Remark } from './forge.ts';
+
 export type CiState = 'none' | 'pending' | 'running' | 'success' | 'failure';
 
 export type PullInfo = {
   number: number;
   state: 'open' | 'closed';
   merged: boolean;
+  /** Its branch is in another repo, a fork: somebody else may push to it. */
+  fork?: true;
+  /** Empty when the forge gives none. */
   headSha: string;
   headRef: string;
   url: string;
-};
-
-type RawPull = {
-  number: number;
-  state: 'open' | 'closed';
-  merged: boolean;
-  html_url: string;
-  /** `label` is the branch name. `ref` is too, until a merged PR's branch is deleted: then it is `refs/pull/<n>/head`. */
-  head: { ref: string; label?: string; sha: string };
+  /** Moves with every commit, review and comment. */
+  updatedAt?: string;
+  /** Who opened it. */
+  author?: string;
 };
 
 type RawRun = {
@@ -28,7 +28,15 @@ type RawRun = {
   display_title?: string;
 };
 
+type RawStatus = { context?: string; status?: string };
+type RawReview = { id: number; state?: string; body?: string; comments_count?: number; user?: { login?: string } | null };
+type RawComment = { id: number; user?: { login?: string } | null };
+
 const PAGE_SIZE = 50;
+/** The most pages of one list that are read. */
+const MAX_PAGES = 10;
+/** Line comments cost a call per review: at most this many reviews, the newest. */
+const MAX_REVIEWS = 30;
 const TIMEOUT_MS = 3000;
 
 /** Which workflow a run belongs to: workflow_id, else the workflow file (path without @ref), else its name. */
@@ -38,40 +46,50 @@ function workflowKey(r: RawRun): string {
   return `name:${r.name ?? ''}`;
 }
 
-/** Latest run per workflow; any failure wins, then running, then pending; success only when all succeeded. */
-export function combineRuns(runs: RawRun[]): CiState {
-  if (runs.length === 0) return 'none';
+/** The latest run of each workflow. */
+function latestRuns(runs: RawRun[]): RawRun[] {
   const latest = new Map<string, RawRun>();
   for (const r of runs) {
     const k = workflowKey(r);
     const cur = latest.get(k);
     if (!cur || r.id > cur.id) latest.set(k, r);
   }
-  const states = [...latest.values()].map(mapRun);
+  return [...latest.values()];
+}
+
+/** Any failure wins, then running, then pending; success only when all succeeded. */
+function combine(states: CiState[]): CiState {
+  if (states.length === 0) return 'none';
   for (const s of ['failure', 'running', 'pending'] as const) if (states.includes(s)) return s;
   return 'success';
 }
 
-/** The PR's branch name, also after Gitea deleted the branch and moved head.ref to the PR's own ref. */
+/**
+ * The PR's branch name. `ref` is it, until a merged PR's branch is deleted: then `ref` is `refs/pull/<n>/head`, and
+ * `label` keeps the name.
+ */
 function branchOf(p: RawPull): string {
-  return /^refs\/pull\//.test(p.head.ref) && p.head.label ? p.head.label : p.head.ref;
+  return /^refs\/pull\//.test(p.head?.ref) && p.head.label ? p.head.label : p.head?.ref;
 }
 
-function toPull(p: RawPull): PullInfo {
-  return {
-    number: p.number,
-    state: p.state,
-    merged: Boolean(p.merged),
-    headSha: p.head.sha,
-    headRef: branchOf(p),
-    url: p.html_url,
-  };
+const nameOf = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** A workflow's name, else its file's. Never `display_title`, which is the title of a commit or a PR. */
+const runName = (r: RawRun): string => nameOf(r.name) || nameOf(r.path).replace(/@.*$/, '').split('/').pop() || '';
+
+/** A conclusion that is no failure. A cancelled run is one, as on GitHub: the commit was not checked. */
+const PASSED = new Set(['success', 'skipped', 'neutral']);
+
+/** A commit status as a CI state. A `warning` is no failure. */
+function mapStatus(s: RawStatus): CiState {
+  if (s.status === 'failure' || s.status === 'error') return 'failure';
+  return s.status === 'pending' ? 'pending' : 'success';
 }
 
 function mapRun(run: RawRun): CiState {
   switch (run.status) {
     case 'completed':
-      return run.conclusion === 'success' ? 'success' : 'failure';
+      return PASSED.has(run.conclusion ?? '') ? 'success' : 'failure';
     case 'in_progress':
     case 'running':
       return 'running';
@@ -85,7 +103,8 @@ export function createGitea(o: { baseUrl: string; token: string; fetch?: typeof 
   const doFetch = o.fetch ?? fetch;
   const timeoutMs = o.timeoutMs ?? TIMEOUT_MS;
 
-  // Set on a timeout or network error: later calls fail at once, so one bad host costs one timeout per run.
+  // Set when the host cannot be reached: later calls fail at once, so one bad host costs one round of timeouts per run.
+  const waits = silence();
   let unreachable: Error | undefined;
 
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -102,50 +121,104 @@ export function createGitea(o: { baseUrl: string; token: string; fetch?: typeof 
       });
     } catch (e) {
       const timedOut = e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError');
-      unreachable = new Error(`Gitea ${method} ${path} ${timedOut ? `timed out after ${timeoutMs} ms` : `failed: ${(e as Error).message}`}`);
-      throw unreachable;
+      const error = timedOut ? waits.late(`Gitea ${method} ${path} timed out after ${timeoutMs} ms`) : new ForgeError(`Gitea ${method} ${path} failed: ${(e as Error).message}`, { wide: true });
+      if (error.wide) unreachable = error;
+      throw error;
     }
-    if (!res.ok) throw new Error(`Gitea ${method} ${path} failed: HTTP ${res.status}`);
+    waits.answered();
+    if (!res.ok) {
+      const { status } = res;
+      const e = new ForgeError(`Gitea ${method} ${path} failed: HTTP ${status}`, { status, wide: status === 401 || status === 429 || status === 503, retryAfterMs: retryAfter(res.headers.get('retry-after')) });
+      // Over its limit, or down: the other beads of this refresh need not ask as well.
+      if (status === 429 || status === 503) unreachable = e;
+      throw e;
+    }
     return (await res.json()) as T;
   }
 
   const repoPath = (owner: string, repo: string) =>
     `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
 
+  /** The runs of Gitea Actions for a commit. An older Gitea, or one without Actions, answers 404: it has none. */
+  const runsOf = async (owner: string, repo: string, sha: string): Promise<RawRun[]> => {
+    try {
+      const got = await call<{ workflow_runs?: unknown } | null>('GET', `${repoPath(owner, repo)}/actions/runs?head_sha=${encodeURIComponent(sha)}`);
+      return rows<RawRun>(got?.workflow_runs);
+    } catch (e) {
+      if (e instanceof ForgeError && e.status === 404) return [];
+      throw e;
+    }
+  };
+
   return {
     name: 'Gitea' as const,
 
-    /** The branch's open PR if any; else its merged PR; else a closed one. Open PRs are checked first (cheap). */
-    async findPullForBranch(owner: string, repo: string, branch: string): Promise<PullInfo | undefined> {
+    /** Open PRs are checked first (cheap). */
+    async findPullForBranch(owner: string, repo: string, branch: string, number?: number): Promise<PullInfo | undefined> {
       const pages = async function* (state: 'open' | 'all') {
         for (let page = 1; ; page++) {
-          const pulls = await call<RawPull[]>(
+          const pulls = rows<RawPull>(await call<unknown>(
             'GET',
             `${repoPath(owner, repo)}/pulls?state=${state}&limit=${PAGE_SIZE}&page=${page}`,
-          );
-          yield pulls.filter((p) => branchOf(p) === branch);
+          ));
+          yield pickPull(pulls.filter((p) => branchOf(p) === branch), branchOf, { owner, repo, number });
           if (pulls.length < PAGE_SIZE) return;
         }
       };
-      for await (const hits of pages('open')) {
-        const open = hits.find((p) => p.state === 'open');
-        if (open) return toPull(open);
+      for await (const hit of pages('open')) if (hit?.state === 'open') return hit;
+      let closed: PullInfo | undefined;
+      for await (const hit of pages('all')) {
+        if (hit?.merged) return hit;
+        closed ??= hit;
       }
-      let closed: RawPull | undefined;
-      for await (const hits of pages('all')) {
-        const merged = hits.find((p) => p.merged);
-        if (merged) return toPull(merged);
-        closed ??= hits[0];
-      }
-      return closed && toPull(closed);
+      return closed;
     },
 
-    async ciState(owner: string, repo: string, sha: string): Promise<CiState> {
-      const res = await call<{ workflow_runs?: RawRun[] | null }>(
-        'GET',
-        `${repoPath(owner, repo)}/actions/runs?head_sha=${encodeURIComponent(sha)}`,
-      );
-      return combineRuns(res.workflow_runs ?? []);
+    /**
+     * The runs of Gitea Actions decide. The commit's statuses have the names of its jobs, so they are asked when a run
+     * failed, and when there is no run: another CI reports only there. Without an answer the workflows' names do.
+     */
+    async checks(owner: string, repo: string, sha: string): Promise<Checks> {
+      const runs = latestRuns(await runsOf(owner, repo, sha));
+      const states = runs.map(mapRun);
+      const state = combine(states);
+      const done = !states.some((s) => s === 'running' || s === 'pending');
+      if (state !== 'failure' && state !== 'none') return { state, failed: [], done };
+      const failed = runs.filter((r) => mapRun(r) === 'failure').map(runName);
+      let statuses: RawStatus[];
+      try {
+        statuses = rows<RawStatus>((await call<{ statuses?: unknown } | null>('GET', `${repoPath(owner, repo)}/commits/${encodeURIComponent(sha)}/status`))?.statuses);
+      } catch (e) {
+        if (e instanceof ForgeError && e.wide) throw e;
+        return { state, failed, done };
+      }
+      const names = statuses.filter((s) => mapStatus(s) === 'failure').map((s) => nameOf(s.context));
+      if (state === 'failure') return { state, failed: names.length > 0 ? names : failed, done };
+      const other = statuses.map(mapStatus);
+      return { state: combine(other), failed: names, done: !other.includes('pending') };
+    },
+
+    /**
+     * Reviews, their line comments and the plain comments. A review that was only asked for or not sent yet is none. A
+     * reply to a line comment is in the review it replies to, by whoever wrote it.
+     */
+    async remarks(owner: string, repo: string, number: number): Promise<Remark[]> {
+      const at = repoPath(owner, repo);
+      const list = <T extends { id: number }>(path: string) => pages<T>(PAGE_SIZE, MAX_PAGES, (n) => call<unknown>('GET', `${at}/${path}?limit=${PAGE_SIZE}&page=${n}`));
+      const reviews = (await list<RawReview>(`pulls/${number}/reviews`)).filter((r) => r.state !== 'PENDING' && r.state !== 'REQUEST_REVIEW');
+      const out: Remark[] = [];
+      // A review with nothing but line comments is counted by those.
+      for (const r of reviews) if (r.state !== 'COMMENT' || nameOf(r.body).trim()) out.push({ key: `r${r.id}`, ...byOf(r) });
+      const withLines = reviews.filter((r) => (r.comments_count ?? 0) > 0).sort((a, b) => b.id - a.id);
+      for (const r of withLines.slice(0, MAX_REVIEWS)) {
+        for (const c of withIds<RawComment>(await call<unknown>('GET', `${at}/pulls/${number}/reviews/${r.id}/comments`))) out.push({ key: `l${c.id}`, ...byOf(c) });
+      }
+      for (const c of await list<RawComment>(`issues/${number}/comments`)) out.push({ key: `c${c.id}`, ...byOf(c) });
+      return out;
+    },
+
+    async me(): Promise<string> {
+      return loginOf(await call<unknown>('GET', '/api/v1/user'));
     },
 
     async createPull(
@@ -153,7 +226,8 @@ export function createGitea(o: { baseUrl: string; token: string; fetch?: typeof 
       repo: string,
       p: { head: string; base: string; title: string; body: string },
     ): Promise<PullInfo> {
-      return toPull(await call<RawPull>('POST', `${repoPath(owner, repo)}/pulls`, p));
+      const made = await call<RawPull>('POST', `${repoPath(owner, repo)}/pulls`, p);
+      return pullOf(made, branchOf(made)) ?? odd('Gitea');
     },
   };
 }

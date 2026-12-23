@@ -53,7 +53,7 @@ import { isContainer } from '../lib/containers.ts';
 import { CHOICE, TAB } from '../lib/look.ts';
 import { dueText } from '../lib/milestones.ts';
 import { localMinute } from '../lib/date.ts';
-import { stageLabel } from '../lib/format.ts';
+import { newsNote, stageLabel } from '../lib/format.ts';
 import { COMMENT_TABLE, SESSION_TABLE, sessionState, sortTable } from '../lib/tables.ts';
 import type { Drawer, Drawers } from '../lib/drawer.ts';
 import { firstEnabled, liveBeadIds, liveElsewhere, sessionButtons, terminalsOf } from '../lib/terminal.ts';
@@ -276,6 +276,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
             {data.live && <SessionLight state="working" label="Claude Code session live" />}
           </div>
         </div>
+        {data.news && <Notice kind="warning" className="mx-3.5 w-auto">{newsNote(data)}</Notice>}
         <RelationChips relations={data.relations} epic={data.epic} cards={cards} />
         <Tabs value={tab} onValueChange={(v) => switchTab(v as DetailTab)} className="min-h-0 flex-1 gap-0">
           <div className="tabbar border-b">

@@ -14,7 +14,8 @@ import { collectBrief } from '../src/cli/commands/brief.ts';
 import { Model } from '../src/cockpit/model.ts';
 import type { ListedBead } from '../src/core/bd.ts';
 import type { Gitea } from '../src/cli/ctx.ts';
-import type { Forge } from '../src/core/forge.ts';
+import { addNews, takeNews } from '../src/core/news-store.ts';
+import type { Checks, Forge } from '../src/core/forge.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
 const hasBd = await run('bd', ['--version']).then((r) => r.code === 0, () => false);
@@ -105,8 +106,8 @@ before(async () => {
     if (req.url?.includes('/pulls')) {
       return res.end(
         JSON.stringify([
-          { number: 7, state: 'open', merged: false, html_url: 'http://x/pr/7', head: { ref: STREAM_BRANCH, sha: 'abc' } },
-          { number: 9, state: 'closed', merged: false, html_url: 'http://x/pr/9', head: { ref: OLD_BRANCH, sha: 'def' } },
+          { number: 7, state: 'open', merged: false, html_url: 'http://x/pr/7', head: { ref: STREAM_BRANCH, sha: 'abc', repo: { full_name: 'acme/orders-service' } } },
+          { number: 9, state: 'closed', merged: false, html_url: 'http://x/pr/9', head: { ref: OLD_BRANCH, sha: 'def', repo: { full_name: 'acme/orders-service' } } },
         ]),
       );
     }
@@ -731,7 +732,7 @@ test('origin lookups: one per repo folder per refresh, however many PR beads', {
   assert.equal(asked.length, 4, 'a new refresh asks again');
 });
 
-test('partial forge failure: pull found but CI lookup throws keeps the label fact', { skip }, async () => {
+test('partial forge failure: pull found but CI lookup throws keeps the pull request, with unknown CI', { skip }, async () => {
   const base = ctxWith();
   mkdirSync(join(base.config.workspaceRoot, 'repo-a'), { recursive: true });
   const rows = [row('pf-1', { labels: ['repo:repo-a', 'branch:ada/pf', 'pr:acme/repo-a#5'], notes: PR_DONE })];
@@ -740,7 +741,7 @@ test('partial forge failure: pull found but CI lookup throws keeps the label fac
     async findPullForBranch() {
       return { number: 5, state: 'open', merged: false, headSha: 'abc', headRef: 'ada/pf', url: 'http://x/pr/5' };
     },
-    async ciState() {
+    async checks() {
       throw new Error('ci down');
     },
   } as unknown as Gitea;
@@ -750,11 +751,12 @@ test('partial forge failure: pull found but CI lookup throws keeps the label fac
   const { cards } = await new Model(ctx, { originOf: async () => ({ owner: 'acme', repo: 'repo-a' }) }).board();
   const c = cards[0];
   assert.equal(c.ciUnknown, true);
-  assert.equal(c.pr?.url, undefined);
-  assert.deepEqual(c.pr, { owner: 'acme', repo: 'repo-a', number: 5 });
-  assert.equal(c.stage, 'build', 'label fact: open PR, criteria unverified');
-  assert.equal(errs.filter((e) => e.includes('Gitea unavailable')).length, 1);
+  assert.deepEqual(c.pr, { owner: 'acme', repo: 'repo-a', number: 5, url: 'http://x/pr/5' });
+  assert.equal(c.stage, 'build', 'an open PR, criteria unverified');
+  assert.deepEqual(errs, ['strand: Gitea: a pull request or its checks cannot be read: ci down']);
 });
+
+const ci = (state: Checks['state']): Checks => ({ state, failed: [], done: true });
 
 /** Rows from memory, and a record of every close. */
 class ClosingBeads extends FakeBeads {
@@ -774,8 +776,8 @@ function mergedSetup(label: string, pull: { number: number; merged: boolean }, o
     async findPullForBranch() {
       return { ...pull, state: pull.merged ? 'closed' : 'open', headSha: 'abc', headRef: 'ada/mg', url: 'http://x/pr' };
     },
-    async ciState() {
-      return 'success';
+    async checks() {
+      return ci('success');
     },
   } as unknown as Gitea;
   const beads = new ClosingBeads(base.config.trackerDir, rows);
@@ -853,8 +855,8 @@ function forgeSetup(
     async findPullForBranch() {
       return undefined;
     },
-    async ciState() {
-      return 'none';
+    async checks() {
+      return ci('none');
     },
   });
   const github = count('github', { name: 'GitHub', ...o.github });
@@ -868,7 +870,7 @@ function forgeSetup(
     ctx.env = { ...ctx.env, STRAND_GITEA_TOKEN: 'tok' };
   }
   const m = new Model(ctx, { now: () => 0, originOf: o.originOf ?? (async () => ({ owner: 'acme', repo: 'app', host: o.host })), github: () => github });
-  return { m, beads, errs, calls };
+  return { m, ctx, beads, errs, calls };
 }
 
 const ghPull = (number: number, merged: boolean) => ({
@@ -883,7 +885,7 @@ const ghPull = (number: number, merged: boolean) => ({
 test("a GitHub PR's state and CI reach the card", { skip }, async () => {
   const { m, calls } = forgeSetup([['pr:acme/app#4']], {
     host: 'github.com',
-    github: { findPullForBranch: async () => ghPull(4, false), ciState: async () => 'failure' },
+    github: { findPullForBranch: async () => ghPull(4, false), checks: async () => ci('failure') },
   });
   const { cards } = await m.board();
   assert.equal(cards[0].pr?.url, 'https://github.com/acme/app/pull/4');
@@ -894,14 +896,14 @@ test("a GitHub PR's state and CI reach the card", { skip }, async () => {
 });
 
 test('a bead whose GitHub PR merged is closed', { skip }, async () => {
-  const { m, beads } = forgeSetup([['pr:acme/app#4']], { host: 'github.com', github: { findPullForBranch: async () => ghPull(4, true), ciState: async () => 'success' } });
+  const { m, beads } = forgeSetup([['pr:acme/app#4']], { host: 'github.com', github: { findPullForBranch: async () => ghPull(4, true), checks: async () => ci('success') } });
   const { cards } = await m.board();
   assert.deepEqual(beads.closed, [{ id: 'gh-1', reason: 'Merged as acme/app#4' }]);
   assert.equal(cards[0].stage, 'done');
 });
 
 test('a merged GitHub PR with another number does not close the bead', { skip }, async () => {
-  const { m, beads } = forgeSetup([['pr:acme/app#4']], { host: 'github.com', github: { findPullForBranch: async () => ghPull(2, true), ciState: async () => 'success' } });
+  const { m, beads } = forgeSetup([['pr:acme/app#4']], { host: 'github.com', github: { findPullForBranch: async () => ghPull(2, true), checks: async () => ci('success') } });
   await m.board();
   assert.deepEqual(beads.closed, []);
 });
@@ -910,7 +912,7 @@ test('a GitHub outage warns once and keeps local facts', { skip }, async () => {
   const down = async () => {
     throw new Error('gh is not signed in: run gh auth login');
   };
-  const { m, errs } = forgeSetup([['pr:acme/app#4'], ['pr:acme/app#5']], { host: 'github.com', github: { findPullForBranch: down, ciState: down } });
+  const { m, errs } = forgeSetup([['pr:acme/app#4'], ['pr:acme/app#5']], { host: 'github.com', github: { findPullForBranch: down, checks: down } });
   const { cards } = await m.board();
   assert.equal(errs.length, 1, errs.join('\n'));
   assert.match(errs[0]!, /^strand: GitHub unavailable: gh is not signed in: run gh auth login$/);
@@ -920,7 +922,7 @@ test('a GitHub outage warns once and keeps local facts', { skip }, async () => {
 test('a failure before a forge is picked does not name Gitea', { skip }, async () => {
   const { m, errs, calls } = forgeSetup([['pr:acme/app#4']], {
     host: 'github.com',
-    github: { findPullForBranch: async () => ghPull(4, false), ciState: async () => 'success' },
+    github: { findPullForBranch: async () => ghPull(4, false), checks: async () => ci('success') },
     originOf: async () => {
       throw new Error('git remote get-url failed');
     },
@@ -931,7 +933,7 @@ test('a failure before a forge is picked does not name Gitea', { skip }, async (
 });
 
 test('a bead on an unsupported host makes no forge call', { skip }, async () => {
-  const { m, calls, errs } = forgeSetup([['pr:acme/app#4']], { host: 'review.example.org', giteaUrl: 'http://127.0.0.1:9', github: { findPullForBranch: async () => ghPull(4, false), ciState: async () => 'success' } });
+  const { m, calls, errs } = forgeSetup([['pr:acme/app#4']], { host: 'review.example.org', giteaUrl: 'http://127.0.0.1:9', github: { findPullForBranch: async () => ghPull(4, false), checks: async () => ci('success') } });
   const { cards } = await m.board();
   assert.deepEqual(calls, { gitea: 0, github: 0 });
   assert.deepEqual(errs, [], 'the configured Gitea was not asked either');
@@ -1028,4 +1030,86 @@ test('AT-2 AT-5 every view has the epic with its chosen colour; an unknown colou
 test('AT-3 a label naming a missing milestone means no milestone', { skip }, async () => {
   const { cards } = await new Model(ctxWith()).board();
   assert.equal(cards.find((c) => c.id === ids.E2)!.milestone, undefined);
+});
+
+test('AT-3 the news that waits is on the card and in the detail, until it is told or turned off', { skip }, async () => {
+  const { m, ctx } = forgeSetup([['pr:acme/app#4']], { host: 'github.com', github: { findPullForBranch: async () => ghPull(4, false), checks: async () => ({ state: 'failure', failed: ['test'], done: true }) } });
+  const { id } = (await m.board()).cards[0]!;
+  assert.deepEqual((await m.pulls()).open.map((p) => [p.id, p.checks?.failed]), [[id, ['test']]]);
+  assert.equal((await m.pulls()).over(id), false);
+  assert.equal((await m.pulls()).gone('gone-1'), true);
+  addNews(ctx.config.trackerDir, id, { pull: 'acme/app#4', checks: { sha: 'abc', names: ['test'], more: 0, since: '2026-11-25T10:00:00.000Z', done: true } });
+  const news = async () => (await m.board()).cards[0]!.news;
+  m.readNews();
+  assert.deepEqual(await news(), { failed: true, reviews: 0, remarks: 0, text: 'CI failed. Failed checks: test.' });
+  ctx.config.prNews = 'off';
+  m.readNews();
+  assert.equal(await news(), undefined);
+  ctx.config.prNews = 'on';
+  m.readNews();
+  assert.ok(await news());
+  takeNews(ctx.config.trackerDir, id);
+  m.readNews();
+  assert.equal(await news(), undefined);
+});
+
+test('AT-1 only the pull request that the bead\'s label names is watched', { skip }, async () => {
+  const github = (n: number) => ({ findPullForBranch: async () => ghPull(n, false), checks: async () => ({ state: 'failure' as const, failed: ['test'], done: true }) });
+  for (const [label, n, watched] of [['pr:acme/app#4', 4, 1], ['pr:acme/app#4', 5, 0], ['pr:acme/other#4', 4, 0], ['pr:mallory/app#4', 4, 0]] as const) {
+    const { m } = forgeSetup([[label]], { host: 'github.com', github: github(n) });
+    const { id } = (await m.board()).cards[0]!;
+    const w = await m.pulls();
+    assert.equal(w.open.length, watched, `${label}, #${n}`);
+    assert.equal(w.over(id), false, 'the one its label names may be open');
+  }
+});
+
+test('AT-7 a pull request from a fork closes its bead when it merges, but is not watched', { skip }, async () => {
+  for (const merged of [false, true]) {
+    const { m, beads } = forgeSetup([['pr:acme/app#4']], { host: 'github.com', github: { findPullForBranch: async () => ({ ...ghPull(4, merged), fork: true as const }), checks: async () => ci('success') } });
+    const card = (await m.board()).cards[0]!;
+    const w = await m.pulls();
+    assert.deepEqual([w.open.length, w.over(card.id), beads.closed.length > 0], [0, false, merged]);
+    if (!merged) assert.deepEqual([card.ciUnknown, card.pr?.number], [false, 4]);
+    assert.equal(w.gone(card.id), merged);
+  }
+});
+
+test('the pull request of a bead with several labels is the one with the highest number, and it is the one asked for', { skip }, async () => {
+  const asked: unknown[] = [];
+  const { m } = forgeSetup([['pr:acme/app#10', 'pr:acme/app#9']], { host: 'github.com', github: { findPullForBranch: async (...a) => (asked.push(a[3]), { ...ghPull(10, false), state: 'closed' }), checks: async () => ci('success') } });
+  const { id } = (await m.board()).cards[0]!;
+  assert.deepEqual(asked, [10]);
+  assert.equal((await m.pulls()).over(id), true);
+});
+
+test('AT-7 opening a bead asks about its pull request at once; reading it again does not', { skip }, async () => {
+  const seen: number[] = [];
+  let now = 1_000_000;
+  const { ctx } = forgeSetup([['pr:acme/app#4']], { host: 'github.com', github: {} });
+  const github = { name: 'GitHub', findPullForBranch: async () => (seen.push(now), ghPull(4, false)), checks: async () => ci('success') } as unknown as Forge;
+  const m = new Model(ctx, { now: () => now, originOf: async () => ({ owner: 'acme', repo: 'app', host: 'github.com' }), github: () => github });
+  ctx.beads.show = async (id) => (await ctx.beads.listAll()).find((b) => b.id === id)! as never;
+  ctx.beads.comments = async () => [];
+  const { id } = (await m.board()).cards[0]!;
+  const open = async (ms: number) => {
+    now += ms;
+    const n = seen.length;
+    await m.detail(id);
+    await new Promise((r) => setTimeout(r, 20));
+    return seen.length - n;
+  };
+  assert.equal(await open(10_000), 1);
+  assert.equal(await open(10_000), 0, 'the drawer reads it again');
+  assert.equal(await open(1_000), 0);
+});
+
+test('AT-7 a pull request whose checks cannot be read is open, with unknown CI, and is watched', { skip }, async () => {
+  const { m, errs } = forgeSetup([['pr:acme/app#4']], { host: 'github.com', github: { findPullForBranch: async () => ghPull(4, false), checks: async () => { throw new Error('no access to checks'); } } });
+  const card = (await m.board()).cards[0]!;
+  assert.deepEqual([card.stage, card.ciUnknown, card.pr?.url], ['review', true, 'https://github.com/acme/app/pull/4']);
+  assert.equal(errs.length, 1);
+  const w = await m.pulls();
+  assert.deepEqual(w.open.map((p) => [p.pull.number, p.checks]), [[4, undefined]]);
+  assert.equal(w.over(card.id), false);
 });

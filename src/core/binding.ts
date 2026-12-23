@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { folderKey } from './folders.ts';
 import { assertSafeSegment } from './sessions.ts';
@@ -56,6 +56,9 @@ function parse(file: string): Binding {
 export function readBinding(trackerDir: string, sessionId: string): Binding {
   return parse(readFileOf(trackerDir, sessionId));
 }
+
+/** Whether the session has a binding file. One that is there and names no bead says that it works none. */
+export const hasBinding = (trackerDir: string, sessionId: string): boolean => existsSync(readFileOf(trackerDir, sessionId));
 
 /** Windows refuses a rename over a file another process has open for a moment: these codes are worth a retry. */
 const RENAME_RETRY = new Set(['EPERM', 'EACCES', 'EBUSY']);

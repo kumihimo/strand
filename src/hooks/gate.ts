@@ -17,7 +17,7 @@ import { began } from '../core/presence.ts';
 import { branchChange, commitMessage, commits, headMove, newBranch, pushedTo } from './git-args.ts';
 import { GLOBAL_VALUE_FLAGS, UPDATE_VALUE_FLAGS, flagValue, flagValues, parseCalls, positional, type Call } from './parse.ts';
 import { NO_EDITS, managerRefusal, managerScope } from './manager.ts';
-import { markWaiting } from './needs-you.ts';
+import { markAsking, markWaiting } from './needs-you.ts';
 import type { GateDeps, HookResult } from './runtime.ts';
 
 export type GateInput = { session_id: string; cwd: string; tool_name: string; tool_input: Record<string, unknown> };
@@ -187,10 +187,12 @@ export async function onPreToolUse(input: GateInput, deps: GateDeps): Promise<Ho
         await gatePlan(g);
         // Allowed: the plan approval dialog is on screen now.
         markWaiting(deps, input.session_id, 'PreToolUse', true);
+        markAsking(deps, input.session_id, 'PreToolUse', input);
         break;
       case 'AskUserQuestion':
         // No rule: a question is always allowed. It is on screen now, so the session waits for the engineer.
         markWaiting(deps, input.session_id, 'PreToolUse', true);
+        markAsking(deps, input.session_id, 'PreToolUse', input);
         break;
     }
   } catch (e) {

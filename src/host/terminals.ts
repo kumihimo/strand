@@ -5,8 +5,11 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { BEAD_ID } from '../core/create-bead.ts';
 import { SESSION_ID, TERMINAL_MODES, validCols, validRows } from '../core/naming.ts';
 import { CHAT_MODES, chatKey, isChatTarget, manageArgs } from '../core/chats.ts';
+import { ANSI } from './ansi.ts';
+import { plainLine } from '../core/news.ts';
+import { IdleWatch } from './idle.ts';
 import { Ring } from './ring.ts';
-import { MAX_INPUT_BYTES, TerminalBusyError, TerminalInputError, TerminalLimitError, oneLine, type TerminalInfo, type TerminalTarget } from './terminal-api.ts';
+import { MAX_INPUT_BYTES, TerminalBusyError, TerminalInputError, TerminalLimitError, oneLine, type IdleRequest, type TerminalInfo, type TerminalTarget } from './terminal-api.ts';
 
 export type PtyProcess = {
   /** The child's process id. 0 until it is known: on Windows node-pty starts the process a moment after spawn. */
@@ -39,8 +42,6 @@ const QUIT_PROMPT = /again to exit/i;
 const QUIT_STEP_MS = 700;
 /** The most Ctrl+C typeQuit sends before it leaves the session to End host's grace and close. */
 const QUIT_PRESSES = 6;
-/** Terminal escape sequences, taken out before output is matched. */
-const ANSI = /\x1b\[[0-9;?<>=]*[ -\/]*[@-~]|\x1b\][^\x07]*\x07/g;
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
 /** How often the adapter looks for a pid that node-pty did not have at spawn. */
@@ -193,6 +194,7 @@ type Entry = {
   info: TerminalInfo;
   pty: PtyProcess;
   ring: Ring;
+  idle: IdleWatch;
   listeners: Set<Listener>;
   killing: boolean;
   /** The Claude session the terminal runs: the resumed one, or the new one's id made by `start`. */
@@ -383,6 +385,7 @@ export class Terminals {
       info: { id: randomUUID(), ...owner, mode: o.mode, startedAt: new Date(this.#o.now()).toISOString() },
       pty,
       ring: new Ring(this.#o.ringBytes),
+      idle: new IdleWatch(),
       listeners: new Set(),
       killing: false,
       sessionId,
@@ -405,6 +408,7 @@ export class Terminals {
     pty.onData((d) => {
       const chunk = Buffer.from(d, 'utf8');
       entry.ring.push(chunk);
+      entry.idle.output(d, this.#o.now());
       for (const l of [...entry.listeners]) {
         try {
           l.onData(chunk);
@@ -497,6 +501,7 @@ export class Terminals {
     if (Buffer.byteLength(data, 'utf8') > MAX_INPUT_BYTES) throw new TerminalInputError('input too large');
     const e = this.#live(id);
     if (!e) return false;
+    e.idle.input(data, this.#o.now());
     return safely(() => e.pty.write(data));
   }
 
@@ -573,9 +578,44 @@ export class Terminals {
     const clean = text.replace(/[\r\n\t]+/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
     let n = 0;
     for (const e of this.#liveEntries()) {
-      if (e.info.beadId === beadId && safely(() => e.pty.write(clean + '\r'))) n++;
+      if (e.info.beadId === beadId && this.#typeInto(e, clean)) n++;
     }
     return n;
+  }
+
+  #typeInto(e: Entry, line: string): boolean {
+    const now = this.#o.now();
+    // Until a prompt follows it, this Enter proves nothing, as the engineer's own.
+    e.idle.input(line, now);
+    e.idle.input('\r', now);
+    return safely(() => e.pty.write(line + '\r'));
+  }
+
+  /**
+   * Type a line into the terminal of a session, only when Claude waits at an empty prompt (ADR 0057). The look and the
+   * write are one step, so no key can come between them. With no text it only looks. Returns why not, or undefined.
+   */
+  typeIdle(o: IdleRequest): string | undefined {
+    if (o.text !== undefined && !plainLine(o.text)) throw new TerminalInputError('not a plain line');
+    const e = this.#runs(o.sessions);
+    if (!e || e.info.exited || e.killing || e.info.chat !== undefined) return 'no such session';
+    if (!o.beadIds.includes(e.info.beadId)) return 'another bead';
+    const why = e.idle.refusal(o, this.#o.now());
+    if (why !== undefined || o.text === undefined) return why;
+    return this.#typeInto(e, o.text) ? undefined : 'the terminal took nothing';
+  }
+
+  /**
+   * The terminal that runs the first of `sessions`: the newest one that began with that session, else with the one it took
+   * over from, and so on. One that ended a moment ago counts, so an older one is not taken for it.
+   */
+  #runs(sessions: IdleRequest['sessions']): Entry | undefined {
+    this.#purge();
+    for (const { sessionId, before } of sessions) {
+      const hits = [...this.#entries.values()].filter((e) => e.sessionId === sessionId && (before === undefined || Date.parse(e.info.startedAt) <= before));
+      if (hits.length > 0) return hits.sort((a, b) => a.info.startedAt.localeCompare(b.info.startedAt)).at(-1);
+    }
+    return undefined;
   }
 
   /** Stop every live terminal. Each is reported ended first: the server may be gone before its exit event. */

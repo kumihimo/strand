@@ -6,7 +6,7 @@ import { isContainer } from '../../ui/src/lib/containers.ts';
 import { localMinute } from '../../ui/src/lib/date.ts';
 import { COLUMNS, approveState, criteriaRows, hasProseLines, newestFirst, prRef, relationGroups } from '../../ui/src/lib/detail.ts';
 import { STAGE_ORDER, applyEpics, boardColumns } from '../../ui/src/lib/filter.ts';
-import { sessionLight, stageLabel, statusPill, wipState } from '../../ui/src/lib/format.ts';
+import { newsLabels, newsNote, sessionLight, stageLabel, statusPill, wipState } from '../../ui/src/lib/format.ts';
 import { dueText } from '../../ui/src/lib/milestones.ts';
 import { epicEmptyText, epicProgress, milestoneProgress, percentText } from '../../ui/src/lib/progress.ts';
 import { liveElsewhere } from '../../ui/src/lib/terminal.ts';
@@ -88,7 +88,8 @@ function item(s: State, idCols: number, i: Item): Row {
   const light = c && sessionLight(c);
   const mark: Span = light ? (light.state === 'waiting' ? ['!', 'warn'] : ['●', 'good']) : ' ';
   const pill = c && statusPill(c);
-  const right: Line = i.right ?? (pill ? [[pill, PILL[pill] ?? 'dim']] : []);
+  const news = c ? newsLabels(c) : [];
+  const right: Line = i.right ?? (pill ? [...(news.length > 0 ? [[`${news.join(' · ')} · `, 'warn'] as Span] : []), [pill, PILL[pill] ?? 'dim']] : []);
   const left: Line = [' '.repeat(1 + (i.indent ?? 0)), mark, ' ', [pad(cleanLine(i.id), idCols), 'accent'], i.priority === undefined ? '' : ` P${i.priority}`, ' ', i.title];
   const lines: Line[] = [sides(left, right, s.cols)];
   if (i.under) lines.push([' '.repeat(4 + (i.indent ?? 0)), dim(i.under)]);
@@ -237,6 +238,7 @@ export function detailLines(s: State): Line[] {
       out.push(...(d.design?.trim() ? para(d.design, s.cols) : [[dim('No spec written yet.')] as Line]));
       return out;
     case 'activity': {
+      if (d.news) out.push(...told(newsNote(d)!, s.cols, 'warn'), []);
       out.push([['Sessions', 'head']]);
       if (hostProblem) out.push(...told(hostProblem, s.cols, 'warn'));
       if (terminals.some((t) => t.beadId === d.id && !t.exited)) out.push([['A session runs in the desktop app.', 'good']]);
@@ -258,6 +260,7 @@ function beadHead(s: State): Line[] {
   const facts: Span[] = card ? [`P${card.priority} ${card.type} · ${stageLabel(card.stage)} · `, [statusPill(card), PILL[statusPill(card)] ?? 'dim']] : [];
   if (card?.needsYou) facts.push([' · needs you', 'warn']);
   else if (card?.live) facts.push([' · session live', 'good']);
+  for (const x of card ? newsLabels(card) : []) facts.push([` · ${x}`, 'warn']);
   for (const x of [card?.repo, card?.branch, card?.pr && prRef(card.pr).text, d?.milestoneTitle, d && dueText(d)?.text]) if (x) facts.push(dim(` · ${x}`));
   return [[[b.id, 'accent'], ' ', [card?.title ?? '', 'bold']], facts, tabLine(TABS.map((t) => (b.unread?.includes(t) ? `${TAB_LABEL[t]} *` : TAB_LABEL[t])), TABS.indexOf(b.tab))];
 }

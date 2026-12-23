@@ -148,7 +148,7 @@ test('saveConfig round-trips via temp dir', () => {
   const home = tmpDir('strand-cfg-');
   try {
     const opts = { platform: 'linux' as const, env: { XDG_CONFIG_HOME: join(home, 'xdg') }, home };
-    const cfg = { workspaceRoot: '/w', trackerDir: '/w/t', docsRepo: '/w/d', giteaUrl: 'http://g', wip: { build: 5, review: 1, mode: 'refuse' as const }, artefactsVcs: 'git-lfs' as const, branches: 'worktree' as const, branchPrefix: 'ada', claudePath: '/c/claude', claudeModel: 'sonnet', claudeEffort: 'low', claudePermissionMode: 'bypassPermissions', cockpit: { maxSessions: 2 } };
+    const cfg = { workspaceRoot: '/w', trackerDir: '/w/t', docsRepo: '/w/d', giteaUrl: 'http://g', wip: { build: 5, review: 1, mode: 'refuse' as const }, artefactsVcs: 'git-lfs' as const, branches: 'worktree' as const, prNews: 'off' as const, branchPrefix: 'ada', claudePath: '/c/claude', claudeModel: 'sonnet', claudeEffort: 'low', claudePermissionMode: 'bypassPermissions', cockpit: { maxSessions: 2 } };
     saveConfig(cfg, opts);
     assert.ok(readFileSync(configPath('linux', opts.env, home), 'utf8').includes('\n'));
     assert.deepEqual(loadConfig(opts), cfg);

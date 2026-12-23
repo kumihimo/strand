@@ -5,7 +5,7 @@ export const SETTING_GROUPS: readonly [string, readonly string[]][] = [
   ['Folders', ['workspaceRoot', 'trackerDir', 'docsRepo']],
   ['Work in progress', ['wip.build', 'wip.review', 'wip.mode']],
   ['Claude Code', ['claudePath', 'claudeModel', 'claudeEffort', 'claudePermissionMode']],
-  ['Git and forge', ['branches', 'branchPrefix', 'giteaUrl', 'artefactsVcs', 'butPath', 'ghPath']],
+  ['Git and forge', ['branches', 'branchPrefix', 'prNews', 'giteaUrl', 'artefactsVcs', 'butPath', 'ghPath']],
   ['Cockpit', ['cockpit.maxSessions']],
 ];
 
@@ -55,6 +55,7 @@ export function hintsOf(f: SettingField): string[] {
   const out: string[] = [];
   if (f.envVar) out.push(`Set by ${f.envVar}; unset it to change it here.`);
   if (f.restart) out.push('Applies after the cockpit restarts.');
+  if (f.key === 'prNews') out.push('Tells a session when CI fails on its pull request, or somebody comments there.');
   if (f.key === 'claudePath') out.push('The full path to the claude program. Empty finds claude on PATH.');
   if (f.key === 'butPath') out.push('The full path to the but program. Empty finds but on PATH. First-run setup fills it in.');
   if (f.key === 'ghPath') out.push('The full path to the gh program. Empty finds gh on PATH. First-run setup fills it in.');

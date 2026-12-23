@@ -157,7 +157,7 @@ async function approve(t: Track, id: string, by: 'plan' | 'claim'): Promise<{ wa
 /** bash `on_track`. */
 export async function onPostToolUse(input: TrackInput, deps: TrackDeps): Promise<HookResult> {
   // A tool ran: the engineer answered or allowed it, and work goes on. AskUserQuestion is matched only for this.
-  clearWaiting(deps, input.session_id, 'PostToolUse');
+  clearWaiting(deps, input.session_id, 'PostToolUse', input);
   markPresent(deps, input.session_id, input.cwd, 'PostToolUse');
   // A manager chat works no bead: nothing it does binds, claims or approves one, and `strand none` changes nothing.
   if (managerScope(deps, input.session_id) !== undefined) return {};

@@ -923,6 +923,14 @@ test('a pull request line shortens the address, never the CI state or the number
   assert.equal(line(40, { url, repo: 'a-service-with-a-long-name' }), 'demo/a-service-with…#12 · CI unknown');
 });
 
+test('AT-3 news of a pull request is in the row, the head and the Activity tab of its bead', { skip }, async () => {
+  const d = await driver(100, 50);
+  const news = { failed: true, reviews: 0, remarks: 1, text: 'CI failed on it.' };
+  const cards = d.s.data!.board.cards.map((c) => (c.id === ids.review ? { ...c, news } : c));
+  d.s = { ...d.s, data: { ...d.s.data!, board: { ...d.s.data!.board, cards } } };
+  assert.match(lineText(rowsOf(d.s).find((r) => r.key === ids.review)!.lines[0]!), /CI failed · 1 new comment · /);
+});
+
 test('an escape sequence in a title is shown, not sent', { skip }, async () => {
   const b = await ctx.beads.create({ title: 'Evil \x1b]52;c;aGk=\x07 title \u202e', type: 'bug', parent: ids.epic });
   const d = await driver();

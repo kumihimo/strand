@@ -1,7 +1,7 @@
 import { createConnection, type Socket } from 'node:net';
 import { ensureHost, findHost, killHungHost } from './launch.ts';
 import { clientHandshake, encodeJson, FROZEN_OPS, HANDSHAKE_MS, HandshakeTimeoutError, PROTOCOL, validRole, type Frame, type FrameSource, type HostEvent } from './protocol.ts';
-import { TerminalBusyError, TerminalLimitError, oneLine, type TerminalInfo, type TerminalTarget } from './terminal-api.ts';
+import { TerminalBusyError, TerminalLimitError, oneLine, type IdleRequest, type TerminalInfo, type TerminalTarget } from './terminal-api.ts';
 
 /** How long a control request waits for its response by default. */
 export const REQUEST_TIMEOUT_MS = 10_000;
@@ -239,6 +239,8 @@ export type CockpitTerminals = {
   start(o: HostStart): Promise<TerminalInfo>;
   kill(id: string): Promise<boolean>;
   typeLine(beadId: string, text: string): Promise<number>;
+  /** Type a line into a session's terminal only when Claude waits at an empty prompt: why not, or undefined. With no text it only looks. */
+  typeIdle(o: IdleRequest): Promise<string | undefined>;
   write(id: string, data: string): Promise<boolean>;
   resize(id: string, cols: number, rows: number): Promise<boolean>;
   attach(id: string, onData: (chunk: Buffer) => void, onExit: (code: number) => void, onClose?: () => void): Promise<HostAttachment | undefined>;
@@ -594,6 +596,15 @@ export class HostTerminals implements CockpitTerminals {
     if (!r) return 0;
     if (!r.ok) throw refusal(r);
     return r.count as number;
+  }
+
+  /** Type a line only into an idle session, or say why not: also with no host, or one from before this op. */
+  async typeIdle(o: IdleRequest): Promise<string | undefined> {
+    const r = await this.#call('typeIdle', o);
+    if (!r) return 'no session host';
+    if (!r.ok && r.error === 'unknown op') return 'an older session host';
+    if (!r.ok) throw refusal(r);
+    return r.typed === true ? undefined : String(r.why);
   }
 
   /** Write to a live terminal; false for an unknown one or with no host. */

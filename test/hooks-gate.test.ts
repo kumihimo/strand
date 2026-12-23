@@ -976,6 +976,7 @@ test('an allowed ExitPlanMode marks the plan approval dialog; a denied one does 
     assert.equal(sessionsFor(t.trackerDir, 'sub-a1b')[0]?.dialog, undefined, 'denied: no dialog shows');
     assert.deepEqual(await gate(t.deps, 'ExitPlanMode', { plan: 'Bead: sub-a1b' }), {});
     assert.equal(sessionsFor(t.trackerDir, 'sub-a1b')[0]?.dialog, true);
+    assert.equal(sessionsFor(t.trackerDir, 'sub-a1b')[0]?.dialogs?.length, 1);
   } finally {
     t.done();
   }

@@ -1,5 +1,6 @@
 import type { ChatMode, ChatTarget } from '../core/chats.ts';
 import type { TERMINAL_MODES } from '../core/naming.ts';
+import type { IdleFacts } from './idle.ts';
 
 /**
  * What a client of the session host shares with it: terminal shapes, limits and errors. No node-pty here, so the
@@ -51,3 +52,15 @@ export function oneLine(e: unknown): string {
   const text = e instanceof Error ? e.message : String(e);
   return text.replace(/\s+/g, ' ').trim().slice(0, 300) || 'unknown error';
 }
+
+/** Whether a session is idle, and with `text` a line to type when it is (ADR 0057). */
+export type IdleRequest = {
+  /**
+   * The session, then the ones it took over from by a /clear, newest first: a terminal is known by the session it began
+   * with. `before` (ms): it took over then, so a terminal that began later runs something else.
+   */
+  sessions: { sessionId: string; before?: number }[];
+  /** The beads its terminal may belong to. */
+  beadIds: string[];
+  text?: string;
+} & IdleFacts;

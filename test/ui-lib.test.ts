@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { knownLocale, localMinute, shortDate } from '../ui/src/lib/date.ts';
-import { columnsFor, extraPills, SESSION_LEGEND, sessionLight, stageLabel, statusPill, wipState } from '../ui/src/lib/format.ts';
+import { columnsFor, extraPills, newsLabels, newsNote, SESSION_LEGEND, sessionLight, stageLabel, statusPill, wipState } from '../ui/src/lib/format.ts';
 import type { BeadCard } from '../src/cockpit/model.ts';
 
 const card = (o: Partial<BeadCard>): BeadCard => ({
@@ -279,4 +279,17 @@ test('dates share their formatters: many rows make few', () => {
   assert.ok(made <= 5, `${made} formatters`);
   // Another locale or zone is another formatter.
   assert.notEqual(shortDate('2020-03-04T23:30:00Z', { locale: 'nl-NL', timeZone: 'Asia/Tokyo' })!.text, shortDate('2020-03-04T23:30:00Z', { locale: 'nl-NL', timeZone: 'UTC' })!.text);
+});
+
+test('AT-3 news of the pull request is a pill each on the card, and a sentence that says who is told', () => {
+  const news = { failed: true, reviews: 0, remarks: 2, text: 'CI failed.' };
+  assert.deepEqual(extraPills(card({ news })).map((p) => [p.label, p.className]), [['CI failed', 'st-ci-failed'], ['2 new comments', 'st-comments']]);
+  assert.deepEqual(newsLabels({ news: { ...news, failed: false, remarks: 1 } }), ['1 new comment']);
+  assert.deepEqual(newsLabels({ news: { ...news, failed: false, reviews: 1, remarks: 0 } }), ['1 new review']);
+  assert.deepEqual(newsLabels({ news: { ...news, failed: false, reviews: 2, remarks: 1 } }), ['2 new reviews, 1 comment']);
+  assert.deepEqual(newsLabels({}), []);
+  assert.equal(newsNote({ news, live: false }), 'CI failed. Its next session starts with this.');
+  assert.equal(newsNote({ news, live: true }), 'CI failed. Its session is told when it is idle.');
+  assert.equal(newsNote({ news: { ...news, withPrompt: true }, live: true }), 'CI failed. Its session is told with your next prompt.');
+  assert.equal(newsNote({ live: true }), undefined);
 });
