@@ -63,14 +63,18 @@ async function checkItem(where: string, box: Locator, want: Want): Promise<void>
   if (!tree.includes(`progressbar "Progress of ${want.title}"`)) fail(`${what}: the bar has no name in\n${tree}`);
   if (tree.split('\n').some((line) => (line.match(/\d%/g) ?? []).length > 1) || /text: .*\d%/.test(tree)) fail(`${what}: the percent is read twice in\n${tree}`);
   const beside = await bars.evaluate((el) => {
-    const [bar, label] = [el.getBoundingClientRect(), el.nextElementSibling!.getBoundingClientRect()];
+    const [bar, label] = [el.getBoundingClientRect(), el.parentElement!.nextElementSibling!.getBoundingClientRect()];
     return { gap: label.left - bar.right, off: Math.abs(label.top + label.height / 2 - (bar.top + bar.height / 2)), width: bar.width };
   });
+  // A bar whose value changed slides there.
+  await bars.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => undefined))).then(() => undefined));
   // Filled to the full height means done: that much of the bar, and no more, is.
   const filled = await bars.evaluate((el) => {
     const bar = el.getBoundingClientRect();
-    const full = [...el.querySelectorAll('i')].filter((p) => getComputedStyle(p).backgroundColor !== 'rgba(0, 0, 0, 0)' && p.getBoundingClientRect().height > bar.height / 2);
-    return (full.reduce((n, p) => n + p.getBoundingClientRect().width, 0) / bar.width) * 100;
+    // shadcn's filled part is as wide as the bar and moved to the left. The open part lies over the end of it.
+    const open = el.nextElementSibling?.getBoundingClientRect().left ?? bar.right;
+    const fill = el.querySelector('[data-slot="progress-indicator"]')!.getBoundingClientRect();
+    return ((Math.min(fill.right, open) - bar.left) / bar.width) * 100;
   });
   if (Math.abs(filled - Number(now)) > 2) fail(`${what}: the bar looks ${filled.toFixed(0)}% done at ${want.percent}`);
   if (beside.gap < 0 || beside.gap > 40 || beside.off > 3 || beside.width < 40) fail(`${what}: the percent is not beside the bar: ${JSON.stringify(beside)}`);
@@ -99,14 +103,14 @@ const contrasts = (page: Page) =>
       for (let p: HTMLElement | null = el; p; p = p.parentElement) if (getComputedStyle(p).opacity !== '1') throw new Error('a bar is faded');
       const card = getComputedStyle(el.closest('[data-slot="card"]')!).backgroundColor;
       const track = getComputedStyle(el).backgroundColor;
-      for (const part of el.querySelectorAll('i')) {
+      for (const part of [el.firstElementChild!, ...el.parentElement!.querySelectorAll('i')]) {
         const s = getComputedStyle(part);
         const outline = /(oklch|oklab|rgb|lab|color)\([^)]*\)(?= 0px 0px 0px 1px inset)/.exec(s.boxShadow)?.[0];
         const colour = outline ?? s.backgroundColor;
         if (!seen.includes(colour)) seen.push(colour);
         bar = Math.min(bar, ratio(colour, track), ratio(colour, card));
       }
-      text = Math.min(text, ratio(getComputedStyle(el.nextElementSibling!).color, card));
+      text = Math.min(text, ratio(getComputedStyle(el.parentElement!.nextElementSibling!).color, card));
     }
     return { bar, text, colours: seen.length };
   });
@@ -121,7 +125,7 @@ async function checkFit(page: Page, name: string): Promise<void> {
     if (bars.length < 3) out.push(`${bars.length} bars`);
     for (const el of bars) {
       const card = el.closest('[data-slot="card"]')!.getBoundingClientRect();
-      const label = el.nextElementSibling as HTMLElement;
+      const label = el.parentElement!.nextElementSibling as HTMLElement;
       const b = label.getBoundingClientRect();
       if (b.right > card.right || label.scrollWidth > label.clientWidth || b.height > 24) out.push(`${label.textContent} does not fit`);
       if (el.getBoundingClientRect().width < 40) out.push(`the bar of ${label.textContent} is ${el.getBoundingClientRect().width} px`);

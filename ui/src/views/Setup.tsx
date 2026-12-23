@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { OfferedTool } from '../../../src/core/offered.ts';
 import { getInstall, getSetup, startInstall, type InstallState, type SetupView as Setup } from '../api.ts';
-import { Alert, AlertDescription } from '../components/ui/alert.tsx';
+import { Loading, Notice } from '../components/Notice.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Card, CardContent } from '../components/ui/card.tsx';
@@ -27,7 +27,7 @@ function Offer({ row, busy, onInstall }: { row: SetupRow; busy: boolean; onInsta
   const o = row.offer!;
   const id = `consent-${o.tool}`;
   return (
-    <div className="mt-2 rounded-md border p-3" data-testid={`offer-${o.tool}`}>
+    <Card size="sm" className="mt-2 gap-0 px-3 ring-border" data-testid={`offer-${o.tool}`}>
       <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-sm">
         <dt className="text-muted-foreground">Licence</dt>
         <dd>
@@ -44,10 +44,10 @@ function Offer({ row, busy, onInstall }: { row: SetupRow; busy: boolean; onInsta
           I accept the {o.title} licence and agree that Strand runs this installer.
         </Label>
       </div>
-      <Button type="button" className="mt-2.5" disabled={!agreed || busy} onClick={() => onInstall(o.tool)}>
+      <Button type="button" className="mt-2.5 self-start" disabled={!agreed || busy} onClick={() => onInstall(o.tool)}>
         Install {o.title}
       </Button>
-    </div>
+    </Card>
   );
 }
 
@@ -95,13 +95,11 @@ export function SetupView({ onError }: { onError: (e: unknown) => void }) {
       <p className="mb-3.5 text-muted-foreground">
         Strand works with these tools. It can install a missing one from its official source, once you accept its licence. It never signs in for you.
       </p>
-      {!setup && <p className="text-xs text-muted-foreground">Checking your tools…</p>}
+      {!setup && <Loading>Checking your tools…</Loading>}
       {setup && (
         <>
           {setup.ready ? (
-            <Alert className="mb-3">
-              <AlertDescription>Every tool Strand needs is installed.</AlertDescription>
-            </Alert>
+            <Notice className="mt-0 mb-3">Every tool Strand needs is installed.</Notice>
           ) : null}
           <ul className="flex flex-col gap-3" aria-label="Tools">
             {rows.map((row) => (
@@ -127,7 +125,7 @@ export function SetupView({ onError }: { onError: (e: unknown) => void }) {
                 <h3 className="text-sm font-semibold">
                   {install.state === 'running' ? `Installing ${doneOffer?.title ?? install.tool}…` : install.state === 'done' ? `${doneOffer?.title ?? install.tool} is installed` : `${doneOffer?.title ?? install.tool} did not install`}
                 </h3>
-                {install.state === 'failed' && <p role="alert" className="mt-1 text-sm text-destructive">{install.error}</p>}
+                {install.state === 'failed' && <Notice kind="error">{install.error}</Notice>}
                 {install.state === 'done' && doneOffer && <p className="mt-1 text-sm">{doneOffer.after}</p>}
                 {install.log.length > 0 && (
                   <pre className="mt-2 max-h-60 overflow-auto rounded bg-muted p-2 font-mono text-xs whitespace-pre-wrap" data-testid="install-log">{install.log.join('\n')}</pre>

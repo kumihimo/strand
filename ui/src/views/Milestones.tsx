@@ -4,17 +4,21 @@ import { cn } from 'cn';
 import type { BeadCard, Milestone } from '../../../src/cockpit/model.ts';
 import { assignMilestone, createMilestone, getBoard, getEpics, getMilestones } from '../api.ts';
 import { notifyChanged, useOnChanged } from '../changes.ts';
+import { useDirty } from '../useDirty.ts';
 import { ChatButton } from '../components/ChatButton.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
 import { DataTable } from '../components/DataTable.tsx';
+import { Loading, Nothing, Notice } from '../components/Notice.tsx';
 import { ProgressBar } from '../components/ProgressBar.tsx';
-import { FieldError, FieldLabel, fieldGap } from '../components/form.tsx';
 import { Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Card } from '../components/ui/card.tsx';
 import { Checkbox } from '../components/ui/checkbox.tsx';
+import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from '../components/ui/field.tsx';
+import { Label } from '../components/ui/label.tsx';
 import { TableCell, TableRow } from '../components/ui/table.tsx';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog.tsx';
+import { showFocused } from '../fieldInView.ts';
 import { Input } from '../components/ui/input.tsx';
 import type { ChatProps } from '../lib/chat.ts';
 import { keepFocus } from '../keepFocus.ts';
@@ -48,12 +52,13 @@ function Due({ m }: { m: Milestone }) {
 const Progress = ({ m }: { m: Milestone }) => <ProgressBar name={`Progress of ${m.title}`} percent={milestoneProgress(m)} />;
 
 /** Files a milestone: a name and an optional due date, each checked on its own. */
-function NewMilestone({ onCreated }: { onCreated: (id: string) => void }) {
+function NewMilestone({ onCreated, onDirty }: { onCreated: (id: string) => void; onDirty: (dirty: boolean) => void }) {
   const [title, setTitle] = useState('');
   const [due, setDue] = useState('');
   const [errors, setErrors] = useState<ReturnType<typeof newMilestoneProblems>>({});
   const [serverError, setServerError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  useDirty(title.trim() !== '' || due !== '', onDirty);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const problems = newMilestoneProblems(title, due);
@@ -75,21 +80,21 @@ function NewMilestone({ onCreated }: { onCreated: (id: string) => void }) {
   };
   return (
     <form className="mb-3.5 flex flex-wrap items-start gap-2" onSubmit={submit} noValidate aria-label="New milestone">
-      <div className={cn(fieldGap, 'min-w-48 flex-1')}>
+      <Field className="min-w-48 flex-1">
         <FieldLabel htmlFor="nm-title">New milestone</FieldLabel>
         <Input id="nm-title" value={title} placeholder="MVP" onChange={(e) => setTitle(e.target.value)} aria-invalid={!!errors.title} aria-describedby={errors.title ? 'nm-title-err' : undefined} />
         {errors.title && <FieldError id="nm-title-err">{errors.title}</FieldError>}
-      </div>
-      <div className={fieldGap}>
-        <FieldLabel htmlFor="nm-due">Due date <span className="normal-case">(optional)</span></FieldLabel>
+      </Field>
+      <Field className="w-auto">
+        <FieldLabel htmlFor="nm-due">Due date (optional)</FieldLabel>
         <Input id="nm-due" type="date" value={due} onChange={(e) => setDue(e.target.value)} aria-invalid={!!errors.due} aria-describedby={errors.due ? 'nm-due-err' : undefined} />
         {errors.due && <FieldError id="nm-due-err">{errors.due}</FieldError>}
-      </div>
-      <Button type="submit" className="mt-5.5" disabled={busy}>
+      </Field>
+      <Button type="submit" className="mt-6.75" disabled={busy}>
         <PlusIcon aria-hidden="true" />
         {busy ? 'Creating…' : 'Create milestone'}
       </Button>
-      {serverError && <FieldError alert>{serverError}</FieldError>}
+      {serverError && <FieldError>{serverError}</FieldError>}
     </form>
   );
 }
@@ -121,33 +126,33 @@ function AddBeads({ m, milestoneTitles, opener, onClose, onError }: { m: Milesto
   };
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-auto sm:max-w-lg" onCloseAutoFocus={(e) => (e.preventDefault(), opener.current?.focus())}>
+      <DialogContent className="max-h-[90vh] overflow-auto sm:max-w-lg forced-colors:border" onFocus={showFocused} onCloseAutoFocus={(e) => (e.preventDefault(), opener.current?.focus())}>
         <DialogHeader>
           <DialogTitle>Add beads to {m.title}</DialogTitle>
           <DialogDescription>Tick the beads that belong in this milestone. A bead already in another milestone moves here.</DialogDescription>
         </DialogHeader>
         <Input type="search" aria-label="Filter beads by id or title" placeholder="Filter id or title" value={query} onChange={(e) => setQuery(e.target.value)} />
-        {!data && <p className="text-xs text-muted-foreground">Loading…</p>}
-        {data && groups.length === 0 && <p className="text-xs text-muted-foreground">No open beads to add.</p>}
+        {!data && <Loading />}
+        {data && groups.length === 0 && <Nothing>No open beads to add.</Nothing>}
         <div className="max-h-[50vh] overflow-auto" role="group" aria-label="Beads to add">
           {groups.map((g) => (
-            <fieldset key={g.epic ?? ''} className="mb-2">
-              <legend className="mb-1 flex items-center gap-1.5 text-xs uppercase tracking-wide text-muted-foreground">
+            <FieldSet key={g.epic ?? ''} className="mb-3 gap-0">
+              <FieldLegend variant="label" className="mb-1 flex items-center gap-1.5">
                 <EpicDot epic={g.epic} />
                 {g.epic ? `${g.epic} ${epicTitles[g.epic] ?? ''}` : 'No epic'}
-              </legend>
+              </FieldLegend>
               {g.cards.map((c) => (
-                <label key={c.id} className="flex cursor-pointer items-center gap-1.5 py-0.5 text-xs">
+                <Label key={c.id} className="cursor-pointer gap-1.5 py-0.5 text-xs leading-normal font-normal">
                   <Checkbox checked={picked.includes(c.id)} onCheckedChange={() => toggle(c.id)} disabled={busy} aria-label={`Add ${c.id}`} />
                   <span className="font-mono text-xs text-muted-foreground">{c.id}</span>
                   <span className="min-w-0 flex-1 truncate">{c.title}</span>
                   {c.milestone && <span className="text-xs text-muted-foreground">moves from {milestoneTitles[c.milestone] ?? c.milestone}</span>}
-                </label>
+                </Label>
               ))}
-            </fieldset>
+            </FieldSet>
           ))}
         </div>
-        {error && <FieldError alert>{error}</FieldError>}
+        {error && <FieldError>{error}</FieldError>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
           <Button type="button" onClick={add} disabled={busy || picked.length === 0}>
@@ -180,7 +185,7 @@ function BeadRow({ c, onRemove, busy }: { c: BeadCard; onRemove: (pressed: HTMLE
   );
 }
 
-export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { selected?: string; onError: (e: unknown) => void } & ChatProps) {
+export function MilestonesView({ selected, onError, liveChats, onOpenChat, onDirty }: { selected?: string; onError: (e: unknown) => void; onDirty: (dirty: boolean) => void } & ChatProps) {
   const route = useCurrentRoute();
   const { data, reload } = useApi(getMilestones, 'milestones', onError);
   usePoll(reload, POLL_MS);
@@ -214,9 +219,9 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { s
       <p className="mb-3.5 text-muted-foreground">
         A milestone is a release target, such as MVP. It takes beads from any epic and leaves their priority alone. On the Board, Group by milestone shows one lane per milestone.
       </p>
-      <NewMilestone onCreated={(id) => (location.hash = milestoneHref(parseRoute(location.hash), id))} />
-      {!data && <p className="text-xs text-muted-foreground">Loading…</p>}
-      {data && data.length === 0 && <p className="text-xs text-muted-foreground">No milestones yet. Name one above and press Create milestone.</p>}
+      <NewMilestone onDirty={onDirty} onCreated={(id) => (location.hash = milestoneHref(parseRoute(location.hash), id))} />
+      {!data && <Loading />}
+      {data && data.length === 0 && <Nothing page>No milestones yet. Name one above and press Create milestone.</Nothing>}
       {data && m && (
         <div className="epics">
           <nav className="elist" aria-label="Milestone list">
@@ -266,9 +271,9 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat }: { s
               </Button>
               {m.total > 0 && <span className="text-xs text-muted-foreground">{m.done} of {m.total} done</span>}
             </div>
-            {msg && <p className="text-xs text-destructive" role="alert">{msg}</p>}
+            {msg && <Notice kind="error">{msg}</Notice>}
             {m.children.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No beads yet. Add some with Add beads, or pick this milestone in New bead or Edit.</p>
+              <Nothing>No beads yet. Add some with Add beads, or pick this milestone in New bead or Edit.</Nothing>
             ) : (
               <DataTable table={MILESTONE_TABLE} sort={sort} onSort={setSort} className="[&_td]:align-top">
                 {sortTable(MILESTONE_TABLE, m.children, sort).map((c) => (

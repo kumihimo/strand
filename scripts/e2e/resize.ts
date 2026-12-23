@@ -464,9 +464,10 @@ async function main(): Promise<void> {
     await edgeOf(page, 'edit').focus();
     await page.keyboard.press('Home');
     const scrolled = await sheet.evaluate((d) => {
-      d.scrollTop = d.scrollHeight;
+      const body = d.querySelector('[data-form-body]')!;
+      body.scrollTop = body.scrollHeight;
       const e = d.querySelector('.paneedge')!.getBoundingClientRect();
-      return { by: d.scrollTop, top: e.top - document.querySelector('.appbar')!.getBoundingClientRect().bottom, bottom: innerHeight - e.bottom, sideways: d.scrollWidth - d.clientWidth };
+      return { by: body.scrollTop, top: e.top - document.querySelector('.appbar')!.getBoundingClientRect().bottom, bottom: innerHeight - e.bottom, sideways: d.scrollWidth - d.clientWidth };
     });
     if (scrolled.by < 50 || Math.abs(scrolled.top) > 1 || Math.abs(scrolled.bottom) > 1 || scrolled.sideways > 0) fail(`the sheet's edge does not stay, or the sheet scrolls sideways: ${JSON.stringify(scrolled)}`);
     await shot(page, 'edit-least');

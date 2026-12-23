@@ -100,9 +100,9 @@ test('AT-7 unloadPrompt: the page asks only for an unsaved edit; neither prompt 
   assert.deepEqual(close, { message: 'Quit Strand?', detail: 'Unsaved edits are lost. Sessions keep running.', buttons: ['Quit', 'Cancel'] });
 });
 
-test('AT-7 the page guards an unload for an unsaved edit only, never for a live terminal', () => {
+test('AT-7 the page guards an unload for unsaved text only, never for a live terminal', () => {
   const app = readFileSync(new URL('../ui/src/App.tsx', import.meta.url), 'utf8');
-  assert.match(app, /useUnloadGuard\(editDirty\);/);
+  assert.match(app, /useUnloadGuard\(editDirty \|\| pageDirty \|\| newDirty\);/);
   assert.equal(app.match(/useUnloadGuard\(/g)?.length, 1);
 });
 

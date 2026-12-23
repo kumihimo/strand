@@ -14,7 +14,7 @@ import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { readHostFile } from '../../src/host/hostfile.ts';
 import { hostDir, hostFile } from '../../src/host/paths.ts';
-import { ROOT, api, expectWindowFit, fail, launchApp, quitApp, run, sandbox, stopHost, until, type Launched, type Sandbox } from './sandbox.ts';
+import { ROOT, answerQuestions, api, expectWindowFit, fail, launchApp, quitApp, run, sandbox, stopHost, until, type Launched, type Sandbox } from './sandbox.ts';
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 640, height: 800 };
@@ -98,7 +98,7 @@ async function main(): Promise<void> {
     launched = await launchApp(electron, s.env, [ROOT]);
     const { app, page } = launched;
     await page.setViewportSize(WIDE);
-    page.on('dialog', (d) => void d.accept());
+    answerQuestions(page, () => true);
     const made = await api(page, '/api/milestones', { method: 'POST', body: { title: 'MVP' } });
     if (made.status >= 300) fail(`creating a milestone answered ${made.status}: ${made.text}`);
     const milestone = (JSON.parse(made.text) as { id: string }).id;

@@ -67,7 +67,7 @@ html[data-desktop="darwin"] .appbar { padding-left: 80px; }
    have the room below it. */
 html[data-desktop] :is([data-slot="sheet-content"], [data-slot="sidebar"][data-mobile="true"]) { top: var(--header-height); height: auto; }
 html[data-desktop] .sheetedge .paneedge { height: calc(100vh - var(--header-height)); }
-html[data-desktop] [data-slot="dialog-content"] { top: calc(50% + var(--header-height) / 2); max-height: calc(94vh - var(--header-height)); overflow: auto; }
+html[data-desktop] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) { top: calc(50% + var(--header-height) / 2); max-height: calc(94vh - var(--header-height)); overflow: auto; }
 @media (max-width: 900px) {
   .appbar { gap: 6px; padding-left: 8px; }
 }
@@ -115,7 +115,8 @@ main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
 .left > :not([data-slot="tabs"]) { flex: none; }
 .left > [data-slot="tabs"] { min-height: min-content; }
 /* a narrow drawer (the chat beside it) puts the buttons on a line of their own, then the tabs on two */
-.tabbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 0 14px; }
+/* Over the tab's body: the line under the tab in use hangs into it, and a card scrolled there would hide it. */
+.tabbar { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 0 14px; }
 .dbody { padding: 6px 14px; overflow: auto; flex: 1 1 60px; min-height: 60px; }
 
 /* session pane and terminal: the controls keep their height and the terminal takes the rest, so the pane does not

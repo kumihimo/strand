@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { Button } from './ui/button.tsx';
-import { Input } from './ui/input.tsx';
+import { Notice } from './Notice.tsx';
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from './ui/input-group.tsx';
 
 /** The copyable command (`strand work <id>`, or `strand manage` for `what`): what the pane shows when terminals are unavailable or cannot load. */
 export function CopyCommand({ command, what = 'a Claude Code session on this bead', reason }: { command: string; what?: string; reason?: string }) {
@@ -18,12 +18,14 @@ export function CopyCommand({ command, what = 'a Claude Code session on this bea
   return (
     <>
       <p className="mb-2 text-muted-foreground">Run in a terminal to start {what}:</p>
-      <div className="mb-2 flex gap-2">
-        <Input ref={ref} className="min-w-0 flex-1 bg-background font-mono" readOnly value={command} aria-label="Start session command" onFocus={(e) => e.currentTarget.select()} />
-        <Button type="button" onClick={copy}>Copy</Button>
-      </div>
+      <InputGroup className="mb-2 bg-background">
+        <InputGroupInput ref={ref} className="font-mono" readOnly value={command} aria-label="Start session command" onFocus={(e) => e.currentTarget.select()} />
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton variant="secondary" onClick={copy}>Copy</InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>
       {copied && <p className="mb-2 text-muted-foreground" role="status">{copied}</p>}
-      {reason && <p className="mb-2 text-muted-foreground">Terminal unavailable: {reason}</p>}
+      {reason && <Notice>Terminal unavailable: {reason}</Notice>}
     </>
   );
 }

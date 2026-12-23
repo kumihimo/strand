@@ -3,6 +3,7 @@ import type { MilestoneRef } from '../../../src/cockpit/model.ts';
 import { getBoard } from '../api.ts';
 import { ApiError } from '../lib/errors.ts';
 import { dueText } from '../lib/milestones.ts';
+import { FieldError } from './ui/field.tsx';
 import { NativeSelect, NativeSelectOption } from './ui/native-select.tsx';
 
 const messageOf = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
@@ -37,7 +38,7 @@ export function MilestonePicker({ id, value, onChange }: { id: string; value: st
           </NativeSelectOption>
         ))}
       </NativeSelect>
-      {error && <div className="mt-1 text-xs text-destructive">Milestones unavailable: {error}</div>}
+      {error && <FieldError>Milestones unavailable: {error}</FieldError>}
     </>
   );
 }

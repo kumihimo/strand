@@ -4,8 +4,10 @@ import { artefactUrl, openTarget } from '../api.ts';
 import { cn } from 'cn';
 import { defaultPreview, formatSize, openResultText, previewKind } from '../lib/detail.ts';
 import { Hint } from './IconButton.tsx';
+import { Nothing, Notice } from './Notice.tsx';
 import { Button } from './ui/button.tsx';
 import { Card } from './ui/card.tsx';
+import { Item, ItemActions, ItemContent, ItemGroup } from './ui/item.tsx';
 
 type P = { beadId: string; artefacts: ArtefactList; onError: (e: unknown) => void };
 
@@ -54,12 +56,12 @@ export function Artefacts({ beadId, artefacts, onError }: P) {
     <>
       <div className="mb-2.5 flex flex-wrap items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">artefacts/{beadId}/</span>
-        {result && <span className="text-muted-foreground" role="status">{result}</span>}
       </div>
+      {result && <Notice>{result}</Notice>}
       {empty && (
-        <p className="text-xs text-muted-foreground">
+        <Nothing page>
           No artefacts yet. Claude saves mockups, screenshots and recordings here as it works; iterations go to <span className="font-mono">scratch/</span>.
-        </p>
+        </Nothing>
       )}
       {cur && kind && (
         <Card size="sm" className="mb-3 gap-0 py-0">
@@ -82,22 +84,28 @@ export function Artefacts({ beadId, artefacts, onError }: P) {
         <>
           <div className="mb-2">
             <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Kept ({artefacts.kept.length})</h4>
-            {artefacts.kept.length ? <div className="tiles">{artefacts.kept.map(tile)}</div> : <span className="text-xs text-muted-foreground">None.</span>}
+            {artefacts.kept.length ? <div className="tiles">{artefacts.kept.map(tile)}</div> : <Nothing>None.</Nothing>}
           </div>
           <div className="mb-2">
             <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Scratch · iterations ({artefacts.scratch.length})</h4>
-            {artefacts.scratch.length ? <div className="tiles">{artefacts.scratch.map(tile)}</div> : <span className="text-xs text-muted-foreground">Empty.</span>}
+            {artefacts.scratch.length ? <div className="tiles">{artefacts.scratch.map(tile)}</div> : <Nothing>Empty.</Nothing>}
           </div>
           <div className="mb-2">
             <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Sessions · archived transcripts ({artefacts.transcripts.length})</h4>
-            {artefacts.transcripts.length === 0 && <span className="text-xs text-muted-foreground">None archived yet.</span>}
-            {artefacts.transcripts.map((f) => (
-              <div key={f.relPath} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-b py-1.5 text-xs">
-                <span className="truncate font-mono">{f.relPath}</span>
-                <span className="text-muted-foreground">{formatSize(f.size)}</span>
-                <Button type="button" variant="outline" size="xs" onClick={() => open(f)}>Open</Button>
-              </div>
-            ))}
+            {artefacts.transcripts.length === 0 && <Nothing>None archived yet.</Nothing>}
+            {artefacts.transcripts.length > 0 && (
+              <ItemGroup className="gap-1!">
+                {artefacts.transcripts.map((f) => (
+                  <Item key={f.relPath} role="listitem" size="xs" variant="outline" className="flex-nowrap py-1 text-xs">
+                    <ItemContent className="min-w-0"><span className="truncate font-mono">{f.relPath}</span></ItemContent>
+                    <ItemActions>
+                      <span className="text-muted-foreground">{formatSize(f.size)}</span>
+                      <Button type="button" variant="outline" size="xs" onClick={() => open(f)}>Open</Button>
+                    </ItemActions>
+                  </Item>
+                ))}
+              </ItemGroup>
+            )}
           </div>
         </>
       )}

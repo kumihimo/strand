@@ -1,50 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseSync } from 'vite';
 import { menuTemplate } from '../electron/menu.ts';
 import { appMenus } from '../ui/src/lib/menubar.ts';
 import { SIDEBAR_VIEWS } from '../ui/src/lib/views.ts';
+import { UI, isNode, kids, nameOf, tagsOf, uiFiles as files, where, type Node, type Tag } from './fixtures/jsx.ts';
 
 // The placement guide (design/placement.md in the docs repo), as far as the source shows it. Where the controls are on
 // screen is checked by scripts/e2e/placement.ts.
 
-type Node = { type: string; start: number; end: number; [k: string]: unknown };
-type Tag = { file: string; name: string; node: Node; props: Map<string, Node | undefined>; parents: Tag[]; src: string };
-
-const UI = fileURLToPath(new URL('../ui/src/', import.meta.url));
-const files = readdirSync(UI, { recursive: true, encoding: 'utf8' })
-  .map((f) => f.replaceAll(path.sep, '/'))
-  .filter((f) => f.endsWith('.tsx') && !f.startsWith('components/ui/'));
-
-const isNode = (v: unknown): v is Node => typeof v === 'object' && v !== null && typeof (v as Node).type === 'string';
-const kids = (n: Node): Node[] => Object.values(n).flatMap((v) => (Array.isArray(v) ? v : [v])).filter(isNode);
-const nameOf = (n: unknown): string => (isNode(n) ? (n.type === 'JSXIdentifier' ? String(n.name) : '') : '');
-
-/** Every JSX element of a source, with its props and the elements around it. */
-function tagsOf(file: string, src: string): Tag[] {
-  const parsed = parseSync(file, src);
-  assert.deepEqual(parsed.errors, [], file);
-  const out: Tag[] = [];
-  const walk = (n: Node, parents: Tag[]) => {
-    let next = parents;
-    if (n.type === 'JSXElement') {
-      const open = n.openingElement as Node;
-      const props = new Map((open.attributes as Node[]).filter((a) => a.type === 'JSXAttribute').map((a) => [nameOf(a.name), isNode(a.value) ? a.value : undefined]));
-      const tag = { file, name: nameOf(open.name), node: n, props, parents, src };
-      out.push(tag);
-      next = [...parents, tag];
-    }
-    for (const k of kids(n)) walk(k, next);
-  };
-  walk(parsed.program as unknown as Node, []);
-  return out;
-}
-
 const real = files.flatMap((f) => tagsOf(f, readFileSync(path.join(UI, f), 'utf8')));
-const where = (t: Tag, what: string) => `${t.file}:${t.src.slice(0, t.node.start).split('\n').length}: ${what}`;
 const text = (t: Tag, n: Node | undefined) => (n ? t.src.slice(n.start, n.end) : '');
 const prop = (t: Tag, k: string) => text(t, t.props.get(k)).replace(/^["']|["']$/g, '');
 const ICON = /^(?:[A-Z]\w*Icon|Icon|Arrow)$/;
@@ -179,7 +146,7 @@ const MEANING: Record<string, [says: string, by: RegExp]> = {
   ArrowDownIcon: ['down, or sorted descending', /label=\{`Move \$\{c\.id\} down`\}|^Arrow = .*dir ===/],
   ArrowRightIcon: ['blocks', /=== 'blocks' &&/],
   ArrowUpIcon: ['up, or sorted ascending', /label=\{`Move \$\{c\.id\} up`\}|^Arrow = .*dir ===/],
-  ChevronDownIcon: ['opens a menu, or is open', /^<(?:DropdownMenu|Popover)Trigger|aria-expanded/],
+  ChevronDownIcon: ['opens a menu, or is open', /^<(?:DropdownMenu|Popover|Collapsible)Trigger|aria-expanded/],
   ChevronRightIcon: ['is folded', /^<CollapsibleTrigger|aria-expanded/],
   FlagIcon: ['milestone', /milestone|data-lane|\{[mx]\.title\}/i],
   LayersIcon: ['epics', /^epics:/],

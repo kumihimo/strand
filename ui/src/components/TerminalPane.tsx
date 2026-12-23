@@ -5,6 +5,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import '@xterm/xterm/css/xterm.css';
 import { terminalSocketUrl } from '../api.ts';
 import { Button } from './ui/button.tsx';
+import { Kbd } from './ui/kbd.tsx';
 import {
   chunkInput,
   clampSize,
@@ -247,7 +248,7 @@ export function TerminalPane({ terminalId, label, focus, onEnded, onLeave }: P) 
           </>
         )}
       </div>
-      <p className="text-xs text-muted-foreground">Ctrl+Shift+F6 leaves the terminal.</p>
+      <p className="text-xs text-muted-foreground"><Kbd>Ctrl+Shift+F6</Kbd> leaves the terminal.</p>
     </div>
   );
 }

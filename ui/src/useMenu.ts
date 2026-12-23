@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseTheme, type ThemeChoice } from '../../src/core/theme.ts';
 import type { Route } from './lib/route.ts';
 import { goToView } from './useRoute.ts';
+import { questionOpen } from './components/Ask.tsx';
 import { menuKey, platformOf } from './lib/menu-keys.ts';
 import { ISSUES_URL, REPO_URL, appMenus, isMainAction, type MenuAction, type MenuDef, type MenuId, type Platform } from './lib/menubar.ts';
 
@@ -35,6 +36,8 @@ export function useMenu(h: Handlers): Menu {
   const run = useCallback(
     (a: MenuAction) => {
       if (isMainAction(a)) return bridge?.run(a);
+      // Menus, keys and the macOS menu all come here. A question is answered first.
+      if (questionOpen()) return;
       if (a.startsWith('theme:')) return handlers.current.theme(parseTheme(a.slice('theme:'.length)));
       switch (a) {
         case 'new-bead':
@@ -87,7 +90,7 @@ export function useMenu(h: Handlers): Menu {
       if (!r) return;
       e.preventDefault();
       e.stopPropagation();
-      if (r.startsWith('menu:')) setOpen(r.slice(5) as MenuId);
+      if (r.startsWith('menu:')) questionOpen() || setOpen(r.slice(5) as MenuId);
       else run(r as MenuAction);
     };
     addEventListener('keydown', onKey, true);

@@ -93,7 +93,7 @@ async function main(): Promise<void> {
 
     writeFileSync(path.join(wt, 'mine.ts'), 'export const mine = 1;\n');
     await page.getByRole('tab', { name: 'Diff', exact: true }).click();
-    await page.getByRole('button', { name: 'Uncommitted', exact: true }).click();
+    await page.getByRole('radio', { name: 'Uncommitted', exact: true }).click();
     await page.getByText("All uncommitted changes in this bead's own worktree of orders-service.").waitFor({ timeout: 20_000 });
     const files = await page.locator('[data-diff-file]').evaluateAll((els) => els.map((e) => e.getAttribute('data-diff-file')));
     if (files.join() !== 'mine.ts') fail(`Uncommitted lists ${files.join()}`);

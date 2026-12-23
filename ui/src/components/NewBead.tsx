@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { cn } from 'cn';
 import type { Epic } from '../../../src/cockpit/model.ts';
 import { defaultSpecFormat } from '../../../src/core/spec.ts';
 import { createBead, getEpics, getRepos, refreshRepos } from '../api.ts';
@@ -24,18 +23,31 @@ import {
   type NewBeadErrors,
   type NewBeadForm,
 } from '../lib/views.ts';
-import { FieldError, FieldLabel, fieldGap } from './form.tsx';
 import { MilestonePicker } from './MilestonePicker.tsx';
+import { Loading } from './Notice.tsx';
 import { Pill } from './Pill.tsx';
 import { Button } from './ui/button.tsx';
 import { Checkbox } from './ui/checkbox.tsx';
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from './ui/dialog.tsx';
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldTitle } from './ui/field.tsx';
 import { Input } from './ui/input.tsx';
+import { Label } from './ui/label.tsx';
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from './ui/native-select.tsx';
 import { Textarea } from './ui/textarea.tsx';
+import { useDirty } from '../useDirty.ts';
+import { LONG_FORM, LONG_FORM_BODY } from '../lib/look.ts';
+import { focusField, showFocused } from '../fieldInView.ts';
 import { useDiscard } from './useDiscard.tsx';
 
-type P = { onClose: () => void; onCreated: (id: string) => void };
+type P = {
+  onClose: () => void;
+  onCreated: (id: string) => void;
+  /** The form holds typed text. */
+  onDirty: (dirty: boolean) => void;
+};
+
+/** The fields that can be wrong, from the top, with their ids. */
+const FIELDS = [['title', 'nb-title'], ['type', 'nb-type'], ['priority', 'nb-pri'], ['parent', 'nb-parent'], ['repos', 'nb-repos']] as const satisfies [keyof NewBeadErrors, string][];
 
 const messageOf = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
 
@@ -76,7 +88,7 @@ export function RepoPicker({ id, value, onChange, error }: { id: string; value: 
   const shown = filterRepos(all, query);
   // Enter in the filter box must not submit the form around it.
   return (
-    <div className={cn('rounded-lg border px-2 py-1.5', fieldGap)} role="group" aria-labelledby={`${id}-lbl`} aria-describedby={error ? `${id}-err` : undefined}>
+    <div className="flex flex-col gap-1.5 rounded-lg border px-2 py-1.5" role="group" aria-labelledby={`${id}-lbl`} aria-describedby={error ? `${id}-err` : undefined}>
       <div className="flex items-center gap-1.5">
         <Input
           id={id}
@@ -93,18 +105,18 @@ export function RepoPicker({ id, value, onChange, error }: { id: string; value: 
           {busy ? 'Reading…' : 'Refresh'}
         </Button>
       </div>
-      {loadError && <div className="mt-1.5 text-xs text-destructive">Repos unavailable: {loadError}</div>}
-      {!repos && !loadError && <p className="mt-1.5 text-xs text-muted-foreground">Loading repos…</p>}
-      <ul className="mt-1.5 max-h-[150px] overflow-auto">
+      {loadError && <FieldError>Repos unavailable: {loadError}</FieldError>}
+      {!repos && !loadError && <Loading>Loading repos…</Loading>}
+      <ul className="max-h-[150px] overflow-auto">
         {shown.map((r) => {
           const on = ticked.includes(r);
           const primary = value[0] === r;
           return (
             <li key={r} className="flex items-center gap-1.5 py-px text-xs">
-              <label className="flex min-w-0 flex-1 items-center gap-1.5 font-mono [overflow-wrap:anywhere]">
+              <Label className="min-w-0 flex-1 gap-1.5 font-mono text-xs leading-normal font-normal [overflow-wrap:anywhere]">
                 <Checkbox checked={on} onCheckedChange={() => onChange(toggleRepo(value, r))} />
                 {r}
-              </label>
+              </Label>
               {primary && <Pill>primary</Pill>}
               {on && !primary && (
                 <Button type="button" variant="outline" size="xs" onClick={() => onChange(makePrimary(value, r))}>
@@ -116,9 +128,9 @@ export function RepoPicker({ id, value, onChange, error }: { id: string; value: 
         })}
         {repos && shown.length === 0 && <li className="text-muted-foreground">No repo matches.</li>}
       </ul>
-      {ticked.length === 0 && <p className="mt-1.5 text-xs text-warning">{NO_REPO_NOTE}</p>}
-      {lacksPrimary(value) && !error && <p className="mt-1.5 text-xs text-warning">{NEEDS_PRIMARY}</p>}
-      {error && <div id={`${id}-err`} className="mt-1.5 text-xs text-destructive">{error}</div>}
+      {ticked.length === 0 && <FieldDescription className="text-warning">{NO_REPO_NOTE}</FieldDescription>}
+      {lacksPrimary(value) && !error && <FieldDescription className="text-warning">{NEEDS_PRIMARY}</FieldDescription>}
+      {error && <FieldError id={`${id}-err`}>{error}</FieldError>}
     </div>
   );
 }
@@ -128,7 +140,7 @@ export function RepoPicker({ id, value, onChange, error }: { id: string; value: 
  * Esc, Cancel and the X close it, and ask first once a field was changed.
  * The caller restores focus on close.
  */
-export function NewBead({ onClose, onCreated }: P) {
+export function NewBead({ onClose, onCreated, onDirty }: P) {
   const [form, setForm] = useState<NewBeadForm>(emptyForm);
   const [errors, setErrors] = useState<NewBeadErrors>({});
   const [serverError, setServerError] = useState<string>();
@@ -165,6 +177,8 @@ export function NewBead({ onClose, onCreated }: P) {
     const v = validateNewBead(form);
     if ('errors' in v) {
       setErrors(v.errors);
+      const first = FIELDS.find(([k]) => v.errors[k]);
+      if (first) focusField(first[1]);
       return;
     }
     setBusy(true);
@@ -187,13 +201,14 @@ export function NewBead({ onClose, onCreated }: P) {
   };
 
   const discard = useDiscard(formTouched(form), onClose);
+  useDirty(formTouched(form), onDirty);
 
   const err = (k: keyof NewBeadErrors, id: string) => (errors[k] ? <FieldError id={id}>{errors[k]}</FieldError> : null);
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busyRef.current && discard.leave()}>
       <DialogContent
-        className="max-h-[94vh] overflow-auto sm:max-w-[600px]"
+        className="flex max-h-[94vh] flex-col overflow-clip sm:max-w-[600px] forced-colors:border"
         aria-describedby={undefined}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
@@ -202,114 +217,120 @@ export function NewBead({ onClose, onCreated }: P) {
         // While a create is in flight the dialog cannot be dismissed: the bead is being made either way.
         onEscapeKeyDown={(e) => {
           e.preventDefault();
-          if (!busyRef.current) discard.escape();
+          if (!busyRef.current) discard.leave();
         }}
         // A click outside closes only an untouched form.
         onInteractOutside={(e) => (busyRef.current || formTouched(form)) && e.preventDefault()}
       >
-        <form aria-busy={busy} onSubmit={submit} onKeyDown={onKey} onFocus={discard.onFocus} noValidate>
-          <DialogTitle className="mb-2.5">
+        <form aria-busy={busy} onSubmit={submit} onKeyDown={onKey} onFocus={discard.onFocus} noValidate className={LONG_FORM}>
+          <DialogTitle className="mb-3 flex-none">
             New bead <span className="font-mono text-xs font-normal text-muted-foreground">bd create</span>
           </DialogTitle>
 
-          <FieldLabel htmlFor="nb-title">Title</FieldLabel>
-          <Input
-            id="nb-title"
-            ref={titleRef}
-            className={fieldGap}
-            value={form.title}
-            onChange={(e) => set('title', e.target.value)}
-            placeholder="What needs doing"
-            maxLength={TITLE_MAX}
-            aria-invalid={!!errors.title}
-            aria-describedby={errors.title ? 'nb-title-err' : undefined}
-          />
-          {err('title', 'nb-title-err')}
+          <div className={LONG_FORM_BODY} data-form-body onFocus={showFocused}>
+            <FieldGroup className="gap-3">
+              <Field>
+                <FieldLabel htmlFor="nb-title">Title</FieldLabel>
+                <Input
+                  id="nb-title"
+                  ref={titleRef}
+                  value={form.title}
+                  onChange={(e) => set('title', e.target.value)}
+                  placeholder="What needs doing"
+                  maxLength={TITLE_MAX}
+                  aria-invalid={!!errors.title}
+                  aria-describedby={errors.title ? 'nb-title-err' : undefined}
+                />
+                {err('title', 'nb-title-err')}
+              </Field>
 
-          <FieldLabel htmlFor="nb-desc">Description <span className="normal-case">(optional)</span></FieldLabel>
-          <Textarea
-            id="nb-desc"
-            className={cn('field-sizing-fixed resize-y', fieldGap)}
-            value={form.description}
-            onChange={(e) => set('description', e.target.value)}
-            rows={3}
-            placeholder={DESCRIPTION_PLACEHOLDER}
-          />
+              <Field>
+                <FieldLabel htmlFor="nb-desc">Description (optional)</FieldLabel>
+                <Textarea
+                  id="nb-desc"
+                  className="field-sizing-fixed resize-y"
+                  value={form.description}
+                  onChange={(e) => set('description', e.target.value)}
+                  rows={3}
+                  placeholder={DESCRIPTION_PLACEHOLDER}
+                />
+              </Field>
 
-          <FieldLabel htmlFor="nb-accept">Acceptance criteria <span className="normal-case">(optional, free text for now)</span></FieldLabel>
-          <Textarea
-            id="nb-accept"
-            className="field-sizing-fixed resize-y font-mono text-xs md:text-xs"
-            value={form.acceptance}
-            onChange={(e) => set('acceptance', e.target.value)}
-            rows={4}
-            spellCheck={false}
-            placeholder={ACCEPTANCE_PLACEHOLDER}
-            aria-describedby="nb-accept-note"
-          />
-          <p id="nb-accept-note" className={cn('mt-1 text-xs text-muted-foreground', fieldGap)}>Approve spec needs the story line and one criterion per line in the form shown.</p>
+              <Field>
+                <FieldLabel htmlFor="nb-accept">Acceptance criteria (optional, free text for now)</FieldLabel>
+                <Textarea
+                  id="nb-accept"
+                  className="field-sizing-fixed resize-y font-mono text-xs md:text-xs"
+                  value={form.acceptance}
+                  onChange={(e) => set('acceptance', e.target.value)}
+                  rows={4}
+                  spellCheck={false}
+                  placeholder={ACCEPTANCE_PLACEHOLDER}
+                  aria-describedby="nb-accept-note"
+                />
+                <FieldDescription id="nb-accept-note">Approve spec needs the story line and one criterion per line in the form shown.</FieldDescription>
+              </Field>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <div className={fieldGap}>
-              <FieldLabel htmlFor="nb-type">Type</FieldLabel>
-              <NativeSelect className="w-full" id="nb-type" value={form.type} onChange={(e) => set('type', e.target.value)} aria-invalid={!!errors.type}>
-                {TYPE_GROUPS.map(([group, types]) => (
-                  <NativeSelectOptGroup key={group} label={group}>
-                    {types.map((t) => <NativeSelectOption key={t} value={t}>{t}</NativeSelectOption>)}
-                  </NativeSelectOptGroup>
-                ))}
-              </NativeSelect>
-              {err('type', 'nb-type-err')}
-            </div>
-            <div className={fieldGap}>
-              <FieldLabel htmlFor="nb-spec">Spec format</FieldLabel>
-              <output id="nb-spec" className="block h-8 rounded-lg border bg-muted px-2.5 py-1.5 font-mono" title="Default for this type; changing it is not in the MVP">
-                {defaultSpecFormat(form.type)} <span className="text-muted-foreground">(default)</span>
-              </output>
-            </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="nb-type">Type</FieldLabel>
+                  <NativeSelect className="w-full" id="nb-type" value={form.type} onChange={(e) => set('type', e.target.value)} aria-invalid={!!errors.type}>
+                    {TYPE_GROUPS.map(([group, types]) => (
+                      <NativeSelectOptGroup key={group} label={group}>
+                        {types.map((t) => <NativeSelectOption key={t} value={t}>{t}</NativeSelectOption>)}
+                      </NativeSelectOptGroup>
+                    ))}
+                  </NativeSelect>
+                  {err('type', 'nb-type-err')}
+                </Field>
+                <Field>
+                  <FieldTitle>Spec format</FieldTitle>
+                  <FieldDescription><span className="font-mono text-foreground">{defaultSpecFormat(form.type)}</span>, the default for this type. It cannot be chosen yet.</FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="nb-pri">Priority</FieldLabel>
+                  <NativeSelect className="w-full" id="nb-pri" value={form.priority} onChange={(e) => set('priority', Number(e.target.value))}>
+                    {PRIORITIES.map(([n, label]) => <NativeSelectOption key={n} value={n}>{label}</NativeSelectOption>)}
+                  </NativeSelect>
+                  {err('priority', 'nb-pri-err')}
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="nb-parent">Parent epic {form.type === 'epic' && '(none for an epic)'}</FieldLabel>
+                  <NativeSelect
+                    className="w-full"
+                    id="nb-parent"
+                    value={form.parent}
+                    onChange={(e) => set('parent', e.target.value)}
+                    disabled={!epics && !epicsError}
+                    aria-invalid={!!errors.parent}
+                    aria-describedby={errors.parent ? 'nb-parent-err' : undefined}
+                  >
+                    <NativeSelectOption value="">{NO_PARENT_OPTION}</NativeSelectOption>
+                    {(epics ?? []).map((e) => (
+                      <NativeSelectOption key={e.id} value={e.id}>{e.id} {e.title}</NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                  {err('parent', 'nb-parent-err')}
+                  {epicsError && <FieldError>Epics unavailable: {epicsError}</FieldError>}
+                </Field>
+              </div>
+
+              <Field>
+                <FieldLabel htmlFor="nb-milestone">Milestone</FieldLabel>
+                <MilestonePicker id="nb-milestone" value={form.milestone} onChange={(m) => set('milestone', m)} />
+              </Field>
+
+              <Field>
+                <FieldLabel id="nb-repos-lbl" htmlFor="nb-repos">Repos (first ticked is the primary)</FieldLabel>
+                <RepoPicker id="nb-repos" value={form.repos} onChange={(r) => set('repos', r)} error={errors.repos} />
+              </Field>
+
+            </FieldGroup>
           </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <div className={fieldGap}>
-              <FieldLabel htmlFor="nb-pri">Priority</FieldLabel>
-              <NativeSelect className="w-full" id="nb-pri" value={form.priority} onChange={(e) => set('priority', Number(e.target.value))}>
-                {PRIORITIES.map(([n, label]) => <NativeSelectOption key={n} value={n}>{label}</NativeSelectOption>)}
-              </NativeSelect>
-              {err('priority', 'nb-pri-err')}
-            </div>
-            <div className={fieldGap}>
-              <FieldLabel htmlFor="nb-parent">Parent epic {form.type === 'epic' && <span className="normal-case">(none for an epic)</span>}</FieldLabel>
-              <NativeSelect
-                className="w-full"
-                id="nb-parent"
-                value={form.parent}
-                onChange={(e) => set('parent', e.target.value)}
-                disabled={!epics && !epicsError}
-                aria-invalid={!!errors.parent}
-                aria-describedby={errors.parent ? 'nb-parent-err' : undefined}
-              >
-                <NativeSelectOption value="">{NO_PARENT_OPTION}</NativeSelectOption>
-                {(epics ?? []).map((e) => (
-                  <NativeSelectOption key={e.id} value={e.id}>{e.id} {e.title}</NativeSelectOption>
-                ))}
-              </NativeSelect>
-              {err('parent', 'nb-parent-err')}
-              {epicsError && <div className="mt-1 text-xs text-destructive">Epics unavailable: {epicsError}</div>}
-            </div>
-          </div>
-
-          <div className={fieldGap}>
-            <FieldLabel htmlFor="nb-milestone">Milestone</FieldLabel>
-            <MilestonePicker id="nb-milestone" value={form.milestone} onChange={(m) => set('milestone', m)} />
-          </div>
-
-          <FieldLabel id="nb-repos-lbl" htmlFor="nb-repos">Repos <span className="normal-case">(first ticked is the primary)</span></FieldLabel>
-          <RepoPicker id="nb-repos" value={form.repos} onChange={(r) => set('repos', r)} error={errors.repos} />
-
-          {serverError && <FieldError alert>{serverError}</FieldError>}
-
-          {discard.prompt}
-          <DialogFooter>
+          {/* By the buttons, in view wherever the form is scrolled. */}
+          {serverError && <FieldError className="mt-3 max-h-[20vh] flex-none overflow-auto">{serverError}</FieldError>}
+          <DialogFooter className="mt-3 flex-none">
             <Button type="button" variant="outline" onClick={discard.leave} disabled={busy}>Cancel</Button>
             <Button type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create'}</Button>
           </DialogFooter>

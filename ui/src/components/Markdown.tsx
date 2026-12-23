@@ -5,6 +5,7 @@ import { cn } from 'cn';
 import { markdownHref, remarkLineBreaks, riskLevel, type RiskLevel } from '../lib/markdown.ts';
 import { Badge } from './ui/badge.tsx';
 import { Checkbox } from './ui/checkbox.tsx';
+import { Separator } from './ui/separator.tsx';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.tsx';
 
 /** The text inside rendered children, for telling a risk cell from any other. */
@@ -41,7 +42,7 @@ const COMPONENTS: Components = {
   ol: ({ children }) => <ol className="mb-2 list-decimal pl-5">{children}</ol>,
   li: ({ children }) => <li className="mb-0.5 [overflow-wrap:anywhere]">{children}</li>,
   blockquote: ({ children }) => <blockquote className="mb-2 border-l-2 pl-3 text-muted-foreground">{children}</blockquote>,
-  hr: () => <hr className="my-3 border-border" />,
+  hr: () => <Separator className="my-3" />,
   pre: ({ children }) => <pre className="mb-2 overflow-x-auto rounded-lg border bg-muted px-2.5 py-2 font-mono text-xs">{children}</pre>,
   code: ({ children, className }) =>
     className?.startsWith('language-') || String(children).includes('\n') ? (

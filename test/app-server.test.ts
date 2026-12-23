@@ -107,6 +107,54 @@ test('AT-2 close also frees the port with a WebSocket still open', async () => {
   assert.equal(await portRefused(s.port), true);
 });
 
+/** What `p` came to within `ms`, else 'waiting'. */
+const within = (p: Promise<unknown>, ms: number) => Promise.race([p.then(() => 'closed'), new Promise((r) => setTimeout(r, ms, 'waiting'))]);
+
+test('close does not wait for a connection that has asked nothing: Chromium opens spare ones', async () => {
+  const s = await startAsMain();
+  const spare = connect({ host: '127.0.0.1', port: s.port });
+  spare.on('error', () => {});
+  await new Promise((r) => spare.once('connect', r));
+  await new Promise((r) => setTimeout(r, 50));
+  try {
+    assert.equal(await within(s.close(), 3_000), 'closed');
+    assert.ok(await portRefused(s.port));
+  } finally {
+    spare.destroy();
+  }
+});
+
+test('close lets a request finish, also one whose page has gone, and never waits longer than its limit', async () => {
+  for (const [takes, limit, gone] of [[300, 5_000, false], [300, 5_000, true], [60_000, 400, false], [60_000, 400, true]] as const) {
+    const env = sandboxEnv();
+    const key = newToken();
+    const ctx = buildCtx(env, { out: () => {}, err: () => {} });
+    let began = () => {};
+    const started = new Promise<void>((r) => (began = r));
+    let timer: NodeJS.Timeout | undefined;
+    let finished = false;
+    const beads = ctx.beads as unknown as { listAll: () => Promise<unknown> };
+    beads.listAll = () => (began(), new Promise((r) => (timer = setTimeout(() => ((finished = true), r([])), takes))));
+    const s = await startAppServer({ ctx, token: key, port: 0, closeMs: limit });
+    // Keep-alive, as the page's own connections are.
+    const sock = connect({ host: '127.0.0.1', port: s.port });
+    sock.on('error', () => {});
+    sock.write(`GET /api/board HTTP/1.1\r\nHost: 127.0.0.1:${s.port}\r\nCookie: strand_key=${key}\r\n\r\n`);
+    await started;
+    if (gone) {
+      // The app closes its window first, and a write the page asked for just before still has to finish.
+      sock.destroy();
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const t0 = Date.now();
+    assert.equal(await within(s.close(), 3_000), 'closed', `a request of ${takes} ms${gone ? ', page gone' : ''}`);
+    if (takes < limit) assert.ok(finished, 'the request was cut off');
+    else assert.ok(Date.now() - t0 >= limit - 50, 'it did not wait for the request');
+    clearTimeout(timer);
+    sock.destroy();
+  }
+});
+
 test('AT-3 rule 6 against the server main starts: Host, Origin, key, framing', async () => {
   const s = await startAsMain();
   const p = s.port;

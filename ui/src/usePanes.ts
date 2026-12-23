@@ -22,7 +22,7 @@ export function usePanes(): void {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'F6' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
       const from = e.target instanceof Element ? e.target : document.body;
-      if (from.closest('.xterm') || document.querySelector('[role="dialog"], [role="menu"]')) return;
+      if (from.closest('.xterm') || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
       e.preventDefault();
       const to = nextPane(names.filter((n) => document.querySelector(PANES[n])), paneOf(from), e.shiftKey);
       const root = document.querySelector<HTMLElement>(PANES[to]);

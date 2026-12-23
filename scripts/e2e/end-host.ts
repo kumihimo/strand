@@ -18,7 +18,7 @@ import { readHostFile } from '../../src/host/hostfile.ts';
 import { readJournal } from '../../src/host/journal.ts';
 import { hostDir, hostFile, journalFile } from '../../src/host/paths.ts';
 import { processesNaming } from '../../test/fixtures/processes.ts';
-import { ROOT, api, fail, launchApp, quitApp, run, sandbox, until, type Launched, type Sandbox } from './sandbox.ts';
+import { ROOT, answerQuestions, api, fail, launchApp, quitApp, run, sandbox, until, type Launched, type Sandbox } from './sandbox.ts';
 
 const win = process.platform === 'win32';
 const WANT_PROMPT = 'End 2 sessions? Each Claude session is asked to stop, and anything still running after 10 s is killed.';
@@ -126,10 +126,7 @@ async function main(): Promise<void> {
     ok('the Sessions menu reads "Session host: 2 running"');
 
     let prompt: string | undefined;
-    page.once('dialog', (d) => {
-      prompt = d.message();
-      void d.accept();
-    });
+    answerQuestions(page, () => true, (words) => (prompt = words));
     const asked = Date.now();
     await menu.getByRole('menuitem', { name: 'End host' }).click();
     await until('the End host confirm', 10_000, () => prompt);

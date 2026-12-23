@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import type { Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import type { Ctx } from '../cli/ctx.ts';
 import { repoDirFor } from '../cli/commands/work.ts';
@@ -35,7 +36,12 @@ export type AppServerOptions = {
   hostEnv?: NodeJS.ProcessEnv;
   /** Runs bd to create a fresh install's tracker; defaults to the bundled bd. */
   bd?: BdRun;
+  /** How long a close waits for requests to finish; defaults to {@link CLOSE_MS}. */
+  closeMs?: number;
 };
+
+/** How long a close waits for the requests it finds. Then it cuts them off, so an app that quits always ends. */
+const CLOSE_MS = 5_000;
 
 export type AppServer = { port: number; close: () => Promise<void> };
 
@@ -107,7 +113,19 @@ export async function startAppServer(o: AppServerOptions): Promise<AppServer> {
   const model = new Model(ctx);
   const queue = cockpitQueue(ctx, terminals, model);
   const allowedHosts: string[] = [];
-  const app = await createServer({ ctx, token: o.token, uiDir: o.uiDir, allowedHosts, model, terminals, queue });
+  const busy = new Set<unknown>();
+  const app = await createServer({ ctx, token: o.token, uiDir: o.uiDir, allowedHosts, model, terminals, queue, busy });
+  // For close: every connection, and every request that is still on its way in or out.
+  const sockets = new Set<Socket>();
+  let open = 0;
+  app.server.on('connection', (s: Socket) => {
+    sockets.add(s);
+    s.once('close', () => sockets.delete(s));
+  });
+  app.server.on('request', (_req, res) => {
+    open++;
+    res.once('close', () => open--);
+  });
   let closed: Promise<void> | undefined;
   const close = () => {
     closed ??= (async () => {
@@ -116,7 +134,13 @@ export async function startAppServer(o: AppServerOptions): Promise<AppServer> {
       terminals.close();
       // Open WebSockets would hold the port: close them with the server.
       for (const c of app.websocketServer?.clients ?? []) c.terminate();
-      await app.close();
+      const done = app.close();
+      // It takes no new connection now, but it would wait for each one that is open: a request in flight keeps its
+      // connection alive after the answer, and Chromium opens spare connections that ask nothing.
+      const end = Date.now() + (o.closeMs ?? CLOSE_MS);
+      while ((open > 0 || busy.size > 0) && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+      for (const s of sockets) s.destroy();
+      await done;
     })();
     return closed;
   };

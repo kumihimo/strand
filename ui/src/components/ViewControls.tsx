@@ -17,10 +17,12 @@ import {
 } from '../lib/filter.ts';
 import { stageLabel } from '../lib/format.ts';
 import { epicColour } from '../lib/lanes.ts';
+import { Nothing } from './Notice.tsx';
 import { Button } from './ui/button.tsx';
 import { Checkbox } from './ui/checkbox.tsx';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger } from './ui/dropdown-menu.tsx';
 import { Input } from './ui/input.tsx';
+import { Label } from './ui/label.tsx';
 import { NativeSelect, NativeSelectOption } from './ui/native-select.tsx';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover.tsx';
 
@@ -57,8 +59,8 @@ const SORT_LABELS: Record<SortKey, string> = {
 
 type ListKey = 'status' | 'stage' | 'type' | 'repo' | 'label';
 
-const fieldLabel = 'text-xs uppercase tracking-wide text-muted-foreground';
-const checkLabel = 'inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground';
+const fieldLabel = 'gap-1 text-xs text-muted-foreground';
+const checkLabel = 'cursor-pointer gap-1 text-xs font-normal text-muted-foreground';
 
 type GroupProps = {
   label: string;
@@ -80,7 +82,7 @@ function Group({ label, values, choices, onToggle }: GroupProps) {
       </DropdownMenuTrigger>
       <DropdownMenuContent className="max-h-[50vh] w-auto min-w-40" aria-label={label}>
         <DropdownMenuLabel className="sr-only">{label}</DropdownMenuLabel>
-        {choices.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">Nothing to choose</p>}
+        {choices.length === 0 && <Nothing className="px-2 py-1">Nothing to choose</Nothing>}
         {choices.map((c) => (
           <DropdownMenuCheckboxItem key={c.value} checked={values.includes(c.value)} onCheckedChange={() => onToggle(c.value)} onSelect={(e) => e.preventDefault()}>
             {c.text}
@@ -107,9 +109,9 @@ export function ViewControls({ view, options, onChange, onClear, sortKeys = SORT
   );
   const plain = (xs: string[]) => xs.map((t) => ({ value: t, text: t }));
   const check = (on: boolean, label: string, onToggle: (v: boolean) => void, active = false) => (
-    <label className={cn(checkLabel, active && on && 'font-semibold text-foreground')}>
+    <Label className={cn(checkLabel, active && on && 'font-semibold text-foreground')}>
       <Checkbox checked={on} onCheckedChange={(v) => onToggle(v === true)} /> {label}
-    </label>
+    </Label>
   );
 
   const rest = (
@@ -121,10 +123,10 @@ export function ViewControls({ view, options, onChange, onClear, sortKeys = SORT
       {group('Label', 'label', plain(options.labels))}
       {showEpic && (
         <>
-          <label className={cn(fieldLabel, 'inline-flex items-center gap-1')} htmlFor={`${id}-epic`}>
+          <Label className={fieldLabel} htmlFor={`${id}-epic`}>
             {view.epic && view.epic !== NO_EPIC && <span aria-hidden="true" className="inline-block size-2.5 rounded-full" style={{ background: epicColour(view.epic) }} />}
             Epic
-          </label>
+          </Label>
           <NativeSelect size="sm" id={`${id}-epic`} value={view.epic ?? ''} onChange={(e) => set(e.target.value ? { epic: e.target.value } : { epic: undefined })}>
             <NativeSelectOption value="">Any epic</NativeSelectOption>
             <NativeSelectOption value={NO_EPIC}>No epic</NativeSelectOption>
@@ -138,9 +140,9 @@ export function ViewControls({ view, options, onChange, onClear, sortKeys = SORT
       )}
       {showMilestone && (
         <>
-          <label className={fieldLabel} htmlFor={`${id}-milestone`}>
+          <Label className={fieldLabel} htmlFor={`${id}-milestone`}>
             Milestone
-          </label>
+          </Label>
           <NativeSelect size="sm" id={`${id}-milestone`} value={view.milestone ?? ''} onChange={(e) => set(e.target.value ? { milestone: e.target.value } : { milestone: undefined })}>
             <NativeSelectOption value="">Any milestone</NativeSelectOption>
             <NativeSelectOption value={NO_MILESTONE}>No milestone</NativeSelectOption>
@@ -163,9 +165,9 @@ export function ViewControls({ view, options, onChange, onClear, sortKeys = SORT
   return (
     <div className={cn('vtools @container border-b bg-card text-xs [main>section>&]:rounded-lg [main>section>&]:border', compact && 'compact')} role="group" aria-label="Sort and filter">
       <div className="vrow">
-        <label className={fieldLabel} htmlFor={`${id}-sort`}>
+        <Label className={fieldLabel} htmlFor={`${id}-sort`}>
           Sort
-        </label>
+        </Label>
         <NativeSelect size="sm" id={`${id}-sort`} value={view.sort} onChange={(e) => set({ sort: e.target.value as SortKey })}>
           {sortKeys.map((k) => (
             <NativeSelectOption key={k} value={k}>{SORT_LABELS[k]}</NativeSelectOption>

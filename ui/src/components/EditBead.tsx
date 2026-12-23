@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { cn } from 'cn';
 import { ChevronRightIcon } from 'lucide-react';
 import type { BeadDetail, Epic } from '../../../src/cockpit/model.ts';
@@ -26,13 +26,17 @@ import {
   type EditProblems,
 } from '../lib/detail.ts';
 import { ACCEPTANCE_PLACEHOLDER, ALL_TYPES, DESCRIPTION_PLACEHOLDER, NO_PARENT_OPTION, PRIORITIES, TYPE_GROUPS } from '../lib/views.ts';
-import { FieldError, FieldLabel, fieldGap } from './form.tsx';
 import { MilestonePicker } from './MilestonePicker.tsx';
 import { RepoPicker } from './NewBead.tsx';
+import { Alert, AlertDescription } from './ui/alert.tsx';
 import { Button } from './ui/button.tsx';
+import { useDirty } from '../useDirty.ts';
+import { LONG_FORM, LONG_FORM_BODY } from '../lib/look.ts';
+import { focusField, showFocused } from '../fieldInView.ts';
 import { useDiscard } from './useDiscard.tsx';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible.tsx';
 import { DialogFooter } from './ui/dialog.tsx';
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from './ui/field.tsx';
 import { Input } from './ui/input.tsx';
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from './ui/native-select.tsx';
 import { PaneEdge } from './PaneEdge.tsx';
@@ -50,7 +54,7 @@ export type EditOutcome = {
   approved?: boolean;
 };
 
-type Field = keyof EditProblems;
+type FieldKey = keyof EditProblems;
 type P = {
   /** The bead as the page has it now. It is replaced by each background refresh; the form keeps its own base. */
   d: BeadDetail;
@@ -62,7 +66,7 @@ type P = {
 const messageOf = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
 
 /** Which field a server 400 belongs to; undefined means the form as a whole. */
-function serverField(message: string): Field | undefined {
+function serverField(message: string): FieldKey | undefined {
   if (message.startsWith('title')) return 'title';
   if (message.startsWith('description')) return 'description';
   if (message.startsWith('needs a parent') || message.startsWith('invalid parent')) return 'parent';
@@ -77,7 +81,7 @@ const preBox = 'my-1 max-h-[180px] overflow-auto whitespace-pre-wrap rounded-lg 
 /** Fixed height from `rows`, resizable by hand. */
 const area = 'field-sizing-fixed resize-y';
 
-const FIELD_ORDER: Field[] = ['title', 'description', 'acceptance', 'type', 'parent', 'repos'];
+const FIELD_ORDER: FieldKey[] = ['title', 'description', 'acceptance', 'type', 'parent', 'repos'];
 
 const shown = (c: ConflictField['theirs'], field: DraftField): string => {
   if (field === 'priority') return PRIORITIES.find(([n]) => n === c)?.[1] ?? String(c);
@@ -191,14 +195,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
   // Only after approval are prose lines dropped on save; before it the text is stored as typed.
   const prose = approved && touchedCriteria && hasProseLines(base.acceptance);
   const dirty = Object.keys(draftChanges(base, draft)).length > 0;
-  const dirtyRef = useRef(onDirty);
-  dirtyRef.current = onDirty;
-  useLayoutEffect(() => {
-    dirtyRef.current?.(dirty);
-  }, [dirty]);
-  useLayoutEffect(() => () => dirtyRef.current?.(false), []);
-
-  const focusField = (k: Field) => document.getElementById(`eb-${k}`)?.focus();
+  useDirty(dirty, onDirty);
 
   const finish = (outcome: EditOutcome) => {
     setBusy(false);
@@ -211,7 +208,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
     const first = FIELD_ORDER.find((k) => problems[k]);
     if (first) {
       setErrors(problems);
-      focusField(first);
+      focusField(`eb-${first}`);
       return;
     }
     const changes = draftChanges(base, draft);
@@ -263,7 +260,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
         const k = err instanceof ApiError && err.status === 400 ? serverField(msg) : undefined;
         if (k) {
           setErrors((e) => ({ ...e, [k]: msg }));
-          focusField(k);
+          focusField(`eb-${k}`);
         } else setFormError(msg);
       },
     );
@@ -294,8 +291,8 @@ export function EditBead({ d, onClose, onDirty }: P) {
   };
   const keepMine = (c: ConflictField) => setConflicts((cs) => cs.filter((x) => x.field !== c.field));
 
-  const err = (k: Field) => (errors[k] ? <FieldError id={`eb-${k}-err`} alert>{errors[k]}</FieldError> : null);
-  const aria = (k: Field, extra?: string) => ({
+  const err = (k: FieldKey) => (errors[k] ? <FieldError id={`eb-${k}-err`}>{errors[k]}</FieldError> : null);
+  const aria = (k: FieldKey, extra?: string) => ({
     'aria-invalid': !!errors[k],
     'aria-describedby': [errors[k] ? `eb-${k}-err` : '', extra ?? ''].filter(Boolean).join(' ') || undefined,
   });
@@ -308,7 +305,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
     <Sheet open onOpenChange={(o) => !o && !busyRef.current && discard.leave()}>
       <SheetContent
         side="right"
-        className="gap-0 overflow-auto p-4 data-[side=right]:w-(--pane-size) data-[side=right]:sm:max-w-none"
+        className="gap-0 overflow-clip p-4 data-[side=right]:w-(--pane-size) data-[side=right]:sm:max-w-none"
         aria-describedby={undefined}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
@@ -316,7 +313,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
         }}
         onEscapeKeyDown={(e) => {
           e.preventDefault();
-          if (!busyRef.current) discard.escape();
+          if (!busyRef.current) discard.leave();
         }}
         // The draft is not lost to a stray click: only the X, Cancel, Esc and the buttons close the sheet.
         onInteractOutside={(e) => e.preventDefault()}
@@ -324,154 +321,171 @@ export function EditBead({ d, onClose, onDirty }: P) {
         <div className="sheetedge">
           <PaneEdge edge="edit" sheet />
         </div>
-    <SheetTitle className="mb-3 text-base">Edit <span className="font-mono">{base.id}</span></SheetTitle>
-    <form
-      onSubmit={onSubmit}
-      onFocus={discard.onFocus}
-      noValidate aria-busy={busy} aria-label={`Edit ${base.id}`}>
-      {(notice || conflicts.length > 0) && (
-        <div className="mb-2.5 rounded-lg border border-warning px-2.5 py-2" role="alert">
-          {staleLines(notice?.taken ?? []).map((l) => <p key={l} className="mb-1">{l}</p>)}
-          {conflicts.map((c) => {
-            const label = FIELD_LABEL[c.field];
-            const dropped = c.field === 'acceptance' ? droppedCriteria(String(c.mine), String(c.theirs)) : [];
-            return (
-              <div key={c.field} className="mt-1.5 border-t pt-1.5">
-                <p className="mb-1">{conflictSentence(c.field)}</p>
-                <Collapsible defaultOpen>
-                  <CollapsibleTrigger asChild>
-                    <Button type="button" variant="ghost" size="xs" className="group/newer -ml-2">
-                      <ChevronRightIcon aria-hidden="true" className="transition-transform group-data-[state=open]/newer:rotate-90" />
-                      Newer {label}
-                    </Button>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <pre className={preBox}>{shown(c.theirs, c.field)}</pre>
-                  </CollapsibleContent>
-                </Collapsible>
-                <div className={actions}>
-                  <Button type="button" onClick={() => useTheirs(c)}>Use the newer {label}</Button>
-                  <Button type="button" variant="outline" onClick={() => keepMine(c)}>Keep mine</Button>
-                </div>
-                {dropped.length > 0 && (
-                  <div className="text-muted-foreground">
-                    <p className="mb-1">Keep mine removes {dropped.length} {dropped.length === 1 ? 'criterion' : 'criteria'} the newer version has:</p>
-                    <pre className={preBox}>{dropped.join('\n')}</pre>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-          <div className={actions}>
-            {newest && <Button type="button" variant="outline" onClick={loadNewer}>Load the newer version</Button>}
-            {conflicts.length === 0 && <Button type="button" variant="outline" onClick={() => setNotice(undefined)}>Dismiss</Button>}
-          </div>
-        </div>
-      )}
-
-      <FieldLabel htmlFor="eb-title">Title</FieldLabel>
-      <Input id="eb-title" ref={titleRef} className={fieldGap} value={draft.title} onChange={(e) => set('title', e.target.value)} {...aria('title')} />
-      {err('title')}
-
-      <FieldLabel htmlFor="eb-description">Description</FieldLabel>
-      <Textarea
-        id="eb-description"
-        className={cn(area, fieldGap)}
-        value={draft.description}
-        onChange={(e) => set('description', e.target.value)}
-        rows={3}
-        placeholder={DESCRIPTION_PLACEHOLDER}
-        {...aria('description')}
-      />
-      {err('description')}
-
-      <FieldLabel htmlFor="eb-acceptance">
-        Acceptance criteria <span className="normal-case">{approved ? '(one per line, each names its check)' : '(free text until the spec is approved)'}</span>
-      </FieldLabel>
-      <Textarea
-        id="eb-acceptance"
-        className={cn(area, 'font-mono text-xs md:text-xs')}
-        value={draft.acceptance}
-        onChange={(e) => set('acceptance', e.target.value)}
-        rows={5}
-        spellCheck={false}
-        placeholder={ACCEPTANCE_PLACEHOLDER}
-        {...aria('acceptance', 'eb-acceptance-note')}
-      />
-      {err('acceptance')}
-      <p id="eb-acceptance-note" className={cn('mt-1 text-xs text-muted-foreground', fieldGap)}>
-        Ticks and evidence stay on a criterion whose text and check are unchanged. A changed criterion is unticked.
-        {!approved && ' Approve spec needs every line in the form shown.'}
-      </p>
-      {prose && <p className={cn('text-xs text-warning', fieldGap)}>Lines that are not criteria will be removed when you save.</p>}
-
-      <FieldLabel htmlFor="eb-design">Spec body <span className="normal-case">({base.specFormat})</span></FieldLabel>
-      <Textarea id="eb-design" className={cn(area, 'font-mono text-xs md:text-xs', fieldGap)} value={draft.design} onChange={(e) => set('design', e.target.value)} rows={8} />
-
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <div className={fieldGap}>
-          <FieldLabel htmlFor="eb-type">Type</FieldLabel>
-          <NativeSelect className="w-full" id="eb-type" value={draft.type} onChange={(e) => set('type', e.target.value)} {...aria('type')}>
-            {!ALL_TYPES.includes(draft.type) && <NativeSelectOption value={draft.type}>{draft.type}</NativeSelectOption>}
-            {TYPE_GROUPS.map(([group, types]) => (
-              <NativeSelectOptGroup key={group} label={group}>
-                {types.map((t) => <NativeSelectOption key={t} value={t}>{t}</NativeSelectOption>)}
-              </NativeSelectOptGroup>
-            ))}
-          </NativeSelect>
-          {err('type')}
-        </div>
-        <div className={fieldGap}>
-          <FieldLabel htmlFor="eb-priority">Priority</FieldLabel>
-          <NativeSelect className="w-full" id="eb-priority" value={draft.priority} onChange={(e) => set('priority', Number(e.target.value))}>
-            {PRIORITIES.map(([n, label]) => <NativeSelectOption key={n} value={n}>{label}</NativeSelectOption>)}
-          </NativeSelect>
-        </div>
-        <div className={fieldGap}>
-          <FieldLabel htmlFor="eb-parent">Parent epic {draft.type === 'epic' && <span className="normal-case">(none for an epic)</span>}</FieldLabel>
-          <NativeSelect className="w-full" id="eb-parent" value={draft.parent} onChange={(e) => set('parent', e.target.value)} {...aria('parent')}>
-            <NativeSelectOption value="">{NO_PARENT_OPTION}</NativeSelectOption>
-            {!hasParentOption && <NativeSelectOption value={currentParent}>{currentParent}</NativeSelectOption>}
-            {parents.map((e) => (
-              <NativeSelectOption key={e.id} value={e.id}>{e.id} {e.title}</NativeSelectOption>
-            ))}
-          </NativeSelect>
-          {err('parent')}
-        </div>
-      </div>
-
-      <FieldLabel id="eb-repos-lbl" htmlFor="eb-repos">Repos <span className="normal-case">(first ticked is the primary)</span></FieldLabel>
-      <RepoPicker id="eb-repos" value={draft.repos} onChange={(r) => set('repos', r)} error={errors.repos} />
-
-      <div className={cn(fieldGap, 'mt-2')}>
-        <FieldLabel htmlFor="eb-milestone">Milestone</FieldLabel>
-        <MilestonePicker id="eb-milestone" value={draft.milestone} onChange={(m) => set('milestone', m)} />
-      </div>
-
-      {formError && <FieldError alert>{formError}</FieldError>}
-
-      {discard.prompt}
-
-      {blocked && <p id="eb-blocked" className="text-warning">{blocked}</p>}
-      {!blocked && approve.reason && base.stage === 'specify' && <p id="eb-approve-why" className="text-muted-foreground">{approve.reason}</p>}
-      {/* From the bead as the page has it now, not as the form opened. */}
-      {approve.enabled && d.wipWarning && <p className="text-warning" role="status">{d.wipWarning}</p>}
-      <DialogFooter className="mt-3 rounded-none">
-        <Button type="button" variant="outline" disabled={busy} onClick={discard.leave}>Cancel</Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy || !approve.enabled || !!blocked}
-          aria-describedby={blocked ? 'eb-blocked' : approve.reason ? 'eb-approve-why' : undefined}
-          onClick={() => submit(true)}
+        <SheetTitle className="mb-3 text-base">Edit <span className="font-mono">{base.id}</span></SheetTitle>
+        <form
+          onSubmit={onSubmit}
+          onFocus={discard.onFocus}
+          noValidate
+          aria-busy={busy}
+          aria-label={`Edit ${base.id}`}
+          className={LONG_FORM}
         >
-          Save and approve
-        </Button>
-        <Button type="submit" disabled={busy || !!blocked} aria-describedby={blocked ? 'eb-blocked' : undefined}>
-          {busy ? 'Saving…' : 'Save'}
-        </Button>
-      </DialogFooter>
-    </form>
+          <div className={LONG_FORM_BODY} data-form-body onFocus={showFocused}>
+            {(notice || conflicts.length > 0) && (
+              <Alert className="mb-4 border-warning">
+                <AlertDescription className="text-foreground">
+                  {staleLines(notice?.taken ?? []).map((l) => <p key={l} className="mb-1">{l}</p>)}
+                  {conflicts.map((c) => {
+                    const label = FIELD_LABEL[c.field];
+                    const dropped = c.field === 'acceptance' ? droppedCriteria(String(c.mine), String(c.theirs)) : [];
+                    return (
+                      <div key={c.field} className="mt-1.5 border-t pt-1.5">
+                        <p className="mb-1">{conflictSentence(c.field)}</p>
+                        <Collapsible defaultOpen>
+                          <CollapsibleTrigger asChild>
+                            <Button type="button" variant="ghost" size="xs" className="group/newer -ml-2">
+                              <ChevronRightIcon aria-hidden="true" className="transition-transform group-data-[state=open]/newer:rotate-90" />
+                              Newer {label}
+                            </Button>
+                          </CollapsibleTrigger>
+                          <CollapsibleContent>
+                            <pre className={preBox}>{shown(c.theirs, c.field)}</pre>
+                          </CollapsibleContent>
+                        </Collapsible>
+                        <div className={actions}>
+                          <Button type="button" onClick={() => useTheirs(c)}>Use the newer {label}</Button>
+                          <Button type="button" variant="outline" onClick={() => keepMine(c)}>Keep mine</Button>
+                        </div>
+                        {dropped.length > 0 && (
+                          <div className="text-muted-foreground">
+                            <p className="mb-1">Keep mine removes {dropped.length} {dropped.length === 1 ? 'criterion' : 'criteria'} the newer version has:</p>
+                            <pre className={preBox}>{dropped.join('\n')}</pre>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <div className={actions}>
+                    {newest && <Button type="button" variant="outline" onClick={loadNewer}>Load the newer version</Button>}
+                    {conflicts.length === 0 && <Button type="button" variant="outline" onClick={() => setNotice(undefined)}>Dismiss</Button>}
+                  </div>
+                </AlertDescription>
+              </Alert>
+            )}
+
+            <FieldGroup className="gap-3">
+              <Field>
+                <FieldLabel htmlFor="eb-title">Title</FieldLabel>
+                <Input id="eb-title" ref={titleRef} value={draft.title} onChange={(e) => set('title', e.target.value)} {...aria('title')} />
+                {err('title')}
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="eb-description">Description</FieldLabel>
+                <Textarea
+                  id="eb-description"
+                  className={area}
+                  value={draft.description}
+                  onChange={(e) => set('description', e.target.value)}
+                  rows={3}
+                  placeholder={DESCRIPTION_PLACEHOLDER}
+                  {...aria('description')}
+                />
+                {err('description')}
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="eb-acceptance">Acceptance criteria {approved ? '(one per line, each names its check)' : '(free text until the spec is approved)'}</FieldLabel>
+                <Textarea
+                  id="eb-acceptance"
+                  className={cn(area, 'font-mono text-xs md:text-xs')}
+                  value={draft.acceptance}
+                  onChange={(e) => set('acceptance', e.target.value)}
+                  rows={5}
+                  spellCheck={false}
+                  placeholder={ACCEPTANCE_PLACEHOLDER}
+                  {...aria('acceptance', 'eb-acceptance-note')}
+                />
+                {err('acceptance')}
+                <FieldDescription id="eb-acceptance-note">
+                  Ticks and evidence stay on a criterion whose text and check are unchanged. A changed criterion is unticked.
+                  {!approved && ' Approve spec needs every line in the form shown.'}
+                </FieldDescription>
+                {prose && <FieldDescription className="text-warning">Lines that are not criteria will be removed when you save.</FieldDescription>}
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="eb-design">Spec body ({base.specFormat})</FieldLabel>
+                <Textarea id="eb-design" className={cn(area, 'font-mono text-xs md:text-xs')} value={draft.design} onChange={(e) => set('design', e.target.value)} rows={8} />
+              </Field>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <Field>
+                  <FieldLabel htmlFor="eb-type">Type</FieldLabel>
+                  <NativeSelect className="w-full" id="eb-type" value={draft.type} onChange={(e) => set('type', e.target.value)} {...aria('type')}>
+                    {!ALL_TYPES.includes(draft.type) && <NativeSelectOption value={draft.type}>{draft.type}</NativeSelectOption>}
+                    {TYPE_GROUPS.map(([group, types]) => (
+                      <NativeSelectOptGroup key={group} label={group}>
+                        {types.map((t) => <NativeSelectOption key={t} value={t}>{t}</NativeSelectOption>)}
+                      </NativeSelectOptGroup>
+                    ))}
+                  </NativeSelect>
+                  {err('type')}
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="eb-priority">Priority</FieldLabel>
+                  <NativeSelect className="w-full" id="eb-priority" value={draft.priority} onChange={(e) => set('priority', Number(e.target.value))}>
+                    {PRIORITIES.map(([n, label]) => <NativeSelectOption key={n} value={n}>{label}</NativeSelectOption>)}
+                  </NativeSelect>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="eb-parent">Parent epic {draft.type === 'epic' && '(none for an epic)'}</FieldLabel>
+                  <NativeSelect className="w-full" id="eb-parent" value={draft.parent} onChange={(e) => set('parent', e.target.value)} {...aria('parent')}>
+                    <NativeSelectOption value="">{NO_PARENT_OPTION}</NativeSelectOption>
+                    {!hasParentOption && <NativeSelectOption value={currentParent}>{currentParent}</NativeSelectOption>}
+                    {parents.map((e) => (
+                      <NativeSelectOption key={e.id} value={e.id}>{e.id} {e.title}</NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                  {err('parent')}
+                </Field>
+              </div>
+
+              <Field>
+                <FieldLabel id="eb-repos-lbl" htmlFor="eb-repos">Repos (first ticked is the primary)</FieldLabel>
+                <RepoPicker id="eb-repos" value={draft.repos} onChange={(r) => set('repos', r)} error={errors.repos} />
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="eb-milestone">Milestone</FieldLabel>
+                <MilestonePicker id="eb-milestone" value={draft.milestone} onChange={(m) => set('milestone', m)} />
+              </Field>
+            </FieldGroup>
+          </div>
+          {/* By the buttons, in view wherever the form is scrolled. */}
+          <div className="mt-3 flex max-h-[20vh] flex-none flex-col gap-1 overflow-auto empty:hidden">
+            {formError && <FieldError>{formError}</FieldError>}
+            {blocked && <FieldDescription id="eb-blocked" className="text-warning">{blocked}</FieldDescription>}
+            {!blocked && approve.reason && base.stage === 'specify' && <FieldDescription id="eb-approve-why">{approve.reason}</FieldDescription>}
+            {/* From the bead as the page has it now, not as the form opened. */}
+            {approve.enabled && d.wipWarning && <FieldDescription className="text-warning" role="status">{d.wipWarning}</FieldDescription>}
+          </div>
+          <DialogFooter className="mt-3 flex-none rounded-none">
+            <Button type="button" variant="outline" disabled={busy} onClick={discard.leave}>Cancel</Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || !approve.enabled || !!blocked}
+              aria-describedby={blocked ? 'eb-blocked' : approve.reason ? 'eb-approve-why' : undefined}
+              onClick={() => submit(true)}
+            >
+              Save and approve
+            </Button>
+            <Button type="submit" disabled={busy || !!blocked} aria-describedby={blocked ? 'eb-blocked' : undefined}>
+              {busy ? 'Saving…' : 'Save'}
+            </Button>
+          </DialogFooter>
+        </form>
       </SheetContent>
     </Sheet>
   );

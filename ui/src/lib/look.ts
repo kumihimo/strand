@@ -1,0 +1,15 @@
+// Classes for shadcn's parts that are used in more than one place. The copies in components/ui stay as the CLI writes them.
+
+/**
+ * The button of a question that ends or deletes something. shadcn's own is red text on a light red, under the 4.5 to 1
+ * that text needs. This is the look of our solid red badge. Important, because the button of an alert dialog puts these
+ * classes beside its own and does not merge them.
+ */
+export const DANGER = 'bg-destructive! text-background! hover:bg-destructive/90!';
+
+/** A dialog's edge is a shadow, which Windows' contrast themes drop. There it gets a border. */
+export const FORCED_EDGE = 'forced-colors:border';
+
+/** A form longer than its dialog or sheet: the body scrolls, and what is before and after it (title, buttons) stays. */
+export const LONG_FORM = 'flex min-h-0 flex-1 flex-col';
+export const LONG_FORM_BODY = 'relative -mx-4 min-h-0 flex-1 overflow-auto px-4 pb-1';

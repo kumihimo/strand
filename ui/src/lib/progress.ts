@@ -26,6 +26,8 @@ export const epicEmptyText = (e: Pick<Epic, 'subEpics'>): string => (e.subEpics 
  */
 const OUTLINE = 'ring-1 ring-inset ring-muted-foreground';
 export const DONE_PART = 'h-2.5 bg-foreground';
+/** The same, for shadcn's Progress, whose filled part takes no class of its own. */
+export const DONE_FILL = 'h-2.5 *:data-[slot=progress-indicator]:bg-foreground';
 export const OPEN_PART = `h-2.5 ${OUTLINE}`;
 export const STATE_STRIPS: Record<Exclude<SegmentKey, 'closed'>, string> = {
   inProgress: 'h-0.75 bg-info',

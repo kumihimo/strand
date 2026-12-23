@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { ChevronDownIcon } from 'lucide-react';
-import { endHost, getHost, killHost, type HostState, type TerminalList } from '../api.ts';
+import { endHost, getHost, getTerminals, killHost, type HostState, type TerminalList } from '../api.ts';
 import { chatName } from '../../../src/core/chats.ts';
 import { endPrompt, hostLine, KILL_PROMPT } from '../lib/host.ts';
+import { ask } from './Ask.tsx';
+import { Notice } from './Notice.tsx';
 import { sessionRows, type SessionRow } from '../lib/terminal.ts';
 import { Button } from './ui/button.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu.tsx';
@@ -89,9 +91,25 @@ export function SessionsMenu({ list, failed, cards, onOpen, onOpenChat, buttonRe
   const showRows = (live.length > 0 || ended.length > 0) && list?.available;
 
   /** End host: the host ends its sessions and exits; a host that does not answer is killed with its tree. */
-  const endTheHost = () => {
+  const endTheHost = async () => {
     const hung = notAnswering !== undefined;
-    if (!window.confirm(hung ? KILL_PROMPT : endPrompt(live.length))) return;
+    /** Running now. The list on screen can be a poll old. */
+    const running = async () => {
+      const now = await getTerminals().catch(() => list);
+      return new Set(sessionRows(now?.terminals ?? [], cards, Date.now()).live.map((r) => r.terminalId));
+    };
+    if (hung) {
+      if (!(await ask(KILL_PROMPT))) return;
+    } else {
+      // A session that started while it was asked: Yes was not for that one, so ask again.
+      let said: Set<string>;
+      let now = await running();
+      do {
+        said = now;
+        if (!(await ask(endPrompt(said.size)))) return;
+        now = await running();
+      } while ([...now].some((id) => !said.has(id)));
+    }
     setEnding(true);
     setEndError(undefined);
     const done = hung ? killHost().then((r) => r.killed) : endHost().then(() => true);
@@ -139,7 +157,7 @@ export function SessionsMenu({ list, failed, cards, onOpen, onOpenChat, buttonRe
               onSelect={(e) => {
                 // Stay open, so the outcome shows here.
                 e.preventDefault();
-                endTheHost();
+                void endTheHost();
               }}
             >
               {ending ? 'Ending the host…' : 'End host'}
@@ -147,7 +165,7 @@ export function SessionsMenu({ list, failed, cards, onOpen, onOpenChat, buttonRe
             <DropdownMenuSeparator />
           </>
         )}
-        {endError && <p className="px-2 py-1.5 text-xs text-destructive">{endError}</p>}
+        {endError && <Notice kind="error" className="my-1">{endError}</Notice>}
         {note && <p className="px-2 py-1.5 text-xs text-muted-foreground">{note}</p>}
         {showRows && (
           <>

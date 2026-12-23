@@ -17,7 +17,7 @@ import type { Page } from 'playwright-core';
 import { LEAVE_DRAFT } from '../../ui/src/lib/route.ts';
 import { readHostFile } from '../../src/host/hostfile.ts';
 import { hostDir, hostFile } from '../../src/host/paths.ts';
-import { ROOT, api, expectWindowFit, fail, launchApp, quitApp, run, sandbox, standIn, stopHost, until, type Launched } from './sandbox.ts';
+import { ROOT, answerQuestions, api, expectWindowFit, fail, launchApp, quitApp, run, sandbox, standIn, stopHost, until, wordsOf, type Launched } from './sandbox.ts';
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 640, height: 800 };
@@ -215,7 +215,7 @@ async function checkDetails(c: Ctx): Promise<void> {
     const asks = async (what: string, field: ReturnType<Page['locator']>, text: string) => {
       await close.click();
       await page.waitForTimeout(300);
-      expectOne(dialogs, what);
+      await expectOne(dialogs, what);
       if ((await field.inputValue()) !== text) fail(`${what}: No lost the text`);
     };
     await page.getByRole('tab', { name: 'Criteria' }).click();
@@ -226,8 +226,15 @@ async function checkDetails(c: Ctx): Promise<void> {
     await page.getByRole('tab', { name: 'Spec', exact: true }).click();
     await page.getByRole('tab', { name: 'Criteria' }).click();
     if ((await note.inputValue()) !== 'Please split it' || dialogs.length) fail('a look at the spec lost the note, or asked');
+    // Cancel in the form asks too. The helper answers every question: a press here as well would race with it.
+    answer(true);
     await page.locator('form', { has: note }).getByRole('button', { name: 'Cancel' }).click();
-    await page.getByRole('button', { name: 'Discard' }).click(); // Cancel asks too, in the form
+    await note.waitFor({ state: 'detached', timeout: 5_000 });
+    // The note goes at the press; the helper reports the question a moment later.
+    await until('the question of Cancel', 5_000, () => dialogs.length || undefined);
+    await page.waitForTimeout(300);
+    if (dialogs.splice(0).length !== 1) fail('Cancel with a note did not ask once');
+    answer(false);
     await page.getByRole('tab', { name: 'Activity' }).click();
     const comment = page.getByLabel('Comment', { exact: true });
     await comment.fill('Half a thought');
@@ -237,7 +244,7 @@ async function checkDetails(c: Ctx): Promise<void> {
     if ((await comment.inputValue()) !== 'Half a thought' || dialogs.length) fail('another tab lost the comment, or asked');
     await page.locator(`main [data-bead-id="${blocked}"]`).click();
     await page.waitForTimeout(300);
-    expectOne(dialogs, 'another bead with a comment');
+    await expectOne(dialogs, 'another bead with a comment');
     await comment.fill('');
     // The guard knows at once: typing and closing in the same task asks too.
     await comment.evaluate((el) => {
@@ -246,7 +253,7 @@ async function checkDetails(c: Ctx): Promise<void> {
       queueMicrotask(() => document.querySelector<HTMLElement>('button[aria-label="Close the bead"]')!.click());
     });
     await page.waitForTimeout(300);
-    expectOne(dialogs, 'typing and closing at once');
+    await expectOne(dialogs, 'typing and closing at once');
     await comment.fill('');
     await close.click();
     await drawer(page, specify).waitFor({ state: 'detached', timeout: 5_000 });
@@ -263,8 +270,9 @@ async function checkDetails(c: Ctx): Promise<void> {
     await page.getByLabel('Comment', { exact: true }).fill('Half a thought');
     const before = await ahead();
     await page.getByRole('button', { name: 'Close the bead' }).click();
-    await page.waitForTimeout(300);
+    await until('the question', 5_000, () => dialogs.length || undefined);
     await page.locator(`main [data-bead-id="${blocked}"]`).click();
+    await until('the second question', 5_000, () => dialogs.length > 1 || undefined);
     await page.waitForTimeout(300);
     if (dialogs.splice(0).length !== 2) fail('the two presses did not each ask once');
     if (before.length < 2 || JSON.stringify(await ahead()) !== JSON.stringify(before)) fail(`forward held ${before.join(' ')}, now ${(await ahead()).join(' ')}`);
@@ -378,9 +386,10 @@ async function checkDetails(c: Ctx): Promise<void> {
   if (failed.length) fail(`${failed.length} failed:\n${failed.join('\n')}`);
 }
 
-function expectOne(dialogs: string[], what: string): void {
+async function expectOne(dialogs: string[], what: string): Promise<void> {
+  await until('the question', 5_000, () => dialogs.length || undefined).catch(() => undefined);
   const got = dialogs.splice(0);
-  if (got.length !== 1 || got[0] !== LEAVE_DRAFT) fail(`${what}: asked ${JSON.stringify(got)}`);
+  if (got.length !== 1 || got[0] !== wordsOf(LEAVE_DRAFT)) fail(`${what}: asked ${JSON.stringify(got)}`);
 }
 
 /** Text on the terminal's screen now. */
@@ -421,12 +430,10 @@ async function main(): Promise<void> {
     let answer = false;
     page.on('dialog', (d) => {
       // The app asks about a reload in its own dialog; the browser's empty one is Playwright's view of the same.
-      if (d.type() !== 'beforeunload') dialogs.push(d.message());
       void (answer ? d.accept() : d.dismiss()).catch(() => undefined);
     });
-    const expectAsked = (what: string) => {
-      expectOne(dialogs, what);
-    };
+    answerQuestions(page, () => answer, (words) => dialogs.push(words));
+    const expectAsked = (what: string) => expectOne(dialogs, what);
     const sockets: string[] = [];
     page.on('websocket', (w) => void (w.url().includes('/api/terminals/') && sockets.push(w.url())));
 
@@ -617,7 +624,7 @@ async function main(): Promise<void> {
     const steps = await page.evaluate(() => ({ index: navigation.currentEntry!.index, length: navigation.entries().length }));
     const held = async (what: string) => {
       await expectHash(page, here, what);
-      expectAsked(what);
+      await expectAsked(what);
       if ((await title.inputValue()) !== `${was} changed`) fail(`${what}: the draft is gone`);
       const now = await page.evaluate(() => navigation.currentEntry!.index);
       if (now !== steps.index) fail(`${what}: refusing moved the history from ${steps.index} to ${now}`);
@@ -659,7 +666,7 @@ async function main(): Promise<void> {
     await drawer(page, specify).waitFor({ state: 'detached', timeout: 5_000 });
     await title.waitFor({ state: 'detached', timeout: 5_000 });
     await expectHash(page, '#/milestones', 'closing with yes');
-    expectAsked('closing with yes');
+    await expectAsked('closing with yes');
     console.log(`AT-5: closing, another bead, back and forward ask, and No keeps the draft and the history; another page keeps the draft; reload asks "${asked.join()}"`);
 
     await checkDetails({ page, dialogs, answer: (yes) => (answer = yes), epic, build, specify, blocked, milestone });

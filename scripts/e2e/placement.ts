@@ -7,7 +7,7 @@
  * Launches the app from this checkout in a sandbox with the demo workspace seeded, opens every view, tab, pane, menu
  * and dialog at 1280 and 640 px, and measures where the controls are: test/ui-placement.test.ts checks what the source
  * can show, this what only the screen can. All that is wrong is listed, not only the first. Set STRAND_E2E_SHOTS to a
- * folder to keep screenshots, light and dark. Needs a display, bd on PATH and git. The sandbox is removed on a pass
+ * folder to keep screenshots in the three themes. Needs a display, bd on PATH and git. The sandbox is removed on a pass
  * and kept on a failure.
  */
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
@@ -32,12 +32,14 @@ function rules(): string[] {
   const name = (b: Element) => b.getAttribute('aria-label') ?? b.textContent!.trim();
   // The title bar drags the window and holds its buttons: no control over it can be pressed.
   const header = document.querySelector('.appbar');
-  const over = document.querySelector('[role="dialog"][data-state="open"]');
+  // A question lies over the form that asks it, and comes after it in the page.
+  const over = [...document.querySelectorAll('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')].at(-1);
   if (header && over) {
     if (box(over).top < box(header).bottom - 0.5) out.push(`the dialog starts ${Math.round(box(header).bottom - box(over).top)} px over the title bar`);
     if (box(over).bottom > innerHeight + 0.5) out.push('the dialog ends below the window');
   }
-  const modal = document.querySelector('[role="dialog"][data-state="open"]:is([data-slot="dialog-content"], [data-slot="sheet-content"])');
+  const modal = over?.matches('[data-slot="dialog-content"], [data-slot="sheet-content"], [data-slot="alert-dialog-content"]') ? over : undefined;
+  const question = modal?.matches('[role="alertdialog"]');
   const buttons = [...(modal ?? document).querySelectorAll<HTMLElement>('button:not([role="checkbox"])')].filter(seen);
   /** The text a sighted user reads on the button, with where it is. */
   const texts = (b: Element) => {
@@ -104,11 +106,15 @@ function rules(): string[] {
     const right = box(modal).left + modal.clientLeft + modal.clientWidth;
     const top = box(modal).top - modal.scrollTop;
     const x = [...modal.querySelectorAll('button')].find((b) => b.querySelector('.lucide-x'));
-    if (!x) out.push('no close at the top');
+    // A question is left by its buttons or Escape.
+    if (question) x && out.push('a question has an X');
+    else if (!x) out.push('no close at the top');
     else if (right - box(x).right > 14 || box(x).top - top > 14) out.push(`close is ${Math.round(right - box(x).right)} px from the right, ${Math.round(box(x).top - top)} from the top`);
-    const cancel = buttons.find((b) => name(b) === 'Cancel');
-    const foot = cancel?.closest('[data-slot="dialog-footer"]');
+    const cancel = buttons.find((b) => (question ? b.dataset.slot === 'alert-dialog-cancel' : name(b) === 'Cancel'));
+    const foot = cancel?.closest('[data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]');
     if (cancel && !foot) out.push('Cancel is not in a footer');
+    // However long the form, its buttons are in view without a scroll.
+    if (foot && (box(foot).bottom > box(modal).bottom + 1 || box(foot).top < box(modal).top)) out.push('the footer is out of view');
     if (foot) {
       const row = [...foot.querySelectorAll<HTMLElement>('button')].filter(seen);
       const last = row.at(-1)!;
@@ -133,7 +139,7 @@ function rules(): string[] {
 
 const measured = async (page: Page) => [...(await page.evaluate(rules)), ...(await windowFit(page))];
 
-/** Look at one surface at both widths: the rules, and light and dark screenshots. */
+/** Look at one surface at both widths: the rules, and screenshots in the three themes. */
 async function look(page: Page, name: string): Promise<void> {
   const dir = process.env.STRAND_E2E_SHOTS;
   for (const [size, viewport] of SIZES) {
@@ -142,12 +148,12 @@ async function look(page: Page, name: string): Promise<void> {
     note(`${name} ${size}`, await measured(page));
     if (!dir) continue;
     mkdirSync(dir, { recursive: true });
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((dark) => void document.documentElement.classList.toggle('dark', dark), theme === 'dark');
+    for (const theme of ['light', 'dark', 'contrast'] as const) {
+      await page.evaluate((t) => (document.documentElement.classList.remove('dark', 'contrast'), document.documentElement.classList.add(...({ light: [], dark: ['dark'], contrast: ['dark', 'contrast'] })[t])), theme);
       await page.waitForTimeout(250);
       await page.screenshot({ path: path.join(dir, `${name}-${size}-${theme}.png`) });
     }
-    await page.evaluate(() => void document.documentElement.classList.remove('dark'));
+    await page.evaluate(() => void document.documentElement.classList.remove('dark', 'contrast'));
   }
   await page.setViewportSize(WIDE);
   await page.waitForTimeout(250);
@@ -197,7 +203,7 @@ async function main(): Promise<void> {
     await page.setViewportSize(WIDE);
     page.on('dialog', (d) => void d.dismiss().catch(() => undefined));
     const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
-    const dialog = page.getByRole('dialog');
+    const dialog = page.getByRole('dialog').or(page.getByRole('alertdialog'));
     const go = async (hash: string) => {
       await page.evaluate((h) => void (location.hash = h), hash);
       if (hash.includes('bead=')) await page.locator('.detail .tabbar').waitFor({ timeout: 20_000 });
@@ -235,7 +241,9 @@ async function main(): Promise<void> {
           continue;
         }
         if (way === 'Cancel') await look(page, `asks-${what.toLowerCase().replaceAll(' ', '-')}`);
-        await button('Keep editing').click();
+        // By a press or by Escape, the question goes and the form stays.
+        await (way === 'X' ? escape() : button('Keep editing').click());
+        await button('Keep editing').waitFor({ state: 'detached', timeout: 5_000 });
         await page.waitForTimeout(200);
         if ((await field.inputValue()) !== 'Typed' || !(await field.evaluate((e) => e === document.activeElement))) note(what, [`${way}, Keep editing: the text or the focus is lost`]);
       }
@@ -327,7 +335,7 @@ async function main(): Promise<void> {
     await page.setViewportSize({ width: 640, height: 420 });
     await page.waitForTimeout(250);
     note('dialog-new-bead short', await measured(page));
-    await dialog.evaluate((e) => void (e.scrollTop = e.scrollHeight));
+    await dialog.locator('[data-form-body]').evaluate((e) => void (e.scrollTop = e.scrollHeight));
     await look(page, 'dialog-new-bead-end');
     await closeTo('New bead', () => dialog.getByRole('button', { name: 'Close', exact: true }).click(), '+ New bead');
 
@@ -445,9 +453,6 @@ async function main(): Promise<void> {
       await x.click();
       await page.waitForTimeout(200);
       if ((await focused(page)) !== 'Keep editing') note('Edit', [`X with a draft: focus is on ${await focused(page)}, not Keep editing`]);
-      await x.click();
-      await page.waitForTimeout(200);
-      if (!(await page.locator('#eb-title').isVisible()) || (await focused(page)) !== 'Keep editing') note('Edit', ['a second X left the question']);
       await look(page, 'sheet-edit-asks');
       await button('Discard').click();
       await dialog.waitFor({ state: 'detached' });

@@ -5,11 +5,13 @@ import { cn } from 'cn';
 import { ChatButton } from '../components/ChatButton.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
 import { DataTable } from '../components/DataTable.tsx';
+import { Loading, Nothing, Notice } from '../components/Notice.tsx';
 import { ProgressBar } from '../components/ProgressBar.tsx';
 import { Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Card } from '../components/ui/card.tsx';
 import { Checkbox } from '../components/ui/checkbox.tsx';
+import { Label } from '../components/ui/label.tsx';
 import { TableCell, TableRow } from '../components/ui/table.tsx';
 import { notifyChanged, useOnChanged } from '../changes.ts';
 import { canSelectChild, selectionNumber, toggleSelection } from '../lib/queue.ts';
@@ -29,7 +31,7 @@ import { usePoll } from '../usePoll.ts';
 
 const POLL_MS = 15_000;
 
-const qpick = 'inline-flex items-center gap-1 font-mono text-xs text-muted-foreground';
+const qpick = 'inline-flex items-center gap-1 font-mono text-xs font-normal text-muted-foreground';
 
 const LEGEND: [SegmentKey, string][] = [
   ['closed', 'closed'],
@@ -117,12 +119,12 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
         Each epic is a bead of type <span className="font-mono">epic</span>; its children carry the work, most urgent first until you sort them. A <span className="font-mono">blocks</span> link
         makes one bead wait for another, and <span className="font-mono">bd ready</span> lists those that wait for nothing.
       </p>
-      {!data && <p className="text-xs text-muted-foreground">Loading…</p>}
-      {data && data.length === 0 && <p className="text-xs text-muted-foreground">No open epics. Create one with + New bead, type epic.</p>}
+      {!data && <Loading />}
+      {data && data.length === 0 && <Nothing page>No open epics. Create one with + New bead, type epic.</Nothing>}
       {now && data && data.length > 0 && (
         <ViewControls view={view} options={now.options} onChange={setView} onClear={clearView} sortKeys={EPIC_SORT_KEYS} showHideEmpty />
       )}
-      {shown && data && data.length > 0 && shown.length === 0 && <p className="text-xs text-muted-foreground">No epics have children that match the filters.</p>}
+      {shown && data && data.length > 0 && shown.length === 0 && <Nothing page>No epics have children that match the filters.</Nothing>}
       {shown && epic && (
         <div className="epics">
           <nav className="elist" aria-label="Epic list">
@@ -172,9 +174,9 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
               </p>
             )}
             {epic.children.length === 0 && epic.total > 0 ? (
-              <p className="text-xs text-muted-foreground">{filtering ? 'No children match the filters.' : 'All children are closed.'}</p>
+              <Nothing>{filtering ? 'No children match the filters.' : 'All children are closed.'}</Nothing>
             ) : epic.children.length === 0 ? (
-              <p className="text-xs text-muted-foreground">{epic.subEpics > 0 ? `${epicEmptyText(epic)}: the epics under it hold the work.` : 'No children yet.'} Create one with + New bead and pick this epic as the parent.</p>
+              <Nothing>{epic.subEpics > 0 ? `${epicEmptyText(epic)}: the epics under it hold the work.` : 'No children yet.'} Create one with + New bead and pick this epic as the parent.</Nothing>
             ) : (
               <>
               <div className="my-2 flex items-center gap-2.5">
@@ -188,16 +190,14 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
                 )}
               </div>
               {msg && (
-                <p className={cn('text-xs', msg.kind === 'alert' ? 'text-destructive' : 'text-success')} role={msg.kind === 'alert' ? 'alert' : 'status'}>
-                  {msg.text}
-                </p>
+                <Notice kind={msg.kind === 'alert' ? 'error' : 'done'}>{msg.text}</Notice>
               )}
               <DataTable table={table} sort={{ by: view.sort, dir: view.dir }} onSort={(n) => setView({ ...view, sort: n.by as SortKey, dir: n.dir })} className="[&_td]:align-top">
                 {epic.children.map((c) => (
                   <TableRow key={c.id} data-state={route.beadId === c.id ? 'selected' : undefined}>
                     <TableCell className="whitespace-nowrap">
                       {pickable.has(c.id) ? (
-                        <label className={qpick}>
+                        <Label className={qpick}>
                           <Checkbox
                             aria-label={`Queue ${c.id}`}
                             checked={sel.includes(c.id)}
@@ -205,7 +205,7 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
                             onCheckedChange={() => setPicked((p) => toggleSelection(p.filter((id) => pickable.has(id)), c.id))}
                           />
                           {selectionNumber(sel, c.id) ?? ''}
-                        </label>
+                        </Label>
                       ) : queued.has(c.id) && c.stage === 'backlog' ? (
                         <span className={qpick} title="Place in the queue"><span className="sr-only">queued </span>#{queue.indexOf(c.id) + 1}</span>
                       ) : null}

@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { CopyCommand } from './CopyCommand.tsx';
+import { Notice } from './Notice.tsx';
 import { Button } from './ui/button.tsx';
 
 type P = { command?: string; children: ReactNode };
@@ -19,13 +20,10 @@ export class TerminalBoundary extends Component<P, S> {
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div role="alert">
-        <p className="mb-2 text-destructive">Could not load the terminal. Reload the page.</p>
-        <p className="mb-2">
-          <Button type="button" onClick={() => location.reload()}>Reload</Button>
-        </p>
+      <>
+        <Notice kind="error" action={<Button type="button" size="xs" variant="outline" onClick={() => location.reload()}>Reload</Button>}>Could not load the terminal. Reload the page.</Notice>
         {this.props.command && <CopyCommand command={this.props.command} />}
-      </div>
+      </>
     );
   }
 }

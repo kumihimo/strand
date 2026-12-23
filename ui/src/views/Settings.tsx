@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import type { SettingField } from '../../../src/core/settings.ts';
 import { ApiError, getSettings, saveSettings, type Settings } from '../api.ts';
 import { notifyChanged } from '../changes.ts';
-import { Alert, AlertDescription } from '../components/ui/alert.tsx';
+import { useDirty } from '../useDirty.ts';
+import { Loading, Notice } from '../components/Notice.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Card, CardContent } from '../components/ui/card.tsx';
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
-import { Label } from '../components/ui/label.tsx';
 import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx';
 import { SETTING_GROUPS as GROUPS, draftOf, hintsOf, patchOf, placeholderOf } from '../lib/settings.ts';
 import { SetupView } from './Setup.tsx';
@@ -40,7 +41,7 @@ function Control({ f, value, onChange, error }: { f: SettingField; value: string
   );
 }
 
-export function SettingsView({ onError }: { onError: (e: unknown) => void }) {
+export function SettingsView({ onError, onDirty }: { onError: (e: unknown) => void; onDirty: (dirty: boolean) => void }) {
   const { data } = useApi(getSettings, 'settings', onError);
   const [current, setCurrent] = useState<Settings>();
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -56,6 +57,7 @@ export function SettingsView({ onError }: { onError: (e: unknown) => void }) {
 
   const patch = useMemo(() => (current ? patchOf(current.fields, draft) : {}), [current, draft]);
   const changed = Object.keys(patch).length > 0;
+  useDirty(changed, onDirty);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,22 +89,22 @@ export function SettingsView({ onError }: { onError: (e: unknown) => void }) {
       <p className="mb-3.5 text-muted-foreground">
         Saved to <code className="font-mono text-xs">{current?.path ?? 'config.json'}</code>. An empty field uses the default shown in it.
       </p>
-      {!current && <p className="text-xs text-muted-foreground">Loading…</p>}
+      {!current && <Loading />}
       {current && (
         <form onSubmit={save} noValidate>
           {GROUPS.map(([title, keys]) => (
             <Card key={title} className="mb-3 gap-0 py-3">
               <CardContent className="px-4">
                 <h3 className="mb-2 text-sm font-semibold">{title}</h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {keys.map((key) => {
                     const f = byKey.get(key);
                     if (!f) return null;
                     const id = idOf(key);
                     const hints = hintsOf(f);
                     return (
-                      <div key={key} className={f.kind === 'path' || f.kind === 'url' ? 'sm:col-span-2' : undefined}>
-                        <Label htmlFor={id} className="mb-1">{f.label}</Label>
+                      <Field key={key} className={f.kind === 'path' || f.kind === 'url' ? 'sm:col-span-2' : undefined}>
+                        <FieldLabel htmlFor={id}>{f.label}</FieldLabel>
                         <Control
                           f={f}
                           value={draft[key] ?? ''}
@@ -112,12 +114,12 @@ export function SettingsView({ onError }: { onError: (e: unknown) => void }) {
                             setSaved(undefined);
                           }}
                         />
-                        {errors[key] && <p id={`${id}-err`} role="alert" className="mt-1 text-xs text-destructive">{f.label} {errors[key]}.</p>}
-                        {hints.length > 0 && <p id={`${id}-hint`} className="mt-1 text-xs text-muted-foreground">{hints.join(' ')}</p>}
-                      </div>
+                        {errors[key] && <FieldError id={`${id}-err`}>{f.label} {errors[key]}.</FieldError>}
+                        {hints.length > 0 && <FieldDescription id={`${id}-hint`}>{hints.join(' ')}</FieldDescription>}
+                      </Field>
                     );
                   })}
-                </div>
+                </FieldGroup>
                 {title === 'Git and forge' && (
                   <p className="mt-2 text-xs text-muted-foreground">
                     Gitea token: {current.giteaToken ? 'in use' : 'none in use'}. It is kept in the OS keychain, not here.
@@ -142,9 +144,7 @@ export function SettingsView({ onError }: { onError: (e: unknown) => void }) {
             {saved && <span role="status" className="text-xs text-muted-foreground">{saved}</span>}
           </div>
           {Object.keys(errors).length > 0 && (
-            <Alert variant="destructive" className="mt-3">
-              <AlertDescription className="text-destructive">Nothing was saved. Fix the fields marked above.</AlertDescription>
-            </Alert>
+            <Notice kind="error" className="mt-3">Nothing was saved. Fix the fields marked above.</Notice>
           )}
         </form>
       )}

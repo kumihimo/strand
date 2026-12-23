@@ -5,6 +5,7 @@ import type { BeadCard } from '../../src/cockpit/model.ts';
 import type { TerminalInfo } from '../../src/host/terminal-api.ts';
 import { ApiError, getBoard, getSetup, getTerminals, type TerminalList } from './api.ts';
 import { notifyChanged, useOnChanged } from './changes.ts';
+import { AskHost, questionOpen } from './components/Ask.tsx';
 import { ChatPanel } from './components/ChatPanel.tsx';
 import { NewBead } from './components/NewBead.tsx';
 import { PaneEdge } from './components/PaneEdge.tsx';
@@ -44,7 +45,10 @@ const POLL_MS = 15_000;
 export function App() {
   // The edit form holds unsaved changes: a route change asks first, and so does closing the window.
   const [editDirty, setEditDirty] = useState(false);
-  const route = useRoute(editDirty);
+  // The same for a form on the page (New milestone, Settings), and for New bead, which stays across pages.
+  const [pageDirty, setPageDirty] = useState(false);
+  const [newDirty, setNewDirty] = useState(false);
+  const route = useRoute({ bead: editDirty, page: pageDirty });
   const [error, setError] = useState<string>();
   const [toApprove, setToApprove] = useState<number>();
   const [creating, setCreating] = useState(false);
@@ -100,8 +104,8 @@ export function App() {
     applied.current = issued.current;
     setTerminals((prev) => withTerminal(prev ?? { available: true, terminals: [] }, t));
   }, []);
-  // Sessions run in the session host and outlive the window: only an unsaved edit guards an unload.
-  useUnloadGuard(editDirty);
+  // Sessions run in the session host and outlive the window: only unsaved text guards an unload.
+  useUnloadGuard(editDirty || pageDirty || newDirty);
   const [drawers, toggleDrawer, expandPanel] = useDrawers();
   // The chat and the drawer under each other (900 px and narrower) leave the page no room. The one opened or used last
   // is shown; the other is only its bar.
@@ -195,11 +199,14 @@ export function App() {
         notifyChanged();
         return;
       }
-      close();
+      dialogOpen.current = false;
+      // Focus is on the button before the move: with unsaved text in the drawer it asks, and a No comes back here.
+      flushSync(() => setCreating(false));
+      newBtn.current?.focus();
       openBead(id);
       notifyChanged();
     },
-    [close],
+    [],
   );
 
   // The desktop app's menu bar and its page-handled keys (ADR 0030). Opening New bead twice is a no-op.
@@ -220,6 +227,7 @@ export function App() {
   }, []);
   const onSidebarChange = useCallback(
     (v: boolean) => {
+      if (questionOpen()) return;
       const next = sidebarToggle({ pinned: sidebarOpen, peek }, v, !!document.activeElement?.closest('.xterm'));
       setPeek(next.peek);
       if (next.pinned !== sidebarOpen) setSidebarOpen(next.pinned);
@@ -283,8 +291,8 @@ export function App() {
                     <Board selected={route.beadId} onError={onError} terminals={terminals} onTerminalsChanged={refreshTerminals} onTerminalStarted={terminalStarted} onExpandForSession={expandForSession} />
                   )}
                   {route.view === 'epics' && <EpicsView selected={route.epicId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} />}
-                  {route.view === 'milestones' && <MilestonesView selected={route.milestoneId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} />}
-                  {route.view === 'settings' && <SettingsView onError={onError} />}
+                  {route.view === 'milestones' && <MilestonesView selected={route.milestoneId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} onDirty={setPageDirty} />}
+                  {route.view === 'settings' && <SettingsView onError={onError} onDirty={setPageDirty} />}
                 </main>
                 {route.beadId && !shownDrawers.panel && <PaneEdge edge="drawer" expanded={drawers.wide} onExpanded={(wide) => wide !== drawers.wide && toggleDrawer('wide')} />}
                 {/* Outside the page, so a move to another page keeps it mounted: its terminal, draft and tab stay. */}
@@ -324,7 +332,8 @@ export function App() {
       </SidebarProvider>
       {/* Focus stays on the row that was pressed, so say what opened and how to get there. */}
       <p className="sr-only" role="status">{route.beadId ? `Bead ${route.beadId} opened${openTitle ? `: ${openTitle}` : ''}. F6 moves between the page and the bead.` : ''}</p>
-      {creating && <NewBead onClose={close} onCreated={created} />}
+      {creating && <NewBead onClose={close} onCreated={created} onDirty={setNewDirty} />}
+      <AskHost />
     </TooltipProvider>
     </RouteContext>
   );

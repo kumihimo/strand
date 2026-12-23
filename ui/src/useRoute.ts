@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { LEAVE_DRAFT, beadHref, leavesDraft, parseRoute, routeHref, viewHref, type Route } from './lib/route.ts';
+import { ask, asking } from './components/Ask.tsx';
+import { LEAVE_DRAFT, beadHref, leavesDraft, leavesPage, parseRoute, routeHref, viewHref, type Route } from './lib/route.ts';
 
 /** The route on screen, for the links of any component: they keep the page or the open bead. App provides it. */
 export const RouteContext = createContext<Route>({ view: 'board' });
@@ -57,42 +58,76 @@ function readRoute(): Route {
   return rest;
 }
 
+/** Where unsaved text is: in the bead of the drawer, or in a form on the page. */
+export type Unsaved = { bead: boolean; page: boolean };
+
 /**
- * The route from the location hash. While `dirty` (the drawer holds unsaved text), a move that would lose the text
- * asks first; on No the route stays, and so do the Back and Forward entries.
+ * The route from the location hash. With unsaved text, a move that would lose it asks first; on No the route stays,
+ * and so do the Back and Forward entries. The question is not the browser's own, so the move is stopped at once and
+ * made again on Yes.
  *
  * A link or a set hash is stopped in `navigate`, before it adds an entry. Back and Forward cannot always be stopped
- * there (Chromium lets a page cancel them only after a press on it), so they are asked about when they have arrived,
- * and No goes back to the entry they left.
+ * there (Chromium lets a page cancel them only after a press on it), so when they have arrived the page goes back to the
+ * entry they left, and then asks. While any question is open the address stays: a move then does nothing.
  */
-export function useRoute(dirty = false): Route {
+export function useRoute(dirty: Unsaved): Route {
   const [route, setRoute] = useState(readRoute);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   useEffect(() => {
     let current = location.hash;
     let key = navigation.currentEntry?.key ?? '';
-    /** The address a Yes in `navigate` let through: `hashchange` does not ask again. */
-    let agreed: string | undefined;
-    const refused = (from: string, to: string): boolean => {
+    /**
+     * The one move that may go on, by its address or by the history entry it goes to: `hashchange` does not ask again.
+     * It ends with that move, also when the move fails.
+     */
+    let agreed: { hash: string } | { entry: string } | undefined;
+    const loses = (from: string, to: string): boolean => {
       const { beadId } = parseRoute(from);
-      return !(beadId !== undefined && gone.has(beadId)) && leavesDraft(dirtyRef.current, from, to) && !confirm(LEAVE_DRAFT);
+      const { bead, page } = dirtyRef.current;
+      return (!(beadId !== undefined && gone.has(beadId)) && leavesDraft(bead, from, to)) || leavesPage(page, from, to);
+    };
+    /** False when it did not arrive: the entry is gone, or another move overtook it. */
+    const go = async (to: string): Promise<boolean> => {
+      const r = navigation.traverseTo(to);
+      const [arrived] = await Promise.allSettled([r.committed, r.finished]);
+      return arrived.status === 'fulfilled';
     };
     const onNavigate = (e: NavigateEvent) => {
       if ((e.navigationType !== 'push' && e.navigationType !== 'replace') || !e.hashChange) return;
       const next = new URL(e.destination.url).hash;
-      if (refused(location.hash, next)) e.preventDefault();
-      else agreed = next;
+      if (asking()) return e.preventDefault();
+      if ((agreed && 'hash' in agreed && agreed.hash === next) || !loses(location.hash, next)) return void (agreed = { hash: next });
+      e.preventDefault();
+      const replaces = e.navigationType === 'replace';
+      void ask(LEAVE_DRAFT).then((yes) => {
+        if (!yes) return;
+        agreed = { hash: next };
+        if (replaces) location.replace(next);
+        else location.hash = next;
+        // Not moved: no `hashchange` comes to end it.
+        if (location.hash !== next) agreed = undefined;
+      });
     };
     const onHash = () => {
       const next = location.hash;
-      const asked = agreed === next;
+      const there = navigation.currentEntry?.key;
+      const asked = agreed !== undefined && ('hash' in agreed ? agreed.hash === next : agreed.entry === there);
       agreed = undefined;
-      if (!asked && refused(current, next)) {
-        const r = navigation.traverseTo(key);
+      if (asking()) {
+        if (there !== key) void go(key);
+        return;
+      }
+      if (!asked && loses(current, next)) {
         // Another move can overtake this one. That move is then the one that counts.
-        r.committed?.catch(() => {});
-        r.finished?.catch(() => {});
+        void go(key)
+          .then(() => ask(LEAVE_DRAFT))
+          .then((yes) => {
+            if (!yes || there === undefined) return;
+            const move = { entry: there };
+            agreed = move;
+            return go(there).then((arrived) => void (!arrived && agreed === move && (agreed = undefined)));
+          });
         return;
       }
       setRoute(readRoute());

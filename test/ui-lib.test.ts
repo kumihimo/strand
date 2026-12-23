@@ -71,7 +71,7 @@ test('extraPills: CI unknown shows only when the card says so', () => {
   assert.deepEqual(extraPills(card({ ciUnknown: true })).map((p) => p.label), ['CI unknown']);
 });
 
-import { DETAIL_TABS, EDIT_TABS, LEAVE_DRAFT, beadHref, epicHref, leavesDraft, milestoneHref, parseRoute, routeHref, tabLeavesDraft, viewHref, type Route } from '../ui/src/lib/route.ts';
+import { DETAIL_TABS, EDIT_TABS, LEAVE_DRAFT, beadHref, epicHref, leavesDraft, leavesPage, milestoneHref, parseRoute, routeHref, tabLeavesDraft, viewHref, type Route } from '../ui/src/lib/route.ts';
 import { errorFromResponse, SESSION_EXPIRED } from '../ui/src/lib/errors.ts';
 
 test('tabLeavesDraft: leaving Story, Criteria or Spec for another tab with an unsaved draft asks; moving among them does not', () => {
@@ -88,6 +88,14 @@ test('tabLeavesDraft: leaving Story, Criteria or Spec for another tab with an un
 test('DETAIL_TABS: Story, Criteria, Spec, Activity, Artefacts, Diff; Edit shows on the first three', () => {
   assert.deepEqual(DETAIL_TABS.map(([, label]) => label), ['Story', 'Criteria', 'Spec', 'Activity', 'Artefacts', 'Diff']);
   assert.deepEqual(DETAIL_TABS.filter(([k]) => EDIT_TABS.has(k)).map(([k]) => k), ['story', 'criteria', 'spec']);
+});
+
+test('leavesPage: another page leaves a form on the page; a bead or another item does not', () => {
+  assert.equal(leavesPage(true, '#/milestones', '#/board'), true);
+  assert.equal(leavesPage(true, '#/settings?bead=b-1', '#/epics?bead=b-1'), true);
+  assert.equal(leavesPage(true, '#/milestones', '#/milestones/m-1?bead=b-1'), false);
+  assert.equal(leavesPage(true, '#/setup', '#/settings'), false);
+  assert.equal(leavesPage(false, '#/milestones', '#/board'), false);
 });
 
 test('AT-5 leavesDraft: closing the bead or showing another one leaves the draft; another page does not', () => {

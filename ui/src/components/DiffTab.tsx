@@ -1,5 +1,5 @@
-import { Component, Suspense, lazy, useEffect, useId, useState, type ReactNode } from 'react';
-import { cn } from 'cn';
+import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
+import { Loading, Notice, Nothing } from './Notice.tsx';
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
 import type { BeadDiff, DiffFile, DiffKind } from '../../../src/core/diff.ts';
 import { getDiff } from '../api.ts';
@@ -8,6 +8,9 @@ import { messageOf } from '../lib/errors.ts';
 import { IconButton } from './IconButton.tsx';
 import { Pill } from './Pill.tsx';
 import { Button } from './ui/button.tsx';
+import { Card } from './ui/card.tsx';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible.tsx';
+import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group.tsx';
 
 // The renderer and its highlighter are large: they load with the first diff, not with the board.
 const DiffCode = lazy(() => import('./DiffCode.tsx').then((m) => ({ default: m.DiffCode })));
@@ -23,16 +26,19 @@ function storedView(): DiffView {
   }
 }
 
-/** Buttons of which one is pressed. */
+/** A choice in a bar, as tall as the buttons beside it. The one chosen is grey with bold text. */
+export const CHOICE = 'h-6 px-2 text-xs data-[state=on]:bg-secondary data-[state=on]:font-semibold data-[state=on]:text-secondary-foreground';
+
+/** One of a few. */
 function Choice<T extends string>({ label, options, value, onChoose }: { label: string; options: readonly (readonly [T, string])[]; value: T; onChoose: (v: T) => void }) {
   return (
-    <span className="flex gap-1" role="group" aria-label={label}>
+    <ToggleGroup type="single" variant="outline" size="sm" spacing={1} aria-label={label} value={value} onValueChange={(v) => v && onChoose(v as T)}>
       {options.map(([k, text]) => (
-        <Button key={k} type="button" size="xs" variant={k === value ? 'secondary' : 'outline'} className={cn(k === value && 'font-semibold')} aria-pressed={k === value} onClick={() => onChoose(k)}>
+        <ToggleGroupItem key={k} value={k} className={CHOICE}>
           {text}
-        </Button>
+        </ToggleGroupItem>
       ))}
-    </span>
+    </ToggleGroup>
   );
 }
 
@@ -76,9 +82,9 @@ export function DiffTab({ id }: { id: string }) {
           {busy ? 'Reading…' : 'Refresh'}
         </Button>
       </div>
-      {!cur && <p className="text-xs text-muted-foreground" role="status">Reading the diff…</p>}
-      {cur && 'error' in cur && <p className="text-destructive" role="alert">{cur.error}</p>}
-      {cur && 'diff' in cur && (cur.diff.state === 'none' ? <p className="text-xs text-muted-foreground" role="status">{[cur.diff.message, ...(cur.diff.others ? [othersNote(cur.diff.others)] : [])].join(' ')}</p> : <Files key={which} d={cur.diff} view={view} />)}
+      {!cur && <Loading>Reading the diff…</Loading>}
+      {cur && 'error' in cur && <Notice kind="error">{cur.error}</Notice>}
+      {cur && 'diff' in cur && (cur.diff.state === 'none' ? <Nothing role="status">{[cur.diff.message, ...(cur.diff.others ? [othersNote(cur.diff.others)] : [])].join(' ')}</Nothing> : <Files key={which} d={cur.diff} view={view} />)}
     </div>
   );
 }
@@ -102,36 +108,39 @@ function Files({ d, view }: { d: ShownDiff; view: DiffView }) {
 }
 
 function FileSection({ f, view, open, onToggle, listOnly }: { f: DiffFile; view: DiffView; open: boolean; onToggle: () => void; listOnly: boolean }) {
-  const body = useId();
   const reason = listOnly ? undefined : noCodeReason(f);
   const name = f.from === undefined ? f.path : `${f.from} → ${f.path}`;
   return (
-    <section className="mb-2 overflow-hidden rounded-lg border" aria-label={f.path} data-diff-file={f.path}>
-      <div className="flex items-center gap-2 bg-muted px-2 py-1 text-xs">
-        {f.patch !== undefined && (
-          <IconButton icon={open ? ChevronDownIcon : ChevronRightIcon} label={`${open ? 'Hide' : 'Show'} ${f.path}`} aria-expanded={open} aria-controls={open ? body : undefined} onClick={onToggle} />
-        )}
-        <h4 className="min-w-0 flex-1 font-mono [overflow-wrap:anywhere]">{name}</h4>
-        <Pill>{statusLabel(f)}</Pill>
-        {f.binary && <Pill>binary</Pill>}
-        {f.added !== undefined && (
-          <span className="flex-none font-mono">
-            <span className="text-success"><span aria-hidden="true">+{f.added}</span><span className="sr-only">{f.added} added</span></span>{' '}
-            <span className="text-destructive"><span aria-hidden="true">−{f.removed}</span><span className="sr-only">{f.removed} removed</span></span>
-          </span>
-        )}
-      </div>
-      {reason && <p className="px-2 py-1 text-xs text-muted-foreground">{reason}</p>}
-      {f.patch !== undefined && open && (
-        <div id={body}>
-          <PlainOnError key={f.patch} patch={f.patch}>
-            <Suspense fallback={<p className="px-2 py-1 text-xs text-muted-foreground">Loading…</p>}>
-              <DiffCode patch={f.patch} view={view} />
-            </Suspense>
-          </PlainOnError>
+    <Card role="region" className="mb-2 gap-0 rounded-lg py-0 ring-border" aria-label={f.path} data-diff-file={f.path}>
+      <Collapsible open={open} onOpenChange={onToggle}>
+        <div className="flex items-center gap-2 bg-muted px-2 py-1 text-xs">
+          {f.patch !== undefined && (
+            <CollapsibleTrigger asChild>
+              <IconButton icon={open ? ChevronDownIcon : ChevronRightIcon} label={`${open ? 'Hide' : 'Show'} ${f.path}`} />
+            </CollapsibleTrigger>
+          )}
+          <h4 className="min-w-0 flex-1 font-mono [overflow-wrap:anywhere]">{name}</h4>
+          <Pill>{statusLabel(f)}</Pill>
+          {f.binary && <Pill>binary</Pill>}
+          {f.added !== undefined && (
+            <span className="flex-none font-mono">
+              <span className="text-success"><span aria-hidden="true">+{f.added}</span><span className="sr-only">{f.added} added</span></span>{' '}
+              <span className="text-destructive"><span aria-hidden="true">−{f.removed}</span><span className="sr-only">{f.removed} removed</span></span>
+            </span>
+          )}
         </div>
-      )}
-    </section>
+        {reason && <p className="px-2 py-1 text-xs text-muted-foreground">{reason}</p>}
+        {f.patch !== undefined && (
+          <CollapsibleContent>
+            <PlainOnError key={f.patch} patch={f.patch}>
+              <Suspense fallback={<Loading className="px-2 py-1" />}>
+                <DiffCode patch={f.patch} view={view} />
+              </Suspense>
+            </PlainOnError>
+          </CollapsibleContent>
+        )}
+      </Collapsible>
+    </Card>
   );
 }
 

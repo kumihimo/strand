@@ -201,6 +201,32 @@ export function windowFit(page: Page): Promise<string[]> {
   });
 }
 
+/** The words of a question the app asks (ui/src/lib/question.ts), as the script reads them. */
+export const wordsOf = (q: { title: string; text: string }) => `${q.title} ${q.text}`;
+
+/**
+ * Answer each question the page asks before something is lost or ended (Ask.tsx), as `yes` says at the time. `seen`
+ * gets its words once it is gone and the focus is back. It answers them all, so a script that uses it presses none itself.
+ */
+export function answerQuestions(page: Page, yes: () => boolean, seen: (words: string) => void = () => {}): void {
+  const question = page.locator('[data-ask][data-state="open"]');
+  void (async () => {
+    while (!page.isClosed()) {
+      try {
+        await question.waitFor({ timeout: 0 });
+        const words = await question.evaluate((el, slot) => {
+          el.querySelector<HTMLElement>(`[data-slot="alert-dialog-${slot}"]`)!.click();
+          return ['title', 'description'].map((part) => el.querySelector(`[data-slot="alert-dialog-${part}"]`)!.textContent).join(' ');
+        }, yes() ? 'action' : 'cancel');
+        await page.locator('[data-ask]').waitFor({ state: 'detached', timeout: 5_000 });
+        seen(words);
+      } catch {
+        await new Promise((r) => setTimeout(r, 100)); // The page reloaded or the app quit.
+      }
+    }
+  })();
+}
+
 export async function expectWindowFit(page: Page, what: string): Promise<void> {
   const bad = await windowFit(page);
   if (bad.length) fail(`${what}: ${bad.join('; ')}`);

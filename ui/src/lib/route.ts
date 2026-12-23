@@ -1,3 +1,5 @@
+import type { Question } from './question.ts';
+
 /** The page, what is selected on it, and the bead in the drawer: `#/<page>[/<epic or milestone>][?bead=<id>]`. */
 export type Route = { view: 'board' | 'epics' | 'milestones' | 'settings'; beadId?: string; epicId?: string; milestoneId?: string };
 
@@ -38,7 +40,7 @@ export const epicHref = (now: Route, epicId: string): string => routeHref({ view
 export const milestoneHref = (now: Route, milestoneId: string): string => routeHref({ view: 'milestones', milestoneId, beadId: now.beadId });
 
 /** What is asked before an unsaved edit, change request or comment is lost. */
-export const LEAVE_DRAFT = 'Leave without saving? Your unsaved text will be lost.';
+export const LEAVE_DRAFT: Question = { title: 'Leave without saving?', text: 'Your unsaved text will be lost.', yes: 'Leave', no: 'Keep editing', destructive: true };
 
 /** The bead detail's tabs, in order. */
 export const DETAIL_TABS = [
@@ -59,9 +61,14 @@ export function tabLeavesDraft(dirty: boolean, from: string, to: string): boolea
   return dirty && EDIT_TABS.has(from) && !EDIT_TABS.has(to);
 }
 
+/** Moving from `from` to `to` would lose unsaved text in a form on the page: it shows another page. */
+export function leavesPage(dirty: boolean, from: string, to: string): boolean {
+  return dirty && parseRoute(from).view !== parseRoute(to).view;
+}
+
 /**
- * Moving from `from` to `to` would lose unsaved text in the drawer (an edit, a change request, a comment): it closes the bead or shows
- * another one. The drawer stays across pages, so a move that keeps the bead keeps the draft.
+ * Moving from `from` to `to` would lose unsaved text in the drawer: it closes the bead or shows another one. The drawer
+ * stays across pages, so a move that keeps the bead keeps the draft.
  */
 export function leavesDraft(dirty: boolean, from: string, to: string): boolean {
   return dirty && parseRoute(from).beadId !== parseRoute(to).beadId;

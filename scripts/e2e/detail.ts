@@ -16,7 +16,7 @@ import type { Page } from 'playwright-core';
 import { LEAVE_DRAFT } from '../../ui/src/lib/route.ts';
 import { readHostFile } from '../../src/host/hostfile.ts';
 import { hostDir, hostFile } from '../../src/host/paths.ts';
-import { ROOT, api, expectWindowFit, fail, launchApp, quitApp, run, sandbox, stopHost, type Launched } from './sandbox.ts';
+import { ROOT, answerQuestions, api, expectWindowFit, fail, launchApp, quitApp, run, sandbox, stopHost, until, wordsOf, type Launched } from './sandbox.ts';
 
 const STORY = `## Why
 
@@ -99,7 +99,7 @@ function diffFiles(page: Page) {
       const all = (sel: string) => roots.flatMap((r) => [...r.querySelectorAll<HTMLElement>(sel)]);
       return {
         path: el.getAttribute('data-diff-file')!,
-        head: (el.firstElementChild as HTMLElement).innerText.replace(/\s+/g, ' ').trim(),
+        head: (el.querySelector('h4')!.parentElement as HTMLElement).innerText.replace(/\s+/g, ' ').trim(),
         text: all('[data-line]').map((l) => l.textContent).join('\n'),
         colours: new Set(all('[data-line] span').map((x) => getComputedStyle(x).color)).size,
         split: roots.some((r) => r.querySelector('[data-diff-type="split"]') !== null),
@@ -146,15 +146,15 @@ async function checkDiff(page: Page, resize: (width: number) => Promise<void>, o
   if (files.some((f) => f.path === 'notes.txt')) fail('the branch shows an uncommitted file');
   await expectOnly(page, 'Diff', /^(board|tab body)$/);
   await shot(page, 'diff-unified');
-  await page.getByRole('button', { name: 'Split', exact: true }).click();
+  await page.getByRole('radio', { name: 'Split', exact: true }).click();
   await page.waitForFunction(() => [...document.querySelectorAll('diffs-container')].some((c) => c.shadowRoot?.querySelector('[data-diff-type="split"]')), undefined, { timeout: 10_000 });
   await shot(page, 'diff-split');
-  await page.getByRole('button', { name: 'Unified', exact: true }).click();
+  await page.getByRole('radio', { name: 'Unified', exact: true }).click();
   console.log(`Diff AT-4: ${heads.length} files with name, status and counts; src/orders.ts in ${code.colours} colours; unified and split`);
 
   // Text from the repo is text: a file that is all markup draws no element and runs nothing.
   writeFileSync(path.join(o.repo, 'evil <b>.html'), '<img src=x onerror="window.__strandE2E = 1"><script>window.__strandE2E = 1</script>\n</pre></template><img src=y onerror="window.__strandE2E = 1">\n');
-  await page.getByRole('button', { name: 'Uncommitted', exact: true }).click();
+  await page.getByRole('radio', { name: 'Uncommitted', exact: true }).click();
   await panel(page).getByText(/Other beads worked on in this folder share them/).waitFor({ timeout: 20_000 });
   await drawn('evil <b>.html');
   await page.waitForTimeout(500);
@@ -242,10 +242,8 @@ async function main(): Promise<void> {
     };
     await resize(1280);
     const dialogs: string[] = [];
-    page.on('dialog', (d) => {
-      dialogs.push(d.message());
-      void d.dismiss().catch(() => undefined);
-    });
+    let leave = false;
+    answerQuestions(page, () => leave, (words) => dialogs.push(words));
 
     // The Markdown story and the risk table spec, through the same API the edit form uses.
     const cur = JSON.parse((await api(page, `/api/beads/${specify}`)).text) as { version: string };
@@ -290,14 +288,32 @@ async function main(): Promise<void> {
     const was = await title.inputValue();
     await title.fill(`${was} changed`);
     await page.locator('[role="tab"]', { hasText: 'Diff' }).dispatchEvent('mousedown', { button: 0 });
-    await page.waitForTimeout(200);
+    await until('the question', 5_000, () => dialogs.length || undefined);
+    await page.waitForTimeout(300);
     const asked = dialogs.splice(0).join('|');
-    if (asked !== LEAVE_DRAFT) fail(`switching to Diff with an unsaved draft asked ${JSON.stringify(asked)}`);
+    if (asked !== wordsOf(LEAVE_DRAFT)) fail(`switching to Diff with an unsaved draft asked ${JSON.stringify(asked)}`);
     if ((await page.locator('[role="tab"][aria-selected="true"]').textContent()) !== 'Story' || (await title.inputValue()) !== `${was} changed`) fail('refusing to leave did not keep the draft');
     await title.fill(was);
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await title.waitFor({ state: 'detached', timeout: 10_000 });
-    console.log('Diff AT-1: switching to Diff with an unsaved draft asks first');
+    // The same by a real press, with a change request: No stays on the tab with the focus, Yes goes on to Diff with it.
+    const onTab = () => page.evaluate(() => (document.activeElement?.matches('[role="tab"][aria-selected="true"]') ? document.activeElement.textContent : `not the tab in use: ${document.activeElement?.outerHTML.slice(0, 80)}`));
+    await tab(page, 'Criteria').click();
+    await page.getByRole('button', { name: 'Request changes', exact: true }).click();
+    const note = page.getByLabel('Change request note');
+    await note.fill('Half a thought');
+    for (const [yes, want] of [[false, 'Criteria'], [true, 'Diff']] as const) {
+      leave = yes;
+      await tab(page, 'Diff').click();
+      await until('the question', 5_000, () => dialogs.length || undefined);
+      await page.waitForTimeout(500);
+      const got = [await onTab(), dialogs.splice(0).length];
+      if (got.join() !== [want, 1].join()) fail(`Diff with a change request, ${yes ? 'Yes' : 'No'}: focus and questions are ${got.join()}, not ${want},1`);
+      if (!yes && (await note.inputValue()) !== 'Half a thought') fail('No lost the change request');
+    }
+    leave = false;
+    await tab(page, 'Story').click();
+    console.log('Diff AT-1: switching to Diff with an unsaved draft asks first, once, and the focus is on the tab in use after it');
 
     // AT-6: the story renders as Markdown.
     const story = panel(page);

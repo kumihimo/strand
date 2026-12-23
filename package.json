@@ -32,6 +32,7 @@
     "test:sort": "npm run build:ui && node scripts/e2e/sort.ts",
     "test:worktree": "npm run build:ui && node scripts/e2e/worktree.ts",
     "test:window": "npm run build:ui && node scripts/e2e/window.ts",
+    "test:questions": "npm run build:ui && node scripts/e2e/questions.ts",
     "test:views": "npm run build:ui && node scripts/e2e/views.ts",
     "test:dev-ui": "node scripts/e2e/dev-ui.ts",
     "app": "electron .",

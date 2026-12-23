@@ -61,6 +61,8 @@ export type ServerOptions = {
   queue?: WorkQueue;
   /** The workspace repo list; defaults to one read from the config's workspace root. */
   repos?: RepoCache;
+  /** Filled with the requests whose handler has not answered yet, for a close that lets them finish. */
+  busy?: Set<unknown>;
   /** How first-run setup probes and installs; defaults to the real tools (ADR 0029). */
   setup?: SetupDeps;
 };
@@ -72,6 +74,14 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
   // JSON only: drop Fastify's text/plain parser so other bodies are 415.
   app.removeContentTypeParser('text/plain');
   app.decorate('cockpit', { ctx: o.ctx, model: o.model });
+  // The handlers that have not answered yet. A handler runs on after its page has gone, so its response says nothing.
+  const busy = o.busy;
+  if (busy) {
+    app.addHook('preHandler', async (req) => {
+      if (!req.ws) busy.add(req);
+    });
+    app.addHook('onSend', async (req) => void busy.delete(req));
+  }
 
   app.setErrorHandler((err, req, reply) => {
     const message = err instanceof Error ? err.message : String(err);

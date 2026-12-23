@@ -20,7 +20,7 @@ Design authority: RFC 0001 and RFC 0003, plus the ADRs.
 ## Stack and layout
 
 - **Node ≥ 24, TypeScript run directly by Node's type stripping**: no build step for server and CLI code (ADR 0007). Erasable syntax only: no `enum`, `namespace`, parameter properties; imports use explicit `.ts` extensions; `import type` for types.
-- **UI:** React 19 + Vite 8 in `ui/`, built to `dist/ui` (git-ignored). Components are shadcn/ui on Tailwind v4 and Radix with shadcn's default theme, unmodified (ADR 0026): `ui/components.json`, the copied components in `ui/src/components/ui/` (imports made relative with `.tsx` extensions; no `@/` alias), the theme in `ui/src/index.css` and layout only in `ui/src/layout.css`. UI code may import *types* from `src/` and pure modules with no Node imports (e.g. `src/core/spec.ts`, `src/core/facts.ts`, `src/core/stage.ts`), never server code. `src/tui/` imports `ui/src/lib/` and the package ships it as source: keep those modules free of React, the DOM at load time and packages.
+- **UI:** React 19 + Vite 8 in `ui/`, built to `dist/ui` (git-ignored). Components are shadcn/ui on Tailwind v4 and Radix with shadcn's default theme, unmodified (ADR 0026). **Use a shadcn component wherever one exists; do not make our own** (ADR 0047; which one for what, and what stays hand-made, is in `design/components.md` in the docs repo; `test/shadcn-only.test.ts` fails for a new one made by hand). Add one with `node scripts/shadcn.ts add <name>` and do not edit the copy: `ui/components.json`, the copied components in `ui/src/components/ui/` (imports made relative with `.tsx` extensions; no `@/` alias), the theme in `ui/src/index.css` and layout only in `ui/src/layout.css`. UI code may import *types* from `src/` and pure modules with no Node imports (e.g. `src/core/spec.ts`, `src/core/facts.ts`, `src/core/stage.ts`), never server code. `src/tui/` imports `ui/src/lib/` and the package ships it as source: keep those modules free of React, the DOM at load time and packages.
 - **Runtime deps:** `@napi-rs/keyring`, `cross-spawn`, `fastify`, `@fastify/static`, `@fastify/websocket`, `node-pty` (pinned exactly at 1.2.0-beta.19, see ADR 0017 and ADR 0040), `open`, `react`, `react-dom`, `react-markdown` and `remark-gfm` (the bead text as Markdown), `@pierre/diffs` (pinned exactly at 1.7.3; draws the Diff tab's files with highlighted code, unified or split, and loads its languages one at a time from the app's own files, ADR 0042), `@xterm/xterm`, `@xterm/addon-fit`, `@xterm/addon-web-links`, and for the UI `radix-ui`, `class-variance-authority`, `cn`, `lucide-react`, `tw-animate-css`, `@fontsource-variable/geist`. Dev only, beside the type packages, TypeScript and Vite: `tailwindcss` and `@tailwindcss/vite` (the UI's CSS), `shadcn` (its CLI and theme CSS), `ws` (a WebSocket client for the tests), `playwright-core` (pinned; the end-to-end checks in `scripts/e2e/` launch the desktop app through its Electron launcher), `electron` (pinned exactly at 45.5.0, the desktop app's runtime, whose Node 24 runs `electron/main.ts` by type stripping) and `electron-builder` (pinned, packaging). Adding one needs a reason in the commit message.
 
 ```
@@ -57,17 +57,19 @@ src/tui/         the text UI `strand tui` (ADR 0044): state (keys and events -> 
 electron/        the desktop app's main process: main.ts (runs the cockpit server in-process via
                  src/cockpit/app-server.ts, sets the cookie, the window, the menu) + handoff.ts (pure, unit-tested:
                  cookie, env, profile folder, navigation rules)
+                 + quit.ts (pure, unit-tested: the order of a quit and its limits)
                  + menu.ts (pure, unit-tested: the macOS menu, command lists, unload prompts) + preload.cjs
                  (fixed-name bridge both ways, ADR 0030) + icon.png + licences.ts (pure, unit-tested: Help >
                  Licences page and its navigation rules, ADR 0031)
 ui/src/          React app: views/, components/ (AppMenubar, AppSidebar, ChatPanel, TerminalPane, TerminalBoundary, EditBead, ViewControls,
-                 DataTable (every table: its headings sort), IconButton (every button with only an icon, and Hint, the tooltip), useDiscard (a form asks before its unsaved text is lost), DiffTab, DiffCode (the lazy @pierre/diffs renderer), PaneEdge (the edge that sizes the drawer, the chat and the Edit sheet), ...),
+                 DataTable (every table: its headings sort), IconButton (every button with only an icon, and Hint, the tooltip), Ask (`ask()`, the page's question before something is lost or ended), Notice (Notice, Nothing, Loading: a result, an empty list, waiting), useDiscard (a form asks before its unsaved text is lost; useDirty tells the page about that text), DiffTab, DiffCode (the lazy @pierre/diffs renderer), PaneEdge (the edge that sizes the drawer, the chat and the Edit sheet), ...),
                  components/ui/ (shadcn/ui, from ui/components.json), hooks/ (shadcn hooks), index.css (theme), layout.css,
                  lib/ (pure, unit-tested: filter, sort (a comparator per kind of value), tables (each table's columns and how they sort), terminal, chat, detail, diff, drawer, size (limits, keys and defaults of the panes that can be sized), views, ...), useStoredView, useDrawers, useSize,
-                 useUnloadGuard, usePanes (F6 between page, drawer and chat), useNarrow, keepFocus (focus after a press that disables or removes its button), useRoute (the address, and the one way code opens or closes a bead), api.ts
+                 useUnloadGuard, usePanes (F6 between page, drawer and chat), useNarrow, keepFocus (focus after a press that disables or removes its button), fieldInView (the focused field of a dialog that scrolls stays in view), useRoute (the address, and the one way code opens or closes a bead), api.ts
 commands/, skills/strand-work/, hooks/hooks.json, .claude-plugin/   the Claude Code plugin
 installer/       setup.ts (+ install.ps1 / install.sh wrappers)
 scripts/seed-demo.ts   demo workspace for trying the cockpit; scripts/demo.ts (npm run app:demo) seeds it into .demo/ and opens the app
+scripts/shadcn.ts   adds shadcn components, and compares ours with fresh copies (needs the network)
 scripts/fetch-vendor.ts, after-pack.ts, hooks-rewrite.ts   bundled tools: fetch at packaging time, check them and
                  point the packaged hooks.json at the bundled Node (electron-builder afterPack)
 vendor/          manifest.json (in git: version, URL and SHA256 of Node, bd and git per platform); the fetched
@@ -94,7 +96,9 @@ npm run test:progress  # build the UI, then scripts/e2e/progress.ts: the percent
 npm run test:placement  # build the UI, then scripts/e2e/placement.ts: where icons and controls sit in every view of the desktop app (Linux, needs a display)
 npm run test:worktree  # build the UI, then scripts/e2e/worktree.ts: git worktree mode in the desktop app (Linux, needs a display)
 npm run test:views  # build the UI, then scripts/e2e/views.ts: the pages the desktop app has, and old addresses of removed ones (Linux, needs a display)
+npm run test:questions  # build the UI, then scripts/e2e/questions.ts: the page's questions, and that nothing typed is lost unasked, in the desktop app (Linux, needs a display)
 npm run test:chats  # build the UI, then scripts/e2e/chats.ts: manager chats in the desktop app (Linux, needs a display)
+node scripts/shadcn.ts  # compare ui/src/components/ui with fresh copies from the shadcn CLI (network); `add <name>` adds one
 npm run build:ui    # ui -> dist/ui
 npm run app         # the desktop app from this checkout (electron .)
 npm run app:demo    # the desktop app from this checkout on a fresh demo in .demo/ (its own config, tracker, host, profile)

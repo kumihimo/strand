@@ -1,15 +1,20 @@
+import { cn } from 'cn';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { ChevronDownIcon } from 'lucide-react';
 import type { BeadDetail } from '../../../src/cockpit/model.ts';
 import { REASON_MAX, closeReasonProblem, closeVerdict, deleteVerdict, reopenVerdict, type Verdict } from '../../../src/core/bead-rules.ts';
 import { closeBead, deleteBead, reopenBead } from '../api.ts';
+import { DANGER, FORCED_EDGE } from '../lib/look.ts';
 import { messageOf } from '../lib/errors.ts';
 import { actionFactsOf } from '../lib/detail.ts';
-import { FieldError, FieldLabel } from './form.tsx';
+import { Notice } from './Notice.tsx';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from './ui/alert-dialog.tsx';
 import { Button } from './ui/button.tsx';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu.tsx';
+import { Field, FieldError, FieldLabel } from './ui/field.tsx';
 import { Textarea } from './ui/textarea.tsx';
+import { useDirty } from '../useDirty.ts';
 import { useDiscard } from './useDiscard.tsx';
 
 type P = {
@@ -17,6 +22,8 @@ type P = {
   /** The cockpit has a live terminal for this bead. The server checks again itself. */
   live: boolean;
   onChanged: () => void;
+  /** A reason is typed in Close as won't do. */
+  onDirty: (dirty: boolean) => void;
   /** The bead is gone: leave its detail. */
   onDeleted: () => void;
 };
@@ -35,7 +42,7 @@ function Item({ label, verdict, destructive, onSelect }: { label: string; verdic
  * The bead's Actions menu: Close as won't do or Reopen, and Delete. A refused item stays in the menu, disabled,
  * with the reason under it. Close and Delete ask first, in a dialog.
  */
-export function BeadActions({ d, live, onChanged, onDeleted }: P) {
+export function BeadActions({ d, live, onChanged, onDirty, onDeleted }: P) {
   const [dialog, setDialog] = useState<'close' | 'delete'>();
   const [problem, setProblem] = useState<string>();
   const [note, setNote] = useState<string>();
@@ -80,12 +87,13 @@ export function BeadActions({ d, live, onChanged, onDeleted }: P) {
           <Item label="Delete" verdict={deleteVerdict(f)} destructive onSelect={() => (setProblem(undefined), setDialog('delete'))} />
         </DropdownMenuContent>
       </DropdownMenu>
-      {problem && <span className="text-xs text-destructive" role="alert">{problem}</span>}
-      {note && <span className="text-xs text-warning" role="status">{note}</span>}
+      {problem && <Notice kind="error" className="my-0">{problem}</Notice>}
+      {note && <Notice kind="warning" className="my-0">{note}</Notice>}
       {dialog === 'close' && (
         <CloseDialog
           d={d}
           onFocusBack={focusBack}
+          onDirty={onDirty}
           onCancel={() => setDialog(undefined)}
           onClosed={(w) => {
             done(w);
@@ -108,13 +116,14 @@ export function BeadActions({ d, live, onChanged, onDeleted }: P) {
   );
 }
 
-function CloseDialog({ d, onFocusBack, onCancel, onClosed }: { d: BeadDetail; onFocusBack: (e: Event) => void; onCancel: () => void; onClosed: (warning?: string) => void }) {
+function CloseDialog({ d, onFocusBack, onDirty, onCancel, onClosed }: { d: BeadDetail; onFocusBack: (e: Event) => void; onDirty: (dirty: boolean) => void; onCancel: () => void; onClosed: (warning?: string) => void }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const field = useId();
   const errId = useId();
   const discard = useDiscard(reason.trim() !== '', onCancel);
+  useDirty(reason.trim() !== '', onDirty);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const bad = closeReasonProblem(reason);
@@ -130,17 +139,17 @@ function CloseDialog({ d, onFocusBack, onCancel, onClosed }: { d: BeadDetail; on
   };
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && discard.leave()}>
-      <DialogContent className="sm:max-w-md" onCloseAutoFocus={onFocusBack} onEscapeKeyDown={(e) => (e.preventDefault(), !busy && discard.escape())} onInteractOutside={(e) => reason.trim() !== '' && e.preventDefault()}>
+      <DialogContent className={cn('sm:max-w-md', FORCED_EDGE)} onCloseAutoFocus={onFocusBack} onEscapeKeyDown={(e) => (e.preventDefault(), !busy && discard.leave())} onInteractOutside={(e) => reason.trim() !== '' && e.preventDefault()}>
         <form onSubmit={submit} onFocus={discard.onFocus} noValidate aria-busy={busy} className="grid gap-3">
           <DialogHeader>
             <DialogTitle>Close {d.id} as won't do</DialogTitle>
             <DialogDescription>{d.title}</DialogDescription>
           </DialogHeader>
-          <div>
+          <Field>
             <FieldLabel htmlFor={field}>Reason</FieldLabel>
             <Textarea
               id={field}
-              className="mb-1 field-sizing-fixed resize-y"
+              className="field-sizing-fixed resize-y"
               rows={3}
               maxLength={REASON_MAX}
               value={reason}
@@ -150,9 +159,8 @@ function CloseDialog({ d, onFocusBack, onCancel, onClosed }: { d: BeadDetail; on
               aria-describedby={error ? errId : undefined}
               autoFocus
             />
-            {error && <FieldError id={errId} alert>{error}</FieldError>}
-          </div>
-          {discard.prompt}
+            {error && <FieldError id={errId}>{error}</FieldError>}
+          </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={discard.leave} disabled={busy}>Cancel</Button>
             <Button type="submit" disabled={busy}>{busy ? 'Closing…' : 'Close bead'}</Button>
@@ -175,20 +183,21 @@ function DeleteDialog({ d, onFocusBack, onCancel, onDeleted }: { d: BeadDetail; 
     });
   };
   return (
-    <Dialog open onOpenChange={(o) => !o && !busy && onCancel()}>
-      <DialogContent className="sm:max-w-md" onCloseAutoFocus={onFocusBack}>
-        <DialogHeader>
-          <DialogTitle>Delete {d.id}?</DialogTitle>
-          <DialogDescription>
+    <AlertDialog open onOpenChange={(o) => !o && !busy && onCancel()}>
+      <AlertDialogContent className={FORCED_EDGE} onCloseAutoFocus={onFocusBack}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete {d.id}?</AlertDialogTitle>
+          <AlertDialogDescription>
             <span className="font-medium text-foreground">{d.title}</span> will be deleted. This cannot be undone.
-          </DialogDescription>
-        </DialogHeader>
-        {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onCancel} disabled={busy} autoFocus>Cancel</Button>
-          <Button type="button" variant="destructive" onClick={remove} disabled={busy}>{busy ? 'Deleting…' : 'Delete bead'}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {error && <Notice kind="error" className="my-0">{error}</Notice>}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          {/* It stays until the answer, so a refusal shows here. */}
+          <AlertDialogAction variant="destructive" className={DANGER} onClick={(e) => (e.preventDefault(), remove())} disabled={busy}>{busy ? 'Deleting…' : 'Delete bead'}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

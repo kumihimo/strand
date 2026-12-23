@@ -13,11 +13,13 @@ import { useApi } from '../useApi.ts';
 import { usePoll } from '../usePoll.ts';
 import { usePreparing } from '../usePreparing.ts';
 import { useStopTerminal } from '../useStopTerminal.ts';
+import { ask } from './Ask.tsx';
 import { CopyCommand } from './CopyCommand.tsx';
-import { FieldLabel } from './form.tsx';
 import { IconButton } from './IconButton.tsx';
+import { Loading, Notice } from './Notice.tsx';
 import { TerminalBoundary } from './TerminalBoundary.tsx';
 import { Button } from './ui/button.tsx';
+import { Field, FieldLabel } from './ui/field.tsx';
 import { NativeSelect, NativeSelectOption } from './ui/native-select.tsx';
 
 const TerminalPane = lazy(() => import('./TerminalPane.tsx').then((m) => ({ default: m.TerminalPane })));
@@ -97,8 +99,9 @@ export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, c
       )
       .finally(() => setBusy(false));
   };
-  const release = () => {
-    if (!window.confirm(releaseQuestion(data?.sessions ?? []))) return;
+  const release = async (pressed: HTMLElement) => {
+    if (!(await ask(releaseQuestion(data?.sessions ?? [])))) return;
+    keepFocus(pressed, nextAction);
     setReleasing(true);
     setProblem(undefined);
     setNotice(undefined);
@@ -141,8 +144,8 @@ export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, c
         <IconButton icon={XIcon} label="Close the chat panel" hint="Close. A live chat keeps running." onClick={onClose} />
       </div>
       <div className="chatbody">
-      {!list && <p className="text-muted-foreground">Checking…</p>}
-      {list && !list.available && (command ? <CopyCommand command={command} what="this chat" reason={list.reason} /> : <p className="text-muted-foreground">Terminal unavailable: {list.reason}</p>)}
+      {!list && <Loading>Checking…</Loading>}
+      {list && !list.available && (command ? <CopyCommand command={command} what="this chat" reason={list.reason} /> : <Notice>Terminal unavailable: {list.reason}</Notice>)}
       {list?.available && (
         <>
           <div className={actions} data-actions>
@@ -153,27 +156,27 @@ export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, c
               </Button>
             )}
             {resume.length > 0 && (
-              <Button type="button" variant="outline" disabled={!idle} onClick={(e) => (keepFocus(e.currentTarget, nextAction), release())}>{releasing ? 'Releasing…' : 'Release'}</Button>
+              <Button type="button" variant="outline" disabled={!idle} onClick={(e) => void release(e.currentTarget)}>{releasing ? 'Releasing…' : 'Release'}</Button>
             )}
             {preparing && <span className="text-muted-foreground" role="status">Preparing sessions…</span>}
             {stopper.note && <span className="text-warning" role="status">{stopper.note}</span>}
           </div>
           {resumeValue && (
-            <div className={actions}>
-              <FieldLabel className="m-0" htmlFor={resumeField}>Resume</FieldLabel>
+            <Field orientation="horizontal" className={actions}>
+              <FieldLabel className="flex-none!" htmlFor={resumeField}>Resume</FieldLabel>
               <NativeSelect className="min-w-0 max-w-full" id={resumeField} value={resumeValue} onChange={(e) => setResumeId(e.target.value)}>
                 {resume.map((r) => (
                   <NativeSelectOption key={r.sessionId} value={r.sessionId}>{r.label}</NativeSelectOption>
                 ))}
               </NativeSelect>
               <Button type="button" variant="outline" disabled={!idle} onClick={() => begin({ mode: 'resume', sessionId: resumeValue })}>Resume</Button>
-            </div>
+            </Field>
           )}
-          {problem && <p className="mb-2 text-destructive" role="alert">{problem}</p>}
-          {notice && <p className="mb-2 text-muted-foreground" role="status">{notice}</p>}
+          {problem && <Notice kind="error">{problem}</Notice>}
+          {notice && <Notice>{notice}</Notice>}
           {shown ? (
             <TerminalBoundary command={command}>
-              <Suspense fallback={<p className="text-muted-foreground">Loading terminal…</p>}>
+              <Suspense fallback={<Loading>Loading terminal…</Loading>}>
                 <TerminalPane key={shown.id} terminalId={shown.id} label={`Terminal for ${name}`} focus={live !== undefined} onEnded={changed} onLeave={leaveTerminal} />
               </Suspense>
             </TerminalBoundary>

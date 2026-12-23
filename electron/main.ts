@@ -26,6 +26,7 @@ import {
 } from './handoff.ts';
 import { electronNoticeDir, licencesNavigation, licencesPage, licencesRequestAllowed, readNotices } from './licences.ts';
 import { isPageCommand, linkFor, mainCommandAllowed, menuTemplate, unloadPrompt, type Command, type Item, type PageMessage } from './menu.ts';
+import { quitOf } from './quit.ts';
 import { resolveShellPath } from './shell-env.ts';
 import { readyMessage, sha256File, startUpdates, type UpdaterLike, type Updates } from './update.ts';
 
@@ -62,9 +63,24 @@ let server: AppServer | undefined;
 let key: string | undefined;
 /** A development app's Vite origin (STRAND_UI_DEV_URL), which the window loads instead of the server's. */
 let devOrigin: string | undefined;
-/** The server has been closed for a quit. */
-let serverClosed = false;
 let updates: Updates | undefined;
+const quit = quitOf({
+  win: () => win,
+  closeServer: () => server?.close,
+  quit: () => app.quit(),
+  exit: () => app.exit(0),
+  relaunch: () => {
+    // A verified update installs at the end of this quit, and its installer starts the app.
+    if (updates?.restartToUpdate()) return;
+    // An AppImage's own files are gone once it has ended.
+    app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : {});
+  },
+  after: (ms, fn) => {
+    const t = setTimeout(fn, ms);
+    return () => clearTimeout(t);
+  },
+  log: (line) => console.error(`strand: ${line}`),
+});
 
 function showError(reason: string): void {
   const page = `data:text/html;charset=utf-8,${encodeURIComponent(errorPage(reason))}`;
@@ -112,19 +128,24 @@ function createWindow(): BrowserWindow {
   // The page's unload guard fires only while an edit is unsaved. 'close' comes before the page's beforeunload, so
   // an unload with no close is a reload, which asks in its own words.
   let closing = false;
-  w.on('close', () => {
+  w.on('close', (e) => {
+    if (!quit.closing()) return e.preventDefault();
     closing = true;
   });
   wc.on('will-prevent-unload', (e) => {
     const prompt = unloadPrompt({ closing });
     const wasClosing = closing;
     closing = false;
+    // Timers can run while the question is open.
+    quit.asking();
     const choice = dialog.showMessageBoxSync(w, { type: 'warning', buttons: prompt.buttons, defaultId: 1, cancelId: 1, title: 'Strand', message: prompt.message, detail: prompt.detail });
+    quit.answered({ yes: choice === 0, closing: wasClosing });
     if (choice === 0) e.preventDefault();
     else if (wasClosing) updates?.cancelRestart();
   });
   w.on('closed', () => {
     if (win === w) win = undefined;
+    quit.closed();
   });
   win = w;
   return w;
@@ -391,6 +412,8 @@ if (!profileSet) {
   app.quit();
 } else {
   app.on('second-instance', () => {
+    // A window opened now would have no server.
+    if (quit.launchedAgain()) return;
     if (!win) {
       reopen();
       return;
@@ -419,7 +442,7 @@ if (!profileSet) {
   });
 
   app.on('activate', () => {
-    if (!win && server) reopen();
+    if (!win && server && !quit.ending()) reopen();
   });
 
   app.on('window-all-closed', () => {
@@ -427,15 +450,9 @@ if (!profileSet) {
   });
 
   // The server closes before the app exits, so its port is free once the app is gone. Sessions keep running in the
-  // host. Closing takes a few milliseconds: no terminals to settle.
+  // host. The order and the limits are in quit.ts.
   app.on('before-quit', (e) => {
-    if (!server || serverClosed) return;
-    e.preventDefault();
-    serverClosed = true;
-    server
-      .close()
-      .catch((err: unknown) => console.error(`strand: could not close the cockpit server: ${reasonOf(err)}`))
-      .finally(() => app.quit());
+    if (!quit.goesOn()) e.preventDefault();
   });
 
   // The last event of a quit that went ahead: the user's quit, never one of ours. A verified update installs here.

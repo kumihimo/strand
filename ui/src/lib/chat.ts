@@ -1,6 +1,7 @@
 import type { TerminalInfo } from '../../../src/host/terminal-api.ts';
 import type { ChatKind } from '../../../src/core/chats.ts';
 import { resumeLabel } from './terminal.ts';
+import type { Question } from './question.ts';
 
 /** The chat the panel shows. `kind` and `title` are unknown when it is opened from the Sessions menu. */
 export type OpenChat = { scope: string; kind?: ChatKind; title?: string };
@@ -20,11 +21,11 @@ export function chatTerminal(terminals: TerminalInfo[], scope: string, hidden: R
 }
 
 /** What Release asks first. A session with no end and no cockpit terminal looks live somewhere else. */
-export function releaseQuestion(sessions: { endedAt?: string }[]): string {
+export function releaseQuestion(sessions: { endedAt?: string }[]): Question {
   const elsewhere = sessions.some((s) => !s.endedAt)
     ? ' A session of this chat may still be running outside the cockpit. Release does not stop it: what it says from now on is archived when it ends.'
     : '';
-  return `Release this chat? Its sessions can no longer be resumed, and the next start is a new conversation. The transcripts are archived.${elsewhere}`;
+  return { title: 'Release this chat?', text: `Its sessions can no longer be resumed, and the next start is a new conversation. The transcripts are archived.${elsewhere}`, yes: 'Release' };
 }
 
 /** The Resume options, in the server's order (newest first). */

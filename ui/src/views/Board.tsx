@@ -5,11 +5,12 @@ import { move } from '../../../src/core/queue.ts';
 import { ApiError, addToQueue, getBoard, getQueue, releaseBead, removeFromQueue, setQueueOrder, startSession, type TerminalList } from '../api.ts';
 import { cn } from 'cn';
 import { Card } from '../components/Card.tsx';
-import { IconButton } from '../components/IconButton.tsx';
+import { Hint, IconButton } from '../components/IconButton.tsx';
+import { Loading, Nothing } from '../components/Notice.tsx';
 import { PrButton } from '../components/PrButton.tsx';
 import { Dot } from '../components/SessionLight.tsx';
 import { Button } from '../components/ui/button.tsx';
-import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.tsx';
+import { Badge } from '../components/ui/badge.tsx';
 import { COLUMNS } from '../lib/detail.ts';
 import { SESSION_LEGEND, wipState, type ColumnKey } from '../lib/format.ts';
 import { keepFocus } from '../keepFocus.ts';
@@ -354,18 +355,11 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
                   <span className="ml-auto inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 whitespace-nowrap">
                     {hidden && <span title={`${items.length} shown, ${total - items.length} hidden by the filters`}>{items.length} of {total}</span>}
                     {n !== undefined && limit !== undefined ? (
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span
-                            tabIndex={0}
-                            aria-label={`WIP ${n} of ${limit}${full ? ', at the limit' : ''}`}
-                            className={cn('rounded-full border px-1.5 font-mono text-xs', full && 'border-warning bg-warning text-warning-foreground')}
-                          >
-                            {n}/{limit}
-                          </span>
-                        </TooltipTrigger>
-                        <TooltipContent>{`WIP ${n} of ${limit}${full ? ', at the limit' : ''}`}</TooltipContent>
-                      </Tooltip>
+                      <Hint text={`WIP ${n} of ${limit}${full ? ', at the limit' : ''}`}>
+                        <Badge variant={full ? 'warning-solid' : 'muted'} tabIndex={0} aria-label={`WIP ${n} of ${limit}${full ? ', at the limit' : ''}`} className="h-4.5 px-1.5 font-mono">
+                          {n}/{limit}
+                        </Badge>
+                      </Hint>
                     ) : (
                       !hidden && <span>{total}</span>
                     )}
@@ -377,7 +371,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
                 <div className="dropmsg mb-2 text-xs text-warning" role="status">{reason}</div>
                 {alert && <div className="dropmsg mb-2 text-xs text-destructive" role="alert">{alert}</div>}
                 {!lanes && cardsOf(col.key, items)}
-                {!lanes && data && items.length === 0 && <div className="text-xs text-muted-foreground">{total > 0 ? 'No matches' : 'Empty'}</div>}
+                {!lanes && data && items.length === 0 && <Nothing>{total > 0 ? 'No matches' : 'Empty'}</Nothing>}
               </div>
             );
           })}
@@ -404,7 +398,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
       </div>
       {!selected && (
         <section className="detail empty">
-          <p className="text-xs text-muted-foreground">{data ? `${data.cards.length} beads — select a card to see its spec, relations and artefacts.` : 'Loading…'}</p>
+          {data ? <p className="text-xs text-muted-foreground">{`${data.cards.length} beads. Select a card to see its spec, relations and artefacts.`}</p> : <Loading />}
         </section>
       )}
     </>
