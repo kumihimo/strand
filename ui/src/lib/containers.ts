@@ -9,13 +9,13 @@ import type { NewBeadForm } from './views.ts';
 
 /** What New epic and New milestone ask for. An epic's criteria and repos can be added in Edit. */
 export const CONTAINER_FIELDS: Record<ContainerKind, readonly (keyof NewBeadForm)[]> = {
-  epic: ['title', 'description', 'priority', 'parent', 'milestone'],
+  epic: ['title', 'description', 'priority', 'parent', 'milestone', 'colour'],
   milestone: ['title', 'description', 'priority', 'due'],
 };
 
-/** Whether a form for `type` has the field. Only a milestone has a due date, and it has little else. */
+/** Whether a form for `type` has the field. Only a milestone has a due date, and it has little else. Only an epic has a colour. */
 export const hasField = (type: string, field: string): boolean =>
-  type === 'milestone' ? (CONTAINER_FIELDS.milestone as readonly string[]).includes(field) : field !== 'due';
+  type === 'milestone' ? (CONTAINER_FIELDS.milestone as readonly string[]).includes(field) : field === 'colour' ? type === 'epic' : field !== 'due';
 
 export const isContainer = (type: string): type is ContainerKind => type === 'epic' || type === 'milestone';
 

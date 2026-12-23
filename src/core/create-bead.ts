@@ -1,6 +1,7 @@
 import type { Ctx } from '../cli/ctx.ts';
 import type { Bead } from './bd.ts';
 import { ActionError, BEAD_ID, parentProblem } from './bead-rules.ts';
+import { ONLY_EPIC, colourEdit, colourProblem, type EpicColour } from './epic-colour.ts';
 import { captureProblems } from './facts.ts';
 import { sameRepoName } from './folders.ts';
 import { MILESTONE_TYPE, checkMilestone, isDueDate, milestoneLabel } from './milestones.ts';
@@ -23,6 +24,8 @@ export type NewBeadInput = {
   milestone?: unknown;
   /** A milestone's due date, `YYYY-MM-DD`; empty for none. */
   due?: unknown;
+  /** An epic's colour (EPIC_COLOURS); empty for automatic. */
+  colour?: unknown;
 };
 
 const repoName = (v: unknown): string => {
@@ -98,7 +101,8 @@ async function recentTwin(ctx: Pick<Ctx, 'beads'>, want: { title: string; type: 
 /**
  * Validate and create a bead (shared by `strand new` and the cockpit). A title, a type and, for a non-epic, a
  * parent are enough: the description and criteria are free text here and are checked at approval.
- * A parent must be open (`parentProblem`). A milestone takes a due date, and neither a parent nor a milestone.
+ * A parent must be open (`parentProblem`). A milestone takes a due date, and neither a parent nor a milestone. An
+ * epic takes a colour.
  * `known` is the repo list the names must be in (the cockpit passes it). Throws an Error for bad input.
  */
 export async function createBead(
@@ -132,6 +136,8 @@ export async function createBead(
   const due = i.due === undefined || i.due === '' ? undefined : i.due;
   if (due !== undefined && !isMilestone) throw new ActionError('invalid', 'only a milestone has a due date');
   if (due !== undefined && !isDueDate(due)) throw new ActionError('invalid', DUE_FORM);
+  const wrongColour = colourProblem(i.colour) ?? (i.colour && i.type !== 'epic' ? ONLY_EPIC : undefined);
+  if (wrongColour) throw new ActionError('invalid', wrongColour);
   const parent = i.parent as string | undefined;
   const rows = inMilestone || parent !== undefined ? await ctx.beads.listAll() : [];
   const bad = parent !== undefined ? parentProblem(parentFactsOf(rows), { type: i.type }, parent) : undefined;
@@ -143,7 +149,7 @@ export async function createBead(
     title: i.title,
     type: i.type,
     priority,
-    labels: [...repoSetLabels(repos), ...(milestone ? [milestoneLabel(milestone)] : [])],
+    labels: [...repoSetLabels(repos), ...(milestone ? [milestoneLabel(milestone)] : []), ...colourEdit([], (i.colour ?? '') as EpicColour | '').addLabels],
     parent: i.parent as string | undefined,
     description,
     acceptance,

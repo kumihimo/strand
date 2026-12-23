@@ -5,6 +5,7 @@ import type { BeadDiff, DiffFile, DiffKind } from '../../../src/core/diff.ts';
 import { getDiff } from '../api.ts';
 import { DIFF_VIEW_KEY, diffNotes, diffTotals, noCodeReason, openAtFirst, othersNote, parseDiffView, statusLabel, type DiffView, type ShownDiff } from '../lib/diff.ts';
 import { messageOf } from '../lib/errors.ts';
+import { CHOICE } from '../lib/look.ts';
 import { IconButton } from './IconButton.tsx';
 import { Pill } from './Pill.tsx';
 import { Button } from './ui/button.tsx';
@@ -25,9 +26,6 @@ function storedView(): DiffView {
     return 'unified';
   }
 }
-
-/** A choice in a bar, as tall as the buttons beside it. The one chosen is grey with bold text. */
-export const CHOICE = 'h-6 px-2 text-xs data-[state=on]:bg-secondary data-[state=on]:font-semibold data-[state=on]:text-secondary-foreground';
 
 /** One of a few. */
 function Choice<T extends string>({ label, options, value, onChoose }: { label: string; options: readonly (readonly [T, string])[]; value: T; onChoose: (v: T) => void }) {

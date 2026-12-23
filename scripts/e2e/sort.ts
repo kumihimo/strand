@@ -80,7 +80,7 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.evaluate(() => void document.documentElement.classList.remove('dark'));
 }
 
-/** What a cell says, as the engineer reads it. The epic's dot says its id in its title, and a date its moment. */
+/** What a cell says, as the engineer reads it. The epic's dot has its id in its name, and a date its moment. */
 const column = (table: Locator, i: number): Promise<string[]> =>
   table.locator('tbody tr').evaluateAll(
     (rows, n) =>
@@ -88,8 +88,8 @@ const column = (table: Locator, i: number): Promise<string[]> =>
         const cell = (r as HTMLTableRowElement).cells[n]!;
         const time = cell.querySelector('time');
         if (time) return time.dateTime;
-        const dot = cell.querySelector<HTMLElement>('[title^="Epic "]');
-        const text = dot ? dot.title.slice(5) : (cell.querySelector('a') ?? cell).textContent!.trim();
+        const dot = cell.querySelector<HTMLElement>('[aria-label^="Epic "]');
+        const text = dot ? dot.ariaLabel!.split(' ')[1]! : (cell.querySelector('a') ?? cell).textContent!.trim();
         return text === '—' || (cell.querySelector('[role="checkbox"]') && !/#\d/.test(text)) ? '' : text;
       }),
     i,

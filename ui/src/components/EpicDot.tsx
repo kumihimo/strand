@@ -1,7 +1,29 @@
+import type { EpicRef } from '../../../src/core/epic-colour.ts';
 import { epicColour } from '../lib/lanes.ts';
+import { Hint } from './IconButton.tsx';
 
-/** The epic colour as a small dot, with the epic id for a screen reader. */
-export function EpicDot({ epic }: { epic?: string }) {
-  if (!epic) return <span className="inline-block size-2.5" aria-hidden="true" />;
-  return <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: epicColour(epic) }} title={`Epic ${epic}`} />;
+type Coloured = Pick<EpicRef, 'id' | 'colour'>;
+
+// Contrast themes of Windows drop backgrounds. The colour is all these show, so they keep it.
+const KEEP = 'forced-color-adjust-none';
+
+/** The epic's colour as a small dot, beside its name. The same room is left for a bead with no epic. */
+export function EpicDot({ epic }: { epic?: Coloured }) {
+  return <span aria-hidden="true" data-epic-dot={epic?.id} className={`inline-block size-2.5 shrink-0 rounded-full ${KEEP}`} style={{ background: epicColour(epic) }} />;
+}
+
+/** The dot where nothing beside it names the epic: it has the name itself, for the pointer and a screen reader. */
+export function NamedEpicDot({ epic }: { epic?: EpicRef }) {
+  if (!epic) return <EpicDot />;
+  const name = `Epic ${epic.id} ${epic.title}`;
+  return (
+    <Hint text={name}>
+      <span role="img" aria-label={name} className="inline-flex"><EpicDot epic={epic} /></span>
+    </Hint>
+  );
+}
+
+/** The epic's colour down the left edge of a card. */
+export function EpicEdge({ epic }: { epic: Coloured }) {
+  return <span aria-hidden="true" data-epic-edge={epic.id} className={`absolute inset-y-0 left-0 w-1 ${KEEP}`} style={{ background: epicColour(epic) }} />;
 }

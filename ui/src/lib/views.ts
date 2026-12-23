@@ -161,7 +161,7 @@ export const NO_PARENT_OPTION = '(none)';
 export const NO_REPO_NOTE = 'No repo: this bead cannot start a session until one is set.';
 
 /** `repos` is in the order they were ticked: the first is the primary repo, the rest are context folders. */
-export type NewBeadForm = { title: string; type: string; priority: number; repos: string[]; parent: string; milestone: string; description: string; acceptance: string; /** A milestone's due date, `YYYY-MM-DD`, or empty. */ due: string };
+export type NewBeadForm = { title: string; type: string; priority: number; repos: string[]; parent: string; milestone: string; description: string; acceptance: string; /** A milestone's due date, `YYYY-MM-DD`, or empty. */ due: string; /** An epic's colour (EPIC_COLOURS), or empty for automatic. */ colour: string };
 export type NewBeadErrors = Partial<Record<'due' | 'title' | 'type' | 'priority' | 'repos' | 'parent' | 'description' | 'acceptance', string>>;
 export type ValidBead = {
   title: string;
@@ -174,9 +174,10 @@ export type ValidBead = {
   description?: string;
   acceptance?: string;
   due?: string;
+  colour?: string;
 };
 
-export const emptyForm = (type = 'feature'): NewBeadForm => ({ title: '', type, priority: 2, repos: [], parent: '', milestone: '', description: '', acceptance: '', due: '' });
+export const emptyForm = (type = 'feature'): NewBeadForm => ({ title: '', type, priority: 2, repos: [], parent: '', milestone: '', description: '', acceptance: '', due: '', colour: '' });
 
 /** Whether any field differs from a fresh form for `type` (a stray backdrop click must not throw input away). */
 export function formTouched(f: NewBeadForm, type?: string): boolean {
@@ -220,6 +221,7 @@ export function validateNewBead(f: NewBeadForm): { ok: ValidBead } | { errors: N
   if (parent) ok.parent = parent;
   if (f.milestone) ok.milestone = f.milestone;
   if (f.due) ok.due = f.due;
+  if (f.colour && f.type === 'epic') ok.colour = f.colour;
   return { ok };
 }
 

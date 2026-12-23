@@ -5,6 +5,7 @@ import type { Bead } from './bd.ts';
 import { bindingsFor, patchBinding } from './binding.ts';
 import { BEAD_ID, DUE_FORM, repoSet, repoSetLabels } from './create-bead.ts';
 import { criteriaHash } from './criteria-hash.ts';
+import { ONLY_EPIC, colourEdit, colourOf, colourProblem, type EpicColour } from './epic-colour.ts';
 import { branchesOf, captureProblems, contextOf, criterionKey, isContainerType, mergeAcceptance, mergeCriteria, parseCriteria, planApprovedAt, repoOf, specProblems } from './facts.ts';
 import { ActionError, parentProblem } from './bead-rules.ts';
 import { MILESTONE_TYPE, checkMilestone, dueDateOf, isDueDate, milestoneLabelEdit, milestoneOf } from './milestones.ts';
@@ -27,9 +28,11 @@ export type BeadEdit = {
   context?: string[];
   /** A milestone bead's id; an empty string takes the bead out of its milestone. */
   milestone?: string;
+  /** An epic's colour (EPIC_COLOURS); an empty string is automatic. */
+  colour?: EpicColour | '';
 };
 
-/** The fields an edit can touch, in the order `changed` lists them (then `repos` and `milestone`). */
+/** The fields an edit can touch, in the order `changed` lists them (then `repos`, `milestone` and `colour`). */
 const FIELDS = ['title', 'description', 'acceptance', 'design', 'type', 'priority', 'parent', 'due'] as const;
 /** The fields `specProblems` reads. */
 const SPEC_FIELDS = ['description', 'acceptance', 'type'] as const;
@@ -50,6 +53,8 @@ export class StaleEditError extends Error {
 export function editProblem(edit: BeadEdit): string | undefined {
   const text = ['title', 'description', 'acceptance', 'design', 'type', 'parent', 'due', 'repo', 'milestone'] as const;
   for (const k of text) if (edit[k] !== undefined && typeof edit[k] !== 'string') return `invalid ${k}`;
+  const colour = colourProblem(edit.colour);
+  if (colour) return colour;
   if (edit.milestone && !BEAD_ID.test(edit.milestone)) return `invalid milestone ${edit.milestone}`;
   if (edit.context !== undefined && (!Array.isArray(edit.context) || edit.context.some((c) => typeof c !== 'string'))) return 'invalid context';
   for (const name of [...(edit.repo ? [edit.repo] : []), ...(edit.context ?? [])]) {
@@ -89,7 +94,7 @@ function parentOfBead(b: Bead): string | undefined {
  * would go unseen: the fingerprint of the editable fields (raw acceptance, ticks included) catches it.
  */
 export function beadVersion(b: Bead): string {
-  const fields = [b.title, b.description ?? '', b.acceptance_criteria ?? '', b.design ?? '', b.issue_type, b.priority, parentOfBead(b) ?? '', repoLabelsOf(b.labels ?? []), milestoneOf(b.labels ?? []) ?? '', dueDateOf(b.due_at) ?? ''];
+  const fields = [b.title, b.description ?? '', b.acceptance_criteria ?? '', b.design ?? '', b.issue_type, b.priority, parentOfBead(b) ?? '', repoLabelsOf(b.labels ?? []), milestoneOf(b.labels ?? []) ?? '', dueDateOf(b.due_at) ?? '', colourOf(b.labels ?? []) ?? ''];
   return `${b.updated_at ?? ''}:${createHash('sha256').update(JSON.stringify(fields)).digest('hex').slice(0, 12)}`;
 }
 
@@ -186,6 +191,19 @@ export async function editBead(
       labels.add.push(...m.addLabels);
       labels.remove.push(...m.removeLabels);
       changed.push('milestone');
+    }
+  }
+
+  // So is the colour label. One on a bead that was no epic is no choice (`bd create --parent` copies the epic's), so it
+  // goes when the bead becomes one.
+  if (edit.colour === undefined && next.type === 'epic' && bead.issue_type !== 'epic') labels.remove.push(...colourEdit(bead.labels, '').removeLabels);
+  if (edit.colour !== undefined) {
+    if (edit.colour && next.type !== 'epic') throw new ActionError('invalid', ONLY_EPIC);
+    const c = colourEdit(bead.labels, edit.colour);
+    if (c.addLabels.length || c.removeLabels.length) {
+      labels.add.push(...c.addLabels);
+      labels.remove.push(...c.removeLabels);
+      changed.push('colour');
     }
   }
   if (changed.length === 0) return { bead, changed: [], rebaselined: false };

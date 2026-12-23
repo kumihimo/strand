@@ -962,6 +962,32 @@ test('AT-2 cards carry their milestone, milestone beads are not cards, and the b
   assert.ok(!(await collectBrief(ctxWith())).ready.some((r) => r.id === ids.MVP || r.id === ids.MLATE), 'a milestone is not ready work');
 });
 
+test('AT-2 AT-5 every view has the epic with its chosen colour; an unknown colour, two, or one on another bead is none', { skip }, async () => {
+  const label = (id: string, ...a: string[]) => bd(['update', id, ...a]);
+  const views = async () => {
+    const m = new Model(ctxWith());
+    const cards = (await m.board()).cards;
+    return { card: cards.find((c) => c.id === ids.E5)!, epic: (await m.epics()).find((e) => e.id === ids.E)!, inMilestone: (await m.milestones())[0]!.children[0]!, detail: await m.detail(ids.E5), own: await m.detail(ids.E), loose: cards.find((c) => c.id === ids.E8)! };
+  };
+  try {
+    await label(ids.E, '--add-label=colour:teal');
+    await label(ids.E5, '--add-label=colour:red');
+    const v = await views();
+    const epic = { id: ids.E, title: 'Orders epic', colour: 'teal' };
+    for (const c of [v.card, v.inMilestone, v.detail]) assert.deepEqual([c.epic, c.colour], [epic, undefined]);
+    assert.deepEqual([v.epic.colour, v.own.colour, v.own.epic, v.loose.epic], ['teal', 'teal', undefined, undefined]);
+    assert.deepEqual(v.card.labels, [], 'the colour is no label to filter by');
+    await label(ids.E, '--add-label=colour:blue');
+    const two = await views();
+    assert.deepEqual([two.epic.colour, two.own.colour, two.card.epic], [undefined, undefined, { id: ids.E, title: 'Orders epic' }]);
+    await label(ids.E, '--remove-label=colour:blue', '--remove-label=colour:teal', '--add-label=colour:mauve');
+    assert.equal((await views()).epic.colour, undefined);
+  } finally {
+    await label(ids.E, '--remove-label=colour:mauve', '--remove-label=colour:teal', '--remove-label=colour:blue');
+    await label(ids.E5, '--remove-label=colour:red');
+  }
+});
+
 test('AT-3 a label naming a missing milestone means no milestone', { skip }, async () => {
   const { cards } = await new Model(ctxWith()).board();
   assert.equal(cards.find((c) => c.id === ids.E2)!.milestone, undefined);

@@ -3,6 +3,8 @@ import type { Comment } from '../../../src/core/bd.ts';
 import { CRITERION_FORM, captureProblems, criterionKey, hasEvidence, mergeCriteria, parseCriteria, specProblems } from '../../../src/core/facts.ts';
 import type { Criterion } from '../../../src/core/facts.ts';
 import type { ActionFacts, LinkKind } from '../../../src/core/bead-rules.ts';
+import type { EpicColour } from '../../../src/core/epic-colour.ts';
+import { hasField } from './containers.ts';
 import { isDueDate } from '../../../src/core/milestones.ts';
 import type { ColumnKey } from './format.ts';
 import { NEEDS_PRIMARY, NO_PRIMARY, fieldOf, lacksPrimary } from './views.ts';
@@ -74,6 +76,8 @@ export type EditDraft = {
   milestone: string;
   /** A milestone's due date, `YYYY-MM-DD`, or empty. */
   due: string;
+  /** An epic's colour, or empty for automatic. */
+  colour: string;
 };
 
 export type EditChanges = Partial<{
@@ -90,6 +94,8 @@ export type EditChanges = Partial<{
   milestone: string;
   /** Empty takes the date away. */
   due: string;
+  /** Empty is automatic. */
+  colour: EpicColour | '';
 }>;
 export type EditProblems = Partial<Record<'due' | 'title' | 'description' | 'acceptance' | 'type' | 'parent' | 'repos', string>>;
 
@@ -143,6 +149,7 @@ export function editDraft(d: BeadDetail): EditDraft {
     repos: reposOf(d),
     milestone: d.milestone ?? '',
     due: d.due ?? '',
+    colour: d.colour ?? '',
   };
 }
 
@@ -167,8 +174,16 @@ export function draftChanges(d: BeadDetail, draft: EditDraft): EditChanges {
   }
   if (draft.milestone !== (d.milestone ?? '')) out.milestone = draft.milestone;
   if (draft.due !== (d.due ?? '')) out.due = draft.due;
+  if (draft.type === 'epic' && draft.colour !== (d.colour ?? '')) out.colour = draft.colour as EpicColour | '';
   return out;
 }
+
+/**
+ * Whether the Edit form shows a field: it applies to the type picked, or it holds something. A colour is only for an
+ * epic, and one picked is not sent for another type.
+ */
+export const editShows = (d: BeadDetail, draft: EditDraft, field: DraftField): boolean =>
+  hasField(draft.type, field) || (field !== 'colour' && (String(draft[field]) !== '' || String(editDraft(d)[field]) !== ''));
 
 /**
  * What is wrong with the result of saving, by field. Mirrors the server: before approval only the capture
@@ -214,7 +229,7 @@ export type DraftField = keyof EditDraft;
 export type DraftValue = string | number | string[];
 export type ConflictField = { field: DraftField; mine: DraftValue; theirs: DraftValue };
 
-const DRAFT_FIELDS: DraftField[] = ['title', 'description', 'acceptance', 'design', 'type', 'priority', 'parent', 'repos', 'milestone', 'due'];
+const DRAFT_FIELDS: DraftField[] = ['title', 'description', 'acceptance', 'design', 'type', 'priority', 'parent', 'repos', 'milestone', 'due', 'colour'];
 
 export const FIELD_LABEL: Record<DraftField, string> = {
   title: 'title',
@@ -227,6 +242,7 @@ export const FIELD_LABEL: Record<DraftField, string> = {
   repos: 'repos',
   milestone: 'milestone',
   due: 'due date',
+  colour: 'colour',
 };
 
 /** The fields a save changed, in the words of the form. */

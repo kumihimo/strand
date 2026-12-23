@@ -8,6 +8,7 @@ import { ChatButton } from '../components/ChatButton.tsx';
 import { ContainerActions } from '../components/ContainerActions.tsx';
 import { useEdit } from '../components/useEdit.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
+import { EpicDot, EpicEdge } from '../components/EpicDot.tsx';
 import { DataTable } from '../components/DataTable.tsx';
 import { Loading, Nothing, Notice } from '../components/Notice.tsx';
 import { ShortDate } from '../components/ShortDate.tsx';
@@ -28,7 +29,6 @@ import { stageLabel } from '../lib/format.ts';
 import { PILL_WRAPS, TITLE_GIVES } from '../lib/look.ts';
 import { epicHref, parseRoute, viewHref } from '../lib/route.ts';
 import { dropBead, useCurrentRoute } from '../useRoute.ts';
-import { epicColour } from '../lib/lanes.ts';
 import { DONE_PART, STATE_STRIPS, epicEmptyText, epicProgress } from '../lib/progress.ts';
 import { epicSegments, type SegmentKey } from '../lib/views.ts';
 import { ViewControls } from '../components/ViewControls.tsx';
@@ -194,7 +194,8 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat, onDirty, o
             {shown.map((e) => (
               <div key={e.id} className="cardwrap mb-2">
                 <a className="block rounded-lg text-inherit no-underline focus-visible:outline-2 focus-visible:outline-ring" href={epicHref(route, e.id)} aria-current={e.id === epic.id ? 'true' : undefined}>
-                  <Card size="sm" className={cn('gap-0.5 border-l-4 px-3 py-2.5 hover:ring-foreground/25', e.id === epic.id && 'ring-2 ring-primary hover:ring-primary')} style={{ borderLeftColor: epicColour(e.id) }}>
+                  <Card size="sm" className={cn('relative gap-0.5 py-2.5 pr-3 pl-4 hover:ring-foreground/25', e.id === epic.id && 'ring-2 ring-primary hover:ring-primary')}>
+                    <EpicEdge epic={e} />
                     <div className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
                       {e.id} · <PriorityPill priority={e.priority} />
                       {e.status === 'closed' && <Pill>closed</Pill>}
@@ -214,7 +215,7 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat, onDirty, o
           </nav>
           <Card className="min-w-0 gap-0 px-3.5 py-3">
             <div className="flex flex-wrap items-center gap-1">
-              <span aria-hidden="true" className="inline-block size-2.5 rounded-full" style={{ background: epicColour(epic.id) }} />
+              <EpicDot epic={epic} />
               <BeadLink id={epic.id} title="Open the epic" />
               <PriorityPill priority={epic.priority} />
               {epic.status === 'closed' && <Pill>closed</Pill>}

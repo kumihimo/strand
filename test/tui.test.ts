@@ -763,6 +763,64 @@ test('an epic changed elsewhere while its form is open is not overwritten', { sk
   await ctx.beads.close(e.id, 'test');
 });
 
+test('AT-7 New bead has the Colour field while its type is epic', { skip }, async () => {
+  const d = await driver();
+  await d.keys('n');
+  assert.doesNotMatch(d.screen, /Colour/);
+  await d.text('Typed as an epic');
+  const pick = async (field: RegExp, name: string) => {
+    for (let i = 0; i < 20 && !field.test(d.screen); i++) await d.keys('tab');
+    assert.match(d.screen, field);
+    await d.keys('enter');
+    await d.text(name);
+    await d.keys('enter');
+  };
+  await pick(/> Type/, 'epic');
+  assert.match(d.screen, /> Type +epic/, 'the type stays the field in hand');
+  await pick(/> Colour/, 'pink');
+  await d.keys('ctrl-s');
+  const id = d.s.bead!.id;
+  assert.deepEqual((await ctx.beads.show(id)).labels, ['colour:pink']);
+  await ctx.beads.close(id, 'test');
+});
+
+test('AT-7 the colour of an epic, by keys: chosen when it is made, changed, and back to automatic', { skip }, async () => {
+  const d = await driver();
+  await d.keys('2', 'N');
+  assert.match(d.screen, /Colour +Automatic/);
+  await d.text('Has a colour');
+  const pick = async (name: string) => {
+    while (!/> Colour/.test(d.screen)) await d.keys('tab');
+    await d.keys('enter');
+    await d.text(name);
+    await d.keys('enter');
+  };
+  await pick('teal');
+  assert.match(d.screen, /Colour +Teal/);
+  await d.keys('ctrl-s');
+  const id = d.s.bead!.id;
+  const labels = async () => (await ctx.beads.show(id)).labels ?? [];
+  assert.deepEqual(await labels(), ['colour:teal']);
+  await d.keys('e');
+  assert.match(d.screen, /Colour +Teal/);
+  await pick('blue');
+  // Changed elsewhere meanwhile: named, not overwritten.
+  await ctx.beads.update(id, { addLabels: ['colour:pink'], removeLabels: ['colour:teal'] });
+  await d.keys('ctrl-s');
+  assert.match(d.screen.replace(/\s+/g, ' '), /The colour was changed on both sides, to: Pink\./);
+  assert.deepEqual(await labels(), ['colour:pink']);
+  await d.keys('ctrl-s');
+  assert.deepEqual(await labels(), ['colour:blue']);
+  assert.match(d.screen, /Saved .*colour/);
+  await d.keys('e');
+  await pick('auto');
+  await d.keys('ctrl-s');
+  assert.deepEqual(await labels(), []);
+  await d.keys('esc', '3', 'N');
+  assert.doesNotMatch(d.screen, /Colour/, 'a milestone has none');
+  await ctx.beads.close(id, 'test');
+});
+
 test('every command has a key of its own, and ? lists them all at 80x24', { skip }, async () => {
   for (const where of ['list', 'bead'] as const) {
     const used = BINDINGS.filter((b) => b.where === 'all' || b.where === where).flatMap((b) => b.keys);

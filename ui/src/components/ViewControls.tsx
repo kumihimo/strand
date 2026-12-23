@@ -16,7 +16,7 @@ import {
   type ViewState,
 } from '../lib/filter.ts';
 import { stageLabel } from '../lib/format.ts';
-import { epicColour } from '../lib/lanes.ts';
+import { EpicDot } from './EpicDot.tsx';
 import { Nothing } from './Notice.tsx';
 import { Button } from './ui/button.tsx';
 import { Checkbox } from './ui/checkbox.tsx';
@@ -99,6 +99,7 @@ export function ViewControls({ view, options, onChange, onClear, sortKeys = SORT
   const id = useId();
   const [more, setMore] = useState(false);
   const n = activeCount(view);
+  const epic = options.epics.includes(view.epic ?? '') ? options.epicRefs[view.epic!] : undefined;
   const set = (patch: Partial<ViewState>) => onChange({ ...view, ...patch });
   const toggle = (k: ListKey) => (value: string) =>
     set({ [k]: view[k].includes(value) ? view[k].filter((x) => x !== value) : [...view[k], value] } as Partial<ViewState>);
@@ -125,7 +126,7 @@ export function ViewControls({ view, options, onChange, onClear, sortKeys = SORT
       {showEpic && (
         <>
           <Label className={fieldLabel} htmlFor={`${id}-epic`}>
-            {view.epic && view.epic !== NO_EPIC && <span aria-hidden="true" className="inline-block size-2.5 rounded-full" style={{ background: epicColour(view.epic) }} />}
+            {epic && <EpicDot epic={epic} />}
             Epic
           </Label>
           <NativeSelect size="sm" id={`${id}-epic`} value={view.epic ?? ''} onChange={(e) => set(e.target.value ? { epic: e.target.value } : { epic: undefined })}>

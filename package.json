@@ -25,6 +25,7 @@
     "dev:ui": "vite ui",
     "test:browser": "npm run build:ui && node scripts/e2e/detail.ts",
     "test:containers": "npm run build:ui && node scripts/e2e/containers.ts",
+    "test:colour": "npm run build:ui && node scripts/e2e/colour.ts",
     "test:chats": "npm run build:ui && node scripts/e2e/chats.ts",
     "test:drawer": "npm run build:ui && node scripts/e2e/drawer.ts",
     "test:placement": "npm run build:ui && node scripts/e2e/placement.ts",

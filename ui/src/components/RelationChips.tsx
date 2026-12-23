@@ -1,25 +1,28 @@
 import { useState } from 'react';
 import { ArrowRightIcon, LockIcon } from 'lucide-react';
 import { cn } from 'cn';
-import type { BeadCard, Relations } from '../../../src/cockpit/model.ts';
+import type { BeadCard, EpicRef, Relations } from '../../../src/cockpit/model.ts';
 import { relationGroups } from '../lib/detail.ts';
 import { BeadLink } from './BeadLink.tsx';
+import { EpicDot } from './EpicDot.tsx';
 import { StatusPill } from './Pill.tsx';
 import { Button } from './ui/button.tsx';
 
-/** A bead id that navigates to its detail; board cards (when known) add the title and status. */
-function Chip({ id, card, parent }: { id: string; card?: BeadCard; parent?: boolean }) {
+/** A bead id that navigates to its detail; board cards (when known) add the title and status, and the epic its colour and title. */
+function Chip({ id, card, epic, parent }: { id: string; card?: BeadCard; epic?: EpicRef; parent?: boolean }) {
+  const title = epic?.title ?? card?.title;
   return (
-    <BeadLink id={id} title={card?.title} parent={parent}>
+    <BeadLink id={id} title={title} parent={parent}>
+      {epic && <EpicDot epic={epic} />}
       {parent ? `⤴ ${id}` : id}
       {card && !parent && <StatusPill card={card} />}
-      {card && parent && <span className="font-sans text-muted-foreground"> · {card.title}</span>}
+      {title && parent && <span className="font-sans text-muted-foreground"> · {title}</span>}
     </BeadLink>
   );
 }
 
 /** One wrapping row of labelled chip groups. Only relations that have something show; none at all renders nothing. */
-export function RelationChips({ relations, cards }: { relations: Relations; cards: Map<string, BeadCard> }) {
+export function RelationChips({ relations, epic, cards }: { relations: Relations; /** The parent, when it is an epic. */ epic?: EpicRef; cards: Map<string, BeadCard> }) {
   const [expanded, setExpanded] = useState<string[]>([]);
   const groups = relationGroups(relations, expanded);
   if (groups.length === 0) return null;
@@ -34,7 +37,7 @@ export function RelationChips({ relations, cards }: { relations: Relations; card
             {g.label}
           </span>
           {g.ids.map((id) => (
-            <Chip key={id} id={id} card={cards.get(id)} parent={g.kind === 'parent'} />
+            <Chip key={id} id={id} card={cards.get(id)} epic={g.kind === 'parent' ? epic : undefined} parent={g.kind === 'parent'} />
           ))}
           {g.hidden > 0 && (
             <Button type="button" variant="outline" size="xs" aria-expanded={false} onClick={() => setExpanded((e) => [...e, g.name])}>

@@ -2,8 +2,16 @@
 
 export type Rgb = { r: number; g: number; b: number; a: number };
 
+const clip = (x: number): number => Math.min(1, Math.max(0, x));
+
 /** `oklch(L C H)` or `oklch(L C H / A%)` to sRGB, each channel 0..1 and clipped to the gamut. */
 export function oklchToRgb(value: string): Rgb {
+  const { r, g, b, a } = unclipped(value);
+  return { r: clip(r), g: clip(g), b: clip(b), a };
+}
+
+/** The same with nothing clipped: a colour outside sRGB has channels under 0 or over 1. */
+function unclipped(value: string): Rgb {
   const m = /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*(?:\/\s*([\d.]+)(%?))?\s*\)$/.exec(value.trim());
   if (!m) throw new Error(`not an oklch colour: ${value}`);
   const [L, C, H] = [Number(m[1]), Number(m[2]), Number(m[3])];
@@ -20,8 +28,8 @@ export function oklchToRgb(value: string): Rgb {
     -0.0041960863 * l - 0.7034186147 * mm + 1.707614701 * s,
   ];
   const [r, g, b] = lin.map((x) => {
-    const c = Math.min(1, Math.max(0, x));
-    return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+    const c = Math.abs(x);
+    return Math.sign(x) * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
   });
   return { r, g, b, a };
 }
@@ -36,6 +44,16 @@ export const over = (fg: Rgb, bg: Rgb): Rgb => ({
   b: fg.b * fg.a + bg.b * (1 - fg.a),
   a: 1,
 });
+
+/**
+ * What `bg-<token>/<amount>` paints on `bg`. The browser mixes first and clips to sRGB after, which `over` with a clipped
+ * colour does not, and paints whole steps of 255.
+ */
+export function tint(value: string, amount: number, bg: Rgb): Rgb {
+  const { r, g, b } = over({ ...unclipped(value), a: amount }, bg);
+  const step = (x: number) => Math.round(clip(x) * 255) / 255;
+  return { r: step(r), g: step(g), b: step(b), a: 1 };
+}
 
 const luminance = (c: Rgb): number => {
   const ch = (x: number) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);

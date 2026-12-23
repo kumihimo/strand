@@ -367,6 +367,7 @@ test('beadVersion: updated_at plus a fingerprint of the editable fields, ticks i
   for (const o of [{ title: 'T2' }, { description: 'd' }, { acceptance_criteria: CRIT.replace('- [ ] Two', '- [x] Two') }, { design: 'x' }, { issue_type: 'bug' }, { priority: 0 }, { parent: 't-z' }] as Partial<Row>[]) {
     assert.notEqual(beadVersion(row(o)), beadVersion(a), JSON.stringify(o));
   }
+  assert.notEqual(beadVersion(row({ labels: ['colour:red'] })), beadVersion(row({ labels: ['colour:blue'] })));
   assert.equal(beadVersion(row({ parent: undefined, dependencies: [{ id: 't-e', issue_type: 'epic', status: 'open', dependency_type: 'parent-child' }] })), beadVersion(a), 'parent from the dependency');
 });
 
@@ -527,6 +528,46 @@ test('a milestone edit swaps the milestone label in the same update; an empty on
     await assert.rejects(editBead(x.c, 't-1', { milestone: 5 as never }, { version: f.ver() }), /invalid milestone/);
     assert.equal(f.writes().length, n);
     assert.deepEqual((await editBead(x.c, 't-1', { milestone: '' }, { version: f.ver() })).changed, [], 'no milestone to clear: no write');
+  } finally {
+    x.done();
+  }
+});
+
+test('AT-2 a bead that becomes an epic does not take a colour label it already had, unless one is chosen', async () => {
+  const f = fake(row({ labels: ['repo:a', 'colour:red'] }));
+  const x = ctxFor(f);
+  try {
+    await editBead(x.c, 't-1', { title: 'Still a task' }, { version: f.ver() });
+    assert.deepEqual(f.state.row.labels, ['repo:a', 'colour:red'], 'other edits leave it');
+    await editBead(x.c, 't-1', { type: 'epic' }, { version: f.ver() });
+    assert.deepEqual(f.writes().at(-1)!.args[1], { type: 'epic', removeLabels: ['colour:red'] });
+    await editBead(x.c, 't-1', { colour: 'teal' }, { version: f.ver() });
+    await editBead(x.c, 't-1', { title: 'An epic keeps its own' }, { version: f.ver() });
+    assert.deepEqual(f.state.row.labels, ['repo:a', 'colour:teal']);
+    f.state.row = { ...f.state.row, issue_type: 'task', labels: ['colour:red'] };
+    await editBead(x.c, 't-1', { type: 'epic', colour: 'blue' }, { version: f.ver() });
+    assert.deepEqual(f.state.row.labels, ['colour:blue']);
+  } finally {
+    x.done();
+  }
+});
+
+test('AT-1 a colour edit swaps the label of an epic in the same update; empty is automatic; other beads are refused', async () => {
+  const f = fake(row({ issue_type: 'epic', parent: undefined, labels: ['repo:a', 'colour:mauve', 'colour:red'] }));
+  const x = ctxFor(f);
+  try {
+    const r = await editBead(x.c, 't-1', { colour: 'blue', title: 'New' }, { version: f.ver() });
+    assert.deepEqual(r.changed, ['title', 'colour']);
+    assert.deepEqual(f.writes().map((w) => w.args[1]), [{ title: 'New', removeLabels: ['colour:mauve', 'colour:red'], addLabels: ['colour:blue'] }]);
+    assert.deepEqual((await editBead(x.c, 't-1', { colour: 'blue' }, { version: f.ver() })).changed, []);
+    const old = f.ver();
+    await editBead(x.c, 't-1', { colour: '' }, { version: old });
+    assert.deepEqual(f.state.row.labels, ['repo:a']);
+    await assert.rejects(editBead(x.c, 't-1', { colour: 'red' }, { version: old }), StaleEditError);
+    await assert.rejects(editBead(x.c, 't-1', { colour: 'mauve' as never }, { version: f.ver() }), /unknown colour mauve/);
+    f.state.row.issue_type = 'task';
+    await assert.rejects(editBead(x.c, 't-1', { colour: 'red' }, { version: f.ver() }), /only an epic has a colour/);
+    assert.deepEqual(f.state.row.labels, ['repo:a']);
   } finally {
     x.done();
   }

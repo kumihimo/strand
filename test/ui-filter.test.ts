@@ -224,11 +224,12 @@ test('optionsFrom lists values from the cards, sorted, without repeats', () => {
     repos: ['api', 'web'],
     labels: ['ui', 'urgent'],
     epics: ['e-1', 'e-2'],
+    epicRefs: {},
     epicTitles: {},
     milestones: [],
     milestoneTitles: {},
   });
-  assert.deepEqual(optionsFrom([]), { types: [], repos: [], labels: [], epics: [], epicTitles: {}, milestones: [], milestoneTitles: {} });
+  assert.deepEqual(optionsFrom([]), { types: [], repos: [], labels: [], epics: [], epicRefs: {}, epicTitles: {}, milestones: [], milestoneTitles: {} });
 });
 
 test('parseStoredView: null, bad JSON and wrong shapes give defaults', () => {
@@ -328,6 +329,13 @@ test('optionsFrom gives epic titles from the epic cards, and epicLabel uses them
   assert.equal(epicLabel('e-1', o.epicTitles), 'e-1 Auth rework');
   assert.equal(epicLabel('e-9', o.epicTitles), 'e-9');
   assert.equal(epicLabel('constructor', o.epicTitles), 'constructor');
+});
+
+test('AT-5 optionsFrom gives each epic with its title and colour from the cards in it', () => {
+  const epic = { id: 'e-1', title: 'Auth rework', colour: 'teal' as const };
+  const o = optionsFrom([card({ id: 'a-1', parent: 'e-1', epic }), card({ id: 'a-2', parent: 'e-9' })]);
+  assert.deepEqual(o.epicRefs, { 'e-1': epic });
+  assert.deepEqual(o.epicTitles, { 'e-1': 'Auth rework' });
 });
 
 test('boardColumns with the default view keeps the order columnsFor gives, and desc priority reverses it', () => {

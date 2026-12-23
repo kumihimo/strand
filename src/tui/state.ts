@@ -1,6 +1,7 @@
 // The TUI's state and what each event does to it. Pure: `update` gives the next state and the effects to run.
 import type { BeadCard, BeadDetail, Board, Epic, Milestone } from '../cockpit/model.ts';
 import type { ContainerAction, ContainerKind } from '../core/container-rules.ts';
+import { EPIC_COLOURS, colourName } from '../core/epic-colour.ts';
 import type { TerminalInfo } from '../host/terminal-api.ts';
 import { DEFAULT_VIEW, type ViewState } from '../../ui/src/lib/filter.ts';
 import { FIELD_LABEL, approveState, draftChanges, draftProblems, editDraft, rebase, requestChangesProblem, staleLines, type EditChanges, type EditDraft } from '../../ui/src/lib/detail.ts';
@@ -55,8 +56,8 @@ export type TextField = 'title' | 'description' | 'acceptance' | 'due';
 export const isText = (f: FormField): f is TextField => f === 'title' || f === 'description' || f === 'acceptance' || f === 'due';
 
 /** The fields of a form, in order. An epic's criteria are left for its Edit form, as in the desktop app. */
-export function formFields(o: { of: FormOf; base?: BeadDetail }): readonly FormField[] {
-  if (o.of === 'bead') return FORM_FIELDS;
+export function formFields(o: { of: FormOf; base?: BeadDetail; form: Pick<NewBeadForm, 'type'> }): readonly FormField[] {
+  if (o.of === 'bead') return o.form.type === 'epic' ? [...FORM_FIELDS.slice(0, -1), 'colour', 'create'] : FORM_FIELDS;
   const fields = CONTAINER_FIELDS[o.of];
   return [...(o.base && o.of === 'epic' ? [...fields.slice(0, 2), 'acceptance' as const, ...fields.slice(2)] : fields), 'create'];
 }
@@ -495,15 +496,15 @@ const newForm = (of: FormOf): Form => formOf(of, emptyForm(of === 'bead' ? undef
 
 /** The form's fields as an edit of `base`: those it does not show stay as they are. */
 const draftOf = (o: Form, base: BeadDetail): EditDraft => {
-  const { title, description, acceptance, priority, parent, milestone, due } = o.form;
-  return { ...editDraft(base), title, description, acceptance, priority, parent, milestone, due };
+  const { title, description, acceptance, priority, parent, milestone, due, colour } = o.form;
+  return { ...editDraft(base), title, description, acceptance, priority, parent, milestone, due, colour };
 };
 const editForm = (d: BeadDetail): Form | undefined => (isContainer(d.type) ? formOf(d.type, editDraft(d), { base: d }) : undefined);
 
 /** The form over a newer reading: fields changed elsewhere are taken, and those changed on both sides are named. */
 function carried(o: Form, base: BeadDetail, now: BeadDetail): Form {
   const r = rebase(base, now, draftOf(o, base));
-  const lines = [...staleLines(r.taken), ...r.conflicts.map((c) => `The ${FIELD_LABEL[c.field]} was changed on both sides, to: ${String(c.theirs) || '(empty)'}.`), r.conflicts.length > 0 ? 'Ctrl+S saves yours.' : 'Ctrl+S saves.'];
+  const lines = [...staleLines(r.taken), ...r.conflicts.map((c) => `The ${FIELD_LABEL[c.field]} was changed on both sides, to: ${c.field === 'colour' ? colourName(String(c.theirs)) : String(c.theirs) || '(empty)'}.`), r.conflicts.length > 0 ? 'Ctrl+S saves yours.' : 'Ctrl+S saves.'];
   const taken = new Set<string>(r.taken);
   const fresh = editsOf(r.draft);
   const edits = Object.fromEntries(Object.entries(o.edits).map(([k, e]) => [k, taken.has(k) ? fresh[k as TextField] : e])) as Record<TextField, Edit>;
@@ -608,6 +609,8 @@ function choices(s: State, form: NewBeadForm, field: FormField, base?: BeadDetai
       const open = (s.data?.milestones ?? []).filter((m) => m.status !== 'closed' || m.id === base?.milestone);
       return list('Milestone', [{ value: '', label: 'No milestone' }, ...open.map((m) => ({ value: m.id, label: m.due ? `${m.title} (${dueText(m)!.text})` : m.title }))], form.milestone);
     }
+    case 'colour':
+      return list('Colour', ['', ...EPIC_COLOURS].map((c) => ({ value: c, label: colourName(c) })), form.colour);
     case 'repos':
       return { title: 'Repos: the first one ticked is the primary', items: filterRepos(s.data?.repos ?? [], '').map((r) => ({ value: r, label: r })), index: 0 };
     default:

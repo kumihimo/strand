@@ -1,6 +1,7 @@
 // What the TUI shows: the state as lines. Pure. How beads are grouped, ordered and worded comes from the cockpit's own
 // modules (ui/src/lib), so the two never disagree.
 import type { BeadCard, Epic, Milestone } from '../cockpit/model.ts';
+import { colourName } from '../core/epic-colour.ts';
 import { isContainer } from '../../ui/src/lib/containers.ts';
 import { localMinute } from '../../ui/src/lib/date.ts';
 import { COLUMNS, approveState, criteriaRows, hasProseLines, newestFirst, prRef, relationGroups } from '../../ui/src/lib/detail.ts';
@@ -314,7 +315,7 @@ function pickPage(s: State, p: Picker, ticked?: readonly string[], { marks = tru
 
 const FIELD_LABEL: Record<FormField, string> = {
   title: 'Title', description: 'Story (optional)', due: 'Due date, YYYY-MM-DD (optional)', acceptance: 'Acceptance criteria (optional, free text for now)',
-  type: 'Type', priority: 'Priority', parent: 'Parent epic', milestone: 'Milestone', repos: 'Repos', create: '',
+  type: 'Type', priority: 'Priority', parent: 'Parent epic', milestone: 'Milestone', repos: 'Repos', colour: 'Colour', create: '',
 };
 const HINT = {
   bead: { title: 'What needs doing', description: DESCRIPTION_PLACEHOLDER, acceptance: ACCEPTANCE_PLACEHOLDER, due: '' },
@@ -354,6 +355,7 @@ function formPage(s: State, o: Extract<Overlay, { kind: 'form' }>): Frame {
         priority: PRIORITIES.find(([n]) => n === f.priority)![1],
         parent: f.parent ? `${f.parent} ${epic?.title ?? ''}` : NO_PARENT_OPTION,
         milestone: f.milestone ? (milestone?.title ?? f.milestone) : 'No milestone',
+        colour: colourName(f.colour),
         repos: f.repos.length ? f.repos.map((r, n) => (n === 0 ? `${r} (primary)` : r)).join(', ') : 'none',
       }[name];
       lines.push([[`${mark}${pad(FIELD_LABEL[name], 13)}`, on ? 'head' : 'bold'], on ? [` ${value} `, 'mark'] : ` ${value}`]);

@@ -19,3 +19,6 @@ export const PILL_WRAPS = '@max-[900px]:whitespace-normal @max-[900px]:[&_[data-
 
 /** The title in a bead table. It takes the room the other columns leave. A word longer than that breaks, so it cannot push them out of view. */
 export const TITLE_GIVES = 'min-w-14 wrap-anywhere';
+
+/** One choice of a toggle group, as tall as the buttons beside it. The one chosen is grey with bold text. Windows' contrast themes drop the grey, so there it has a thick border. */
+export const CHOICE = 'h-6 px-2 text-xs data-[state=on]:bg-secondary data-[state=on]:font-semibold data-[state=on]:text-secondary-foreground forced-colors:data-[state=on]:border-3 forced-colors:data-[state=on]:border-[Highlight]';

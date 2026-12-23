@@ -354,7 +354,7 @@ test('POST /api/beads files a milestone with a title and an optional due date, a
   assert.equal(r.statusCode, 201);
   assert.equal((await x.call('POST', '/api/beads', { title: 'Later', type: 'epic' })).statusCode, 201);
   assert.deepEqual(x.writes, ['create milestone MVP 2027-01-15', 'create epic Later -']);
-  for (const more of [{ title: '' }, { due: 'soon' }, { parent: 't-1' }, { type: 'epic', parent: 't-nope' }]) {
+  for (const more of [{ title: '' }, { colour: 'red' }, { type: 'epic', colour: 'mauve' }, { due: 'soon' }, { parent: 't-1' }, { type: 'epic', parent: 't-nope' }]) {
     assert.equal((await x.call('POST', '/api/beads', { title: 'MVP', type: 'milestone', ...more })).statusCode, 400, JSON.stringify(more));
   }
   assert.equal(x.writes.length, 2);

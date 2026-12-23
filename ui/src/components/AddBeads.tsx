@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ContainerKind } from '../../../src/core/container-rules.ts';
-import { getBoard, getEpics, placeBeads } from '../api.ts';
+import { getBoard, placeBeads } from '../api.ts';
 import { notifyChanged } from '../changes.ts';
 import { showFocused } from '../fieldInView.ts';
 import { addCandidates, keepTicks, placeOf } from '../lib/containers.ts';
@@ -20,8 +20,6 @@ type P = { kind: ContainerKind; id: string; title: string; focusBack: () => HTML
 /** Tick beads to put in the epic or the milestone it was opened on. A bead that is in another one moves to this one. */
 export function AddBeads({ kind, id, title, focusBack, onClose, onError }: P) {
   const { data, reload } = useApi(getBoard, 'board', onError);
-  const { data: epics } = useApi(getEpics, 'epics', onError);
-  const epicTitles = useMemo(() => new Map((epics ?? []).map((e) => [e.id, e.title])), [epics]);
   const [query, setQuery] = useState('');
   const [closed, setClosed] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
@@ -67,8 +65,8 @@ export function AddBeads({ kind, id, title, focusBack, onClose, onError }: P) {
           {groups.map((g) => (
             <FieldSet key={g.epic ?? ''} className="mb-3 gap-0">
               <FieldLegend variant="label" className="mb-1 flex items-center gap-1.5">
-                <EpicDot epic={g.epic} />
-                {g.epic ? `${g.epic} ${epicTitles.get(g.epic) ?? ''}` : 'No epic'}
+                <EpicDot epic={g.cards[0]!.epic} />
+                {g.epic ? `${g.epic} ${g.cards[0]!.epic?.title ?? ''}` : 'No epic'}
               </FieldLegend>
               {g.cards.map((c) => (
                 <Label key={c.id} className="cursor-pointer gap-1.5 py-0.5 text-xs leading-normal font-normal">

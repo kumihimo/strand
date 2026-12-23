@@ -1,17 +1,25 @@
 // The Board's two extra axes: the epic colour on each card, and one lane per milestone.
 import type { BeadCard, MilestoneRef } from '../../../src/cockpit/model.ts';
+import { EPIC_COLOURS, type EpicRef } from '../../../src/core/epic-colour.ts';
 import { boardColumns, type ViewState } from './filter.ts';
 
-/** How many `--epic-<n>` tokens the theme defines (index.css, light and dark). */
-export const EPIC_COLOURS = 8;
-
-/** The epic's colour token, the same every time for the same id; undefined for a bead with no epic. */
-export function epicColour(epic: string | undefined): string | undefined {
-  if (!epic) return undefined;
+/**
+ * The epic's place among the theme's colours: the one chosen for it, else one from its id, the same every time. A value
+ * that is not in the list is no choice, so nothing from the tracker reaches a style.
+ */
+function placeOf(epic: Pick<EpicRef, 'id' | 'colour'>): number {
+  const chosen = epic.colour === undefined ? -1 : EPIC_COLOURS.indexOf(epic.colour);
+  if (chosen >= 0) return chosen + 1;
   let h = 0;
-  for (let i = 0; i < epic.length; i++) h = (h * 31 + epic.charCodeAt(i)) >>> 0;
-  return `var(--epic-${(h % EPIC_COLOURS) + 1})`;
+  for (let i = 0; i < epic.id.length; i++) h = (h * 31 + epic.id.charCodeAt(i)) >>> 0;
+  return (h % EPIC_COLOURS.length) + 1;
 }
+
+/** The epic's colour (index.css), for a dot, an edge or a line; undefined for a bead with no epic. Every view takes it from here. */
+export const epicColour = (epic: Pick<EpicRef, 'id' | 'colour'> | undefined): string | undefined => epic && `var(--epic-${placeOf(epic)})`;
+
+/** The same colour as a surface for text, which needs the class `epicfill` on it. */
+export const epicFill = (epic: Pick<EpicRef, 'id' | 'colour'> | undefined): string | undefined => epic && `var(--epic-${placeOf(epic)}-fill)`;
 
 /** The key of the lane for beads in no milestone. */
 export const NO_MILESTONE_LANE = '(none)';

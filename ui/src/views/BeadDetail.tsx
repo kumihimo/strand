@@ -10,12 +10,13 @@ import { Artefacts } from '../components/Artefacts.tsx';
 import { BeadActions } from '../components/BeadActions.tsx';
 import { ContainerActions } from '../components/ContainerActions.tsx';
 import { DataTable } from '../components/DataTable.tsx';
-import { CHOICE, DiffTab } from '../components/DiffTab.tsx';
+import { DiffTab } from '../components/DiffTab.tsx';
 import { CopyCommand } from '../components/CopyCommand.tsx';
 import { usePreparing } from '../usePreparing.ts';
 import { useStopTerminal } from '../useStopTerminal.ts';
 import { TerminalBoundary } from '../components/TerminalBoundary.tsx';
 import { EditBead, type EditOutcome } from '../components/EditBead.tsx';
+import { EpicDot } from '../components/EpicDot.tsx';
 import { ExtraPills, Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
 import { PrButton } from '../components/PrButton.tsx';
 import { RelationChips } from '../components/RelationChips.tsx';
@@ -45,6 +46,7 @@ import { changedText,
   requestChangesProblem,
 } from '../lib/detail.ts';
 import { isContainer } from '../lib/containers.ts';
+import { CHOICE } from '../lib/look.ts';
 import { dueText } from '../lib/milestones.ts';
 import { localMinute } from '../lib/date.ts';
 import { stageLabel } from '../lib/format.ts';
@@ -229,6 +231,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
         <div className="px-3.5 pt-1.5 pb-0.5">
           <h2 className="mb-1 truncate text-sm font-semibold" title={data.title}>{data.title}</h2>
           <div className="flex flex-wrap items-center gap-1">
+            {data.type === 'epic' && <EpicDot epic={data} />}
             <Pill className="font-mono">{data.id}</Pill>
             <PriorityPill priority={data.priority} />
             <StatusPill card={data} />
@@ -252,7 +255,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
             {data.live && <SessionLight state="working" label="Claude Code session live" />}
           </div>
         </div>
-        <RelationChips relations={data.relations} cards={cards} />
+        <RelationChips relations={data.relations} epic={data.epic} cards={cards} />
         <Tabs value={tab} onValueChange={(v) => switchTab(v as DetailTab)} className="min-h-0 flex-1 gap-0">
           <div className="tabbar border-b">
             <TabsList variant="line" aria-label="Bead" className="max-w-full flex-wrap justify-start py-0 group-data-horizontal/tabs:h-auto">

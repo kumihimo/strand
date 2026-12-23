@@ -4,6 +4,7 @@ import { BD_TIMEOUT_MS, type Bead, type Comment, type ListedBead } from '../core
 import { approvalWip, criteriaChanged } from '../core/approve.ts';
 import { contextOf, isContainerType, mergedAsReason, parseCriteria, planApprovedAt, prsOf, repoOf, specProblems, specReady, type Criterion } from '../core/facts.ts';
 import { beadVersion } from '../core/edit-bead.ts';
+import { colourOf, type EpicColour, type EpicRef } from '../core/epic-colour.ts';
 import { MILESTONE_TYPE, dueDateOf, milestoneOf, orderMilestones, type MilestoneRef } from '../core/milestones.ts';
 import { pickForge, type Forge } from '../core/forge.ts';
 import { createGitea } from '../core/gitea.ts';
@@ -30,6 +31,10 @@ export type BeadCard = {
   /** Open, non-gate beads this one waits on. */
   blockedBy: string[];
   parent?: string;
+  /** The parent, when it is an epic: what its colour and its name on a card take. */
+  epic?: EpicRef;
+  /** An epic's own chosen colour; none is automatic. */
+  colour?: EpicColour;
   /** The primary repo: the session's folder, where the branch and PR live. */
   repo?: string;
   /** Context folders from the `context:` labels: more folders the session can read. */
@@ -51,7 +56,7 @@ export type BeadCard = {
   updatedAt?: string;
   /** The milestone the bead is in: its `milestone:` label, when that names a milestone bead. */
   milestone?: string;
-  /** Labels other than `repo:`, `context:`, `branch:`, `pr:` and `milestone:`, which the card shows in other fields. */
+  /** Labels other than `repo:`, `context:`, `branch:`, `pr:`, `milestone:` and `colour:`, which the card has in other fields. */
   labels: string[];
 };
 
@@ -117,6 +122,8 @@ export type Epic = {
   /** The epic it is under. */
   parent?: string;
   milestone?: string;
+  /** The chosen colour; none is automatic. */
+  colour?: EpicColour;
   counts: { closed: number; inProgress: number; ready: number; blocked: number };
   /** How many beads it has. A filter shortens `children`, never this. */
   total: number;
@@ -125,7 +132,7 @@ export type Epic = {
   children: BeadCard[];
 };
 
-export type { MilestoneRef };
+export type { EpicRef, MilestoneRef };
 
 /** A milestone with its beads: a count per stage, and how many of them are done. */
 export type Milestone = MilestoneRef & { counts: Record<Stage, number>; done: number; total: number; children: BeadCard[]; /** The epics in it. Their beads are in it only by a label of their own, so an epic is not counted. */ epics: BeadCard[] };
@@ -157,6 +164,12 @@ const DEFAULT_TTL_MS = 15_000;
 const UNKNOWN_ID_REREAD_MS = 1_000;
 /** At most this many beads look up PR facts at once, so a Gitea outage costs a few parallel timeouts. */
 const GITEA_CONCURRENCY = 4;
+
+/** The colour chosen for an epic, as a field to spread. */
+const chosen = (b: { labels: string[] }): { colour?: EpicColour } => {
+  const colour = colourOf(b.labels);
+  return colour ? { colour } : {};
+};
 
 /** Every milestone bead of the snapshot, in lane order. */
 function milestoneRefs(s: Snapshot): MilestoneRef[] {
@@ -354,8 +367,8 @@ export class Model {
         else if (c.status === 'blocked' || c.blockedBy.length) counts.blocked++;
         else if (c.ready) counts.ready++;
       }
-      const { parent, milestone } = s.cards.get(b.id)!;
-      out.push({ id: b.id, title: b.title, priority: b.priority, status: b.status, ...(parent ? { parent } : {}), ...(milestone ? { milestone } : {}), counts, total: children.length, subEpics: under.filter((c) => c.type === 'epic').length, children });
+      const { parent, milestone, colour } = s.cards.get(b.id)!;
+      out.push({ id: b.id, title: b.title, priority: b.priority, status: b.status, ...(parent ? { parent } : {}), ...(milestone ? { milestone } : {}), ...(colour ? { colour } : {}), counts, total: children.length, subEpics: under.filter((c) => c.type === 'epic').length, children });
     }
     return out;
   }
@@ -418,6 +431,9 @@ export class Model {
     if (acceptance) detail.acceptance = acceptance;
     if (shown.design) detail.design = shown.design;
     if (shown.notes) detail.notes = shown.notes;
+    // From the same read as `version`, so the form does not hold an older one.
+    delete detail.colour;
+    if (shown.issue_type === 'epic') Object.assign(detail, chosen(shown));
     const approved = planApprovedAt(shown.notes);
     if (approved) detail.planApprovedAt = approved;
     if (shown.description) detail.description = shown.description;
@@ -624,7 +640,7 @@ export class Model {
           context: contextOf(b.labels),
           awaitingApproval: false,
           ciUnknown: false,
-          labels: b.labels.filter((l) => !/^(repo|context|branch|pr|milestone):/.test(l)),
+          labels: b.labels.filter((l) => !/^(repo|context|branch|pr|milestone|colour):/.test(l)),
         };
         const milestone = milestoneOf(b.labels);
         if (milestone && beads.get(milestone)?.issue_type === MILESTONE_TYPE) card.milestone = milestone;
@@ -650,6 +666,9 @@ export class Model {
           warn(`strand: cannot derive the stage of ${b.id}: ${message(e)}`);
         }
         if (b.parent) card.parent = b.parent;
+        if (b.issue_type === 'epic') Object.assign(card, chosen(b));
+        const epic = b.parent ? beads.get(b.parent) : undefined;
+        if (epic?.issue_type === 'epic') card.epic = { id: epic.id, title: epic.title, ...chosen(epic) };
         const repo = repoOf(b);
         if (repo) card.repo = repo;
         return card;

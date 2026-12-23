@@ -9,7 +9,7 @@ import { ChatButton } from '../components/ChatButton.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
 import { ContainerActions } from '../components/ContainerActions.tsx';
 import { useEdit } from '../components/useEdit.tsx';
-import { EpicDot } from '../components/EpicDot.tsx';
+import { EpicDot, NamedEpicDot } from '../components/EpicDot.tsx';
 import { DataTable } from '../components/DataTable.tsx';
 import { Loading, Nothing, Notice } from '../components/Notice.tsx';
 import { ShortDate } from '../components/ShortDate.tsx';
@@ -49,7 +49,7 @@ function BeadRow({ c, onRemove, busy }: { c: BeadCard; onRemove: (pressed: HTMLE
   const open = useCurrentRoute().beadId === c.id;
   return (
     <TableRow data-state={open ? 'selected' : undefined}>
-      <TableCell><EpicDot epic={c.parent} /></TableCell>
+      <TableCell><NamedEpicDot epic={c.epic} /></TableCell>
       <TableCell><BeadLink id={c.id} row /></TableCell>
       <TableCell><PriorityPill priority={c.priority} /></TableCell>
       <TableCell className="whitespace-normal"><div className={TITLE_GIVES}>{c.title}</div></TableCell>
@@ -206,7 +206,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat, onDir
                 <ul className="flex flex-col gap-1">
                   {m.epics.map((e) => (
                     <li key={e.id} className="flex items-center gap-1.5 text-xs">
-                      <EpicDot epic={e.id} />
+                      <EpicDot epic={e} />
                       <BeadLink id={e.id} row />
                       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{e.title}</span>
                       {e.status === 'closed' && <Pill>closed</Pill>}

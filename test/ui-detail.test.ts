@@ -20,6 +20,7 @@ import {
   DESCRIPTION_LINES,
   DESIGN_LINES,
   draftChanges,
+  editShows,
   draftProblems,
   editDraft,
   editableAcceptance,
@@ -156,6 +157,19 @@ test('hasProseLines is true only when stored text has non-criterion lines', () =
   assert.equal(hasProseLines(ACCEPT), false);
   assert.equal(hasProseLines(undefined), false);
   assert.equal(hasProseLines('Do the thing\n- [ ] a (check: b)'), true);
+});
+
+test('AT-1 the Colour field comes with the type epic, and a colour chosen is not sent for another type', () => {
+  const task = detail({ type: 'task' });
+  const draft = editDraft(task);
+  assert.equal(editShows(task, draft, 'colour'), false);
+  const epic = { ...draft, type: 'epic', colour: 'teal' };
+  assert.equal(editShows(task, epic, 'colour'), true);
+  assert.equal(draftChanges(task, epic).colour, 'teal');
+  const back = { ...epic, type: task.type };
+  assert.equal(editShows(task, back, 'colour'), false);
+  assert.deepEqual(draftChanges(task, back), {});
+  assert.equal(editShows(detail({ type: 'milestone' }), { ...draft, type: 'milestone' }, 'design'), draft.design !== '', 'a field that does not apply shows only while it holds something');
 });
 
 test('draftChanges is empty for an untouched draft, even with prose in the stored acceptance', () => {

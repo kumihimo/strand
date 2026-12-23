@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { cn } from 'cn';
 import { ChevronRightIcon } from 'lucide-react';
 import type { BeadDetail, Epic } from '../../../src/cockpit/model.ts';
-import { hasField, isContainer, parentOptions } from '../lib/containers.ts';
+import { colourName } from '../../../src/core/epic-colour.ts';
+import { isContainer, parentOptions } from '../lib/containers.ts';
 import { ApiError, StaleBeadError, approveSpec, editBead, getBead, getEpics } from '../api.ts';
 import {
   FIELD_LABEL,
@@ -15,6 +16,7 @@ import {
   draftChanges,
   draftProblems,
   editDraft,
+  editShows,
   editableAcceptance,
   hasProseLines,
   rebase,
@@ -27,6 +29,7 @@ import {
   type EditProblems,
 } from '../lib/detail.ts';
 import { ACCEPTANCE_PLACEHOLDER, ALL_TYPES, DESCRIPTION_PLACEHOLDER, NO_PARENT_OPTION, PRIORITIES, TYPE_GROUPS } from '../lib/views.ts';
+import { ColourPicker } from './ColourPicker.tsx';
 import { MilestonePicker } from './MilestonePicker.tsx';
 import { RepoPicker } from './NewBead.tsx';
 import { Alert, AlertDescription } from './ui/alert.tsx';
@@ -88,6 +91,7 @@ const FIELD_ORDER: FieldKey[] = ['title', 'description', 'acceptance', 'type', '
 
 const shown = (c: ConflictField['theirs'], field: DraftField): string => {
   if (field === 'priority') return PRIORITIES.find(([n]) => n === c)?.[1] ?? String(c);
+  if (field === 'colour') return colourName(String(c));
   if (Array.isArray(c)) return c.filter(Boolean).join(', ') || '(none)';
   return String(c) || '(empty)';
 };
@@ -302,9 +306,9 @@ export function EditBead({ d, onClose, onDirty }: P) {
 
   const currentParent = base.parent;
   const parents = parentOptions(epics ?? [], { id: base.id, type: draft.type }, currentParent);
-  // An epic stays an epic and a milestone a milestone. A field that does not apply still shows while it holds something.
+  // An epic stays an epic and a milestone a milestone.
   const container = isContainer(base.type);
-  const has = (k: DraftField): boolean => hasField(base.type, k) || String(draft[k]) !== '' || String(editDraft(base)[k]) !== '';
+  const has = (k: DraftField): boolean => editShows(base, draft, k);
   const hasParentOption = !currentParent || parents.some((e) => e.id === currentParent);
 
   return (
@@ -485,6 +489,8 @@ export function EditBead({ d, onClose, onDirty }: P) {
                   <MilestonePicker id="eb-milestone" value={draft.milestone} onChange={(m) => set('milestone', m)} />
                 </Field>
               )}
+
+              {has('colour') && <ColourPicker id={base.id} value={draft.colour} onChange={(c) => set('colour', c)} />}
             </FieldGroup>
           </div>
           {/* By the buttons, in view wherever the form is scrolled. */}

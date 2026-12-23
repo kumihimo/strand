@@ -3,7 +3,7 @@ import type { Epic } from '../../../src/cockpit/model.ts';
 import type { ContainerKind } from '../../../src/core/container-rules.ts';
 import { defaultSpecFormat } from '../../../src/core/spec.ts';
 import { createBead, getEpics, getRepos, refreshRepos } from '../api.ts';
-import { CONTAINER_FIELDS, parentOptions } from '../lib/containers.ts';
+import { CONTAINER_FIELDS, hasField, parentOptions } from '../lib/containers.ts';
 import { ApiError } from '../lib/errors.ts';
 import {
   ACCEPTANCE_PLACEHOLDER,
@@ -25,6 +25,7 @@ import {
   type NewBeadErrors,
   type NewBeadForm,
 } from '../lib/views.ts';
+import { ColourPicker } from './ColourPicker.tsx';
 import { MilestonePicker } from './MilestonePicker.tsx';
 import { Loading } from './Notice.tsx';
 import { Pill } from './Pill.tsx';
@@ -146,8 +147,8 @@ export function RepoPicker({ id, value, onChange, error }: { id: string; value: 
  */
 export function NewBead({ what, onClose, onCreated, onDirty }: P) {
   const fixed = what === 'bead' ? undefined : what;
-  const has = (k: keyof NewBeadForm): boolean => (fixed ? CONTAINER_FIELDS[fixed].includes(k) : k !== 'due');
   const [form, setForm] = useState<NewBeadForm>(() => emptyForm(fixed));
+  const has = (k: keyof NewBeadForm): boolean => (fixed ? CONTAINER_FIELDS[fixed].includes(k) : hasField(form.type, k));
   const touched = formTouched(form, fixed);
   const [errors, setErrors] = useState<NewBeadErrors>({});
   const [serverError, setServerError] = useState<string>();
@@ -343,6 +344,8 @@ export function NewBead({ what, onClose, onCreated, onDirty }: P) {
                   <MilestonePicker id="nb-milestone" value={form.milestone} onChange={(m) => set('milestone', m)} />
                 </Field>
               )}
+
+              {has('colour') && <ColourPicker value={form.colour} onChange={(c) => set('colour', c)} />}
 
               {has('repos') && (
                 <Field>

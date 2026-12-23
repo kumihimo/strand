@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import type { BeadCard, MilestoneRef } from '../src/cockpit/model.ts';
 import { DEFAULT_VIEW, type ViewState } from '../ui/src/lib/filter.ts';
-import { EPIC_COLOURS, epicColour, milestoneLanes, NO_MILESTONE_LANE } from '../ui/src/lib/lanes.ts';
+import { EPIC_COLOURS } from '../src/core/epic-colour.ts';
+import { epicColour, epicFill, milestoneLanes, NO_MILESTONE_LANE } from '../ui/src/lib/lanes.ts';
+import { tokenBlock } from './fixtures/oklch.ts';
 
 const card = (o: Partial<BeadCard>): BeadCard => ({
   id: 'b-1', title: 't', type: 'task', priority: 2, status: 'open', stage: 'backlog',
@@ -12,29 +14,38 @@ const card = (o: Partial<BeadCard>): BeadCard => ({
 const view = (o: Partial<ViewState> = {}): ViewState => ({ ...DEFAULT_VIEW, ...o });
 const ms = (id: string, title: string, o: Partial<MilestoneRef> = {}): MilestoneRef => ({ id, title, status: 'open', priority: 2, ...o });
 
-test('AT-10 an epic gets the same palette colour every time; no epic gets none', () => {
-  const a = epicColour('sdlc-2rv');
-  assert.equal(a, epicColour('sdlc-2rv'));
+test('AT-10 an epic with no choice gets the same palette colour every time, from its id; no epic gets none', () => {
+  const a = epicColour({ id: 'demo-2rv' });
+  assert.equal(a, epicColour({ id: 'demo-2rv' }));
   assert.match(a!, /^var\(--epic-[1-8]\)$/);
   assert.equal(epicColour(undefined), undefined);
-  const seen = new Set(['sdlc-3ju', 'sdlc-cpi', 'sdlc-2rv', 'sdlc-31s', 'sdlc-aqh', 'sdlc-oie', 'sdlc-499', 'sdlc-a4c', 'sdlc-ewd', 'sdlc-fg6'].map(epicColour));
+  // What each id got before colours could be chosen.
+  assert.deepEqual(['e-1', 'e-2', 'demo-abc'].map((id) => epicColour({ id })), ['var(--epic-2)', 'var(--epic-3)', 'var(--epic-1)']);
+  const seen = new Set(['a7k', 'b2m', 'c9x', 'd4q', 'f1z', 'g8w', 'h3t', 'j6n', 'k5v', 'm0r'].map((x) => epicColour({ id: `demo-${x}` })));
   assert.ok(seen.size >= 5, `ten epics spread over the palette, got ${seen.size} colours`);
 });
 
-test('AT-10 every epic colour is a token defined in the light and dark themes', () => {
-  const css = readFileSync(new URL('../ui/src/index.css', import.meta.url), 'utf8');
-  for (let i = 1; i <= EPIC_COLOURS; i++) {
-    for (const sel of [':root {', '.dark {']) {
-      const block = css.slice(css.indexOf(sel), css.indexOf('}', css.indexOf(sel)));
-      assert.match(block, new RegExp(`--epic-${i}: oklch\\(`), `${sel} --epic-${i}`);
-    }
-  }
+test('AT-2 a chosen colour wins over the id; a value that is no colour never reaches a style', () => {
+  assert.deepEqual(EPIC_COLOURS.map((colour) => epicColour({ id: 'e-1', colour })), EPIC_COLOURS.map((_, i) => `var(--epic-${i + 1})`));
+  assert.deepEqual(EPIC_COLOURS.map((colour) => epicFill({ id: 'e-1', colour })), EPIC_COLOURS.map((_, i) => `var(--epic-${i + 1}-fill)`));
+  assert.equal(epicColour({ id: 'e-1', colour: 'red);x:url(' as never }), epicColour({ id: 'e-1' }));
+  assert.equal(epicFill(undefined), undefined);
 });
 
-test('AT-10 the card, the Epics page and the epic filter take the colour from epicColour', () => {
-  for (const f of ['components/Card.tsx', 'views/Epics.tsx', 'components/ViewControls.tsx']) {
-    assert.match(readFileSync(new URL(`../ui/src/${f}`, import.meta.url), 'utf8'), /epicColour\(/, f);
-  }
+test('AT-10 every epic colour and its fill are tokens defined in every theme that changes them', () => {
+  const css = readFileSync(new URL('../ui/src/index.css', import.meta.url), 'utf8');
+  EPIC_COLOURS.forEach((_, i) => {
+    for (const sel of [':root', '.dark']) assert.match(tokenBlock(css, sel)[`--epic-${i + 1}`] ?? '', /^oklch\(/, `${sel} --epic-${i + 1}`);
+    for (const sel of [':root', '.dark', '.contrast']) assert.match(tokenBlock(css, sel)[`--epic-${i + 1}-fill`] ?? '', /^oklch\(/, `${sel} --epic-${i + 1}-fill`);
+  });
+});
+
+test('AT-5 only EpicDot and the card draw an epic colour, both from epicColour', () => {
+  const ui = new URL('../ui/src/', import.meta.url);
+  const using = readdirSync(ui, { recursive: true, encoding: 'utf8' })
+    .filter((f) => /\.tsx?$/.test(f) && /epicColour\(|epicFill\(|--epic-/.test(readFileSync(new URL(f.replaceAll('\\', '/'), ui), 'utf8')))
+    .map((f) => f.replaceAll('\\', '/'));
+  assert.deepEqual(using.sort(), ['components/Card.tsx', 'components/EpicDot.tsx', 'lib/lanes.ts']);
 });
 
 test('AT-11 lanes follow the milestone order, then No milestone; each keeps the stage columns', () => {
@@ -99,6 +110,8 @@ test('New milestone needs a title and takes an optional real date; New epic need
   assert.deepEqual(check('milestone', { title: 'x'.repeat(61) }), ['title']);
   assert.deepEqual(check('milestone', { title: 'MVP', due: '2027-02-30' }), ['due']);
   assert.deepEqual(check('epic', { title: 'Reports' }), { title: 'Reports', type: 'epic', priority: 2 });
+  assert.deepEqual(check('epic', { title: 'Reports', colour: 'teal' }), { title: 'Reports', type: 'epic', priority: 2, colour: 'teal' });
+  assert.deepEqual(check('feature', { title: 'Report', parent: 'e-1', colour: 'teal' }), { title: 'Report', type: 'feature', priority: 2, parent: 'e-1' }, 'the type changed after the choice');
   assert.equal(formTouched(emptyForm('epic'), 'epic'), false);
 });
 

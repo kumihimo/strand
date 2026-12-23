@@ -88,6 +88,8 @@ export type NewBead = {
   milestone?: string;
   /** A milestone's due date, `YYYY-MM-DD`. */
   due?: string;
+  /** An epic's colour. */
+  colour?: string;
 };
 /** The repo folders under the workspace, as the server read them at `at`. */
 export type RepoList = { repos: string[]; at: string };
@@ -144,6 +146,8 @@ export type BeadEditBody = { version: string } & Partial<{
   milestone: string;
   /** A milestone's due date; an empty string takes it away. */
   due: string;
+  /** An epic's colour; an empty string is automatic. */
+  colour: string;
 }>;
 /** 200 { changed, rebaselined, warning? }. A stale `version` throws a StaleBeadError carrying the current bead; other refusals throw an ApiError. */
 export const editBead = (id: string, body: BeadEditBody) =>

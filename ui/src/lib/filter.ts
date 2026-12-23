@@ -1,4 +1,4 @@
-import type { BeadCard, Epic, MilestoneRef } from '../../../src/cockpit/model.ts';
+import type { BeadCard, Epic, EpicRef, MilestoneRef } from '../../../src/cockpit/model.ts';
 import { byPriorityThenId } from '../../../src/core/order.ts';
 import { columnsFor, type ColumnKey } from './format.ts';
 import { STAGE_ORDER, STATUS_ORDER, type SortDir } from './sort.ts';
@@ -142,7 +142,8 @@ export function applyEpics(epics: Epic[], v: ViewState, queue?: readonly string[
 /* ---------- options and storage ---------- */
 
 /**
- * `epicTitles` has a title for each epic in `epics` whose own card is among the cards. `milestones` are in lane
+ * `epicRefs` has each epic in `epics` that is one, and not another kind of parent. `epicTitles` has the titles of those,
+ * and of a parent whose own card is among the cards. `milestones` are in lane
  * order, each with its title in `milestoneTitles`.
  */
 export type ViewOptions = {
@@ -150,6 +151,7 @@ export type ViewOptions = {
   repos: string[];
   labels: string[];
   epics: string[];
+  epicRefs: Record<string, EpicRef>;
   epicTitles: Record<string, string>;
   milestones: string[];
   milestoneTitles: Record<string, string>;
@@ -192,11 +194,13 @@ export function optionsFrom(cards: BeadCard[], milestones: readonly MilestoneRef
     for (const l of c.labels) labels.add(l);
     if (c.parent) epics.add(c.parent);
   }
+  const epicRefs: Record<string, EpicRef> = {};
   const epicTitles: Record<string, string> = {};
+  for (const { epic } of cards) if (epic) [epicRefs[epic.id], epicTitles[epic.id]] = [epic, epic.title];
   for (const c of cards) if (epics.has(c.id)) epicTitles[c.id] = c.title;
   const milestoneTitles: Record<string, string> = {};
   for (const m of milestones) milestoneTitles[m.id] = m.title;
-  return { types: sorted(types), repos: sorted(repos), labels: sorted(labels), epics: sorted(epics), epicTitles, milestones: milestones.map((m) => m.id), milestoneTitles };
+  return { types: sorted(types), repos: sorted(repos), labels: sorted(labels), epics: sorted(epics), epicRefs, epicTitles, milestones: milestones.map((m) => m.id), milestoneTitles };
 }
 
 const keep = (list: string[], allowed: readonly string[]): string[] => {
