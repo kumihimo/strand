@@ -204,6 +204,8 @@ export const saveSettings = (patch: Record<string, unknown>) => call<Settings>('
 
 export type { InstallState, SetupView };
 export const getSetup = () => call<SetupView>('/api/setup');
-/** Start the official installer of a missing tool; `consent` is the ticked box beside its licence (ADR 0029). */
-export const startInstall = (tool: OfferedTool) => call<{ install: InstallState }>('/api/setup/install', { method: 'POST', body: { tool, consent: true } });
+/** Start the official installer of a missing tool; `consent` is the ticked box beside its licence (ADR 0029), `choose` that it was picked under Branches. */
+export const startInstall = (tool: OfferedTool, choose = false) => call<{ install: InstallState }>('/api/setup/install', { method: 'POST', body: { tool, consent: true, ...(choose ? { choose } : {}) } });
+/** GitButler is picked again while it is being installed: saved when that succeeds. */
+export const chooseInstalling = () => call<InstallState>('/api/setup/install/but/choose', { method: 'POST' });
 export const getInstall = (tool: OfferedTool) => call<InstallState>(`/api/setup/install/${enc(tool)}`);

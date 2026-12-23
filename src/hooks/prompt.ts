@@ -8,8 +8,8 @@ import type { Stage } from '../core/stage.ts';
 import type { ListedBead } from '../core/bd.ts';
 import { beadBranch, isSafeRepoName, repoOf } from '../core/naming.ts';
 import { assertSafeSegment, beadForSession, beganIn, recordStart } from '../core/sessions.ts';
-import { beadMode, existingWorktree, worktreeLines } from '../core/worktree.ts';
-import { appTitleAsk, appTitleStale, bound, describeBead, ensureIndexed, findBead, isBead, logError, sameFolder, stageChangeLine, titleOf } from './common.ts';
+import { beadMode, beginBead, existingWorktree, worktreeLines } from '../core/worktree.ts';
+import { appTitleAsk, appTitleStale, bound, describeBead, ensureIndexed, findBead, isBead, logError, remember, sameFolder, stageChangeLine, titleOf } from './common.ts';
 import type { HookDeps, HookResult } from './common.ts';
 import { promptContext } from './messages.ts';
 import { managerReminder, managerScope, noWork } from './manager.ts';
@@ -61,6 +61,8 @@ async function work(input: PromptInput, typed: string, deps: HookDeps, env: Node
   if (!bead) throw new Error(`bead ${typed} not found`);
   const id = bead.id;
   const sid = input.session_id;
+  // Before this session is one of the bead's: with none, a bead in progress has only the setting to go by.
+  beginBead(deps, bead);
   const fresh = beadForSession(deps.trackerDir, sid) !== id;
   if (fresh) recordStart(deps.trackerDir, { sessionId: sid, beadId: id, branch: beadBranch(bead), cwd: beganIn(deps.trackerDir, sid) });
   // A child of the approved epic keeps the epic walk going; any other bead ends it.
@@ -114,6 +116,7 @@ async function onPrompt(input: PromptInput, deps: HookDeps): Promise<HookResult>
       title = titleOf(bead);
       stage = localStage(bead);
       approved = planApprovedAt(bead.notes) !== undefined;
+      remember(deps, bead, 'UserPromptSubmit');
       if (beadMode(deps, bead) === 'worktree') worktree = worktreeLines(deps, bead).join('\n');
     }
   } catch (e) {

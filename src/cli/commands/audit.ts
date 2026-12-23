@@ -8,6 +8,7 @@ import { hostDir, hostFile, journalFile } from '../../host/paths.ts';
 import { readHostFile } from '../../host/hostfile.ts';
 import { pidAlive, readJournal } from '../../host/journal.ts';
 import { loadSnapshot } from '../../core/snapshot.ts';
+import { hasBut } from '../../core/worktree.ts';
 import type { Ctx } from '../ctx.ts';
 
 /** `strand audit [<repo>]`: every applied GitButler stack and every worktree with its beads and chats, and any drift. */
@@ -17,8 +18,8 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   const repoDir = resolve(ctx.cwd, positionals[0] ?? '.');
   const { trackerDir, branches } = ctx.config;
   const snap = await loadSnapshot(ctx.beads);
-  // In worktree mode `but` may not be installed, and is asked only about a repo that GitButler still runs.
-  const report = branches === 'worktree' && !onGitButler(repoDir) ? '' : await auditReport(repoFolderOf(repoDir), snap, { trackerDir });
+  // In worktree mode `but` is asked only when it is there, and only about a repo that GitButler still runs.
+  const report = branches === 'worktree' && !(hasBut(ctx.config) && onGitButler(repoDir)) ? '' : await auditReport(repoFolderOf(repoDir), snap, { trackerDir });
   const worktrees = await worktreeReport(ctx.config, repoDir, snap);
   const lines = goneHostLines([...liveSessions(trackerDir), ...managerSessions(trackerDir)], knownHostIds(dirname(configPath(process.platform, ctx.env, homeDir(ctx.env)))));
   const text = [report, worktrees, ...lines].filter((x) => x !== '').join('\n');

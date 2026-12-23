@@ -4,7 +4,7 @@ Thanks for helping. Bug reports and ideas go in [issues](https://github.com/kumi
 
 ## Build from source
 
-You need Node 24 or newer, Git, [Beads](https://github.com/steveyegge/beads) (`bd`), [GitButler](https://gitbutler.com/) (`but`, unless you use git worktrees) and [Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview).
+You need Node 24 or newer, Git, [Beads](https://github.com/steveyegge/beads) (`bd`) and [Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview). Strand uses git worktrees by default. [GitButler](https://gitbutler.com/) (`but`) is optional; without it, the tests that need it skip.
 
 ```sh
 git clone https://github.com/kumihimo/strand.git

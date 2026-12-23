@@ -3,13 +3,15 @@ import type { SettingField } from '../../../src/core/settings.ts';
 import { ApiError, getSettings, saveSettings, type Settings } from '../api.ts';
 import { notifyChanged } from '../changes.ts';
 import { useDirty } from '../useDirty.ts';
+import { useTools } from '../useTools.ts';
+import { BranchChoice, useBranches } from '../components/BranchChoice.tsx';
 import { Loading, Notice } from '../components/Notice.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Card, CardContent } from '../components/ui/card.tsx';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
 import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx';
-import { SETTING_GROUPS as GROUPS, draftOf, hintsOf, patchOf, placeholderOf } from '../lib/settings.ts';
+import { SETTING_GROUPS as GROUPS, draftOf, hintsOf, patchOf, placeholderOf, redraft } from '../lib/settings.ts';
 import { SetupView } from './Setup.tsx';
 import { useApi } from '../useApi.ts';
 
@@ -79,12 +81,27 @@ export function SettingsView({ onError, onDirty }: { onError: (e: unknown) => vo
     }
   };
 
+  const tools = useTools(onError);
+  // Saved as it is pressed, so the rest of the form keeps what is typed in it.
+  const branches = useBranches(current?.fields.find((f) => f.key === 'branches'), tools, async (v) => {
+    try {
+      const next = await saveSettings({ branches: v });
+      if (current) setDraft((d) => redraft(current.fields, next.fields, d));
+      setCurrent(next);
+      tools.refresh();
+      notifyChanged();
+    } catch (err) {
+      onError(err);
+      throw err;
+    }
+  }, onError);
+
   const byKey = new Map((current?.fields ?? []).map((f) => [f.key, f]));
 
   return (
     <section aria-label="Settings" aria-busy={!current} className="max-w-3xl">
       <h2 className="mb-3 text-lg font-semibold">Settings</h2>
-      <SetupView onError={onError} />
+      <SetupView tools={tools} branches={branches} />
       <h3 className="mb-1 text-base font-semibold">Configuration</h3>
       <p className="mb-3.5 text-muted-foreground">
         Saved to <code className="font-mono text-xs">{current?.path ?? 'config.json'}</code>. An empty field uses the default shown in it.
@@ -100,6 +117,7 @@ export function SettingsView({ onError, onDirty }: { onError: (e: unknown) => vo
                   {keys.map((key) => {
                     const f = byKey.get(key);
                     if (!f) return null;
+                    if (key === 'branches') return branches && <div key={key} className="sm:col-span-2"><BranchChoice branches={branches} at="settings" /></div>;
                     const id = idOf(key);
                     const hints = hintsOf(f);
                     return (

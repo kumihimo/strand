@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { neverUsed } from './first-run.ts';
 import {
   CLAUDE_DEFAULT, CLAUDE_EFFORTS, CLAUDE_PERMISSION_MODES, DEFAULT_CLAUDE_EFFORT, DEFAULT_CLAUDE_MODEL, isClaudeEffort, isClaudeModel,
   isClaudePermissionMode,
@@ -14,9 +15,11 @@ export const ARTEFACTS_VCS: readonly ArtefactsVcs[] = ['none', 'git', 'git-lfs']
 export type WipMode = 'warn' | 'refuse';
 export const WIP_MODES: readonly WipMode[] = ['warn', 'refuse'];
 
-/** How a bead's branch is made: on GitButler's shared workspace, or in a git worktree of the bead's own (ADR 0043). */
-export type BranchMode = 'gitbutler' | 'worktree';
-export const BRANCH_MODES: readonly BranchMode[] = ['gitbutler', 'worktree'];
+/** How a bead's branch is made: in a git worktree of the bead's own (ADR 0043), or on GitButler's shared workspace. */
+export type BranchMode = 'worktree' | 'gitbutler';
+export const BRANCH_MODES: readonly BranchMode[] = ['worktree', 'gitbutler'];
+/** For someone new. Who used Strand before there was this default and never chose stays on GitButler (ADR 0056). */
+export const DEFAULT_BRANCHES: BranchMode = 'worktree';
 export const isBranchMode = (v: unknown): v is BranchMode => typeof v === 'string' && (BRANCH_MODES as readonly string[]).includes(v);
 
 /**
@@ -33,7 +36,7 @@ export type Config = {
   wip: { build: number; review: number; mode: WipMode };
   artefactsVcs: ArtefactsVcs;
   branchPrefix?: string;
-  /** How branches are made. loadConfig always sets it; absent means `gitbutler`. */
+  /** How branches are made. loadConfig always sets it (`branchModeOf`). */
   branches?: BranchMode;
   claudePath?: string;
   /** The GitButler `but` program, when it is not on PATH (first-run setup saves it, ADR 0029). */
@@ -224,6 +227,37 @@ function lenientSetting(
   return fallback;
 }
 
+/**
+ * How branches are made: the env, else the file, else what this person had. An unknown value is ignored with a warning,
+ * so the next one in that order counts. Without a choice, someone new gets git worktrees. Everyone else was on GitButler
+ * and stays there: a config file with no `branches`, or with a value nobody knows, is from someone who used Strand before.
+ */
+function branchModeOf(env: NodeJS.ProcessEnv, raw: Record<string, unknown>, file: string, firstRun: () => boolean): BranchMode {
+  const unknown = (what: string) => console.error(`warning: ${what} is not one of ${BRANCH_MODES.join(', ')}; ignored`);
+  if (isBranchMode(env.STRAND_BRANCHES)) return env.STRAND_BRANCHES;
+  if (env.STRAND_BRANCHES) unknown(`STRAND_BRANCHES "${env.STRAND_BRANCHES}"`);
+  if (isBranchMode(raw.branches)) return raw.branches;
+  if (raw.branches !== undefined && raw.branches !== '') unknown(`branches ${JSON.stringify(raw.branches)} in ${file}`);
+  if (Object.keys(raw).length > 0) return 'gitbutler';
+  if (firstRun()) return DEFAULT_BRANCHES;
+  // The first start of the app saves the choice before it makes a tracker. Both may have happened since `raw` was read.
+  const now = readRawConfig(file).branches;
+  return isBranchMode(now) ? now : 'gitbutler';
+}
+
+/** Whether nobody has used Strand here yet, as far as the files tell (ADR 0056). Reads only. */
+export function isFirstRun(opts: ConfigOptions = {}): boolean {
+  const { platform, env, home, file, p } = resolve(opts);
+  const workspace = env.STRAND_WORKSPACE || undefined;
+  return neverUsed({
+    configFile: file,
+    legacyConfigFile: legacyConfigPath(platform, env, home),
+    trackers: [appTrackerDir(platform, env, home), ...(workspace ? [p.join(workspace, 'tracker')] : [])],
+    workspace,
+    p,
+  });
+}
+
 /** Copy the pre-rename config to `file` when `file` is missing and the old one exists. The old file is kept. */
 function adoptLegacyConfig(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string, file: string): void {
   const legacy = legacyConfigPath(platform, env, home);
@@ -286,9 +320,7 @@ export function loadConfig(opts: ConfigOptions = {}): Config {
     `is not one of ${[...CLAUDE_EFFORTS, CLAUDE_DEFAULT].join(', ')}`, DEFAULT_CLAUDE_EFFORT,
   );
 
-  const branches = lenientSetting(
-    'branches', 'STRAND_BRANCHES', env, raw, file, isBranchMode, `is not one of ${BRANCH_MODES.join(', ')}`, 'gitbutler',
-  ) as BranchMode;
+  const branches = branchModeOf(env, raw, file, () => isFirstRun(opts));
 
   const permissionRaw = env.STRAND_CLAUDE_PERMISSION_MODE || raw.claudePermissionMode;
   const claudePermissionMode = permissionRaw === undefined

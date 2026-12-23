@@ -3,12 +3,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, delimiter, dirname, join, relative, sep } from 'node:path';
 import { BEAD_ID } from './bead-rules.ts';
+import { bindingsFor } from './binding.ts';
 import type { BranchMode } from './config.ts';
 import { branchesOf } from './facts.ts';
 import { folderKey, linkedWorktree, realFolder, sameFolder } from './folders.ts';
 import { beadBranch } from './naming.ts';
-import { everMade, wasMade } from './presence.ts';
-import { beadSessions, sessionsFor } from './sessions.ts';
+import { anyBeganInWorktrees, began, everMade, markBegan, wasMade } from './presence.ts';
+import { beadSessions, sessionsFor, type SessionEntry } from './sessions.ts';
 
 /** What decides a bead's folder: the config has it all, and so do the hooks' dependencies. */
 export type Place = { workspaceRoot: string; trackerDir: string; branches?: BranchMode; butPath?: string };
@@ -45,38 +46,82 @@ export function worktreeAt(workspaceRoot: string, dir: string): string | undefin
   return isFolderName(name) ? join(root, name) : undefined;
 }
 
+/** A worktree was made here at some time. */
+const everUsed = (p: Place): boolean => existsSync(worktreesRoot(p.workspaceRoot)) || everMade(p.trackerDir);
+
 /** False on a machine that never used worktrees: nothing else here needs to be asked then. */
-export const usesWorktrees = (p: Place): boolean => p.branches === 'worktree' || existsSync(worktreesRoot(p.workspaceRoot)) || everMade(p.trackerDir);
+export const usesWorktrees = (p: Place): boolean => p.branches === 'worktree' || everUsed(p) || anyBeganInWorktrees(p.trackerDir);
 
 /** A worktree folder's name is this bead's id, or was before `strand migrate-prefix` gave it another prefix. */
 const namedAfter = (name: string, id: string): boolean => name === id || name.split('-').at(-1) === id.split('-').at(-1);
 
+/** The place of the bead's worktree, when a folder is there or Strand made one there once. */
+function ownWorktree(p: Place, id: string): string | undefined {
+  if (!isFolderName(id)) return undefined;
+  const own = worktreeDir(p.workspaceRoot, id);
+  return existsSync(own) || wasMade(p.trackerDir, id) ? own : undefined;
+}
+
+/** The worktree a session of the bead began in. */
+const sessionWorktree = (p: Place, id: string, sessions: SessionEntry[]): string | undefined =>
+  sessions.map((e) => e.cwd).findLast((c): c is string => c !== undefined && isWorktreePlace(p.workspaceRoot, c) && namedAfter(basename(c), id));
+
 /** The bead's worktree folder when it has one, or had one: Strand made it, or a session of it began there. It may be gone from the disk. */
 export function worktreeOf(p: Place, id: string): string | undefined {
   if (!isFolderName(id) || !usesWorktrees(p)) return undefined;
-  const own = worktreeDir(p.workspaceRoot, id);
-  if (existsSync(own) || wasMade(p.trackerDir, id)) return own;
-  return sessionsFor(p.trackerDir, id)
-    .map((e) => e.cwd)
-    .findLast((c): c is string => c !== undefined && isWorktreePlace(p.workspaceRoot, c) && namedAfter(basename(c), id));
+  return ownWorktree(p, id) ?? sessionWorktree(p, id, sessionsFor(p.trackerDir, id));
 }
 
 /** GitButler's program is there: at the configured path or on PATH. */
-function hasBut(p: Place): boolean {
+export function hasBut(p: Pick<Place, 'butPath'>): boolean {
   if (p.butPath && existsSync(p.butPath)) return true;
   const names = process.platform === 'win32' ? ['but.exe', 'but.cmd'] : ['but'];
   const dirs = (process.env.PATH ?? process.env.Path ?? '').split(delimiter).filter(Boolean);
   return dirs.some((d) => names.some((n) => existsSync(join(d, n))));
 }
 
+type Begins = { id: string; labels: string[]; status?: string };
+
+/** Work on the bead has begun and is not over. An open bead is in Backlog, also when it was in progress before. */
+const inProgress = (bead: Begins): boolean => bead.status !== undefined && bead.status !== 'open' && bead.status !== 'closed';
+
 /**
- * How this bead's branch is made. A bead stays in the mode it began in, whatever the setting says now: one that has or
- * had a worktree keeps it, and another branch was made in GitButler. Only a bead with neither follows the setting. In
- * worktree mode without GitButler installed, every bead is a worktree bead: the other way could not be followed.
+ * How this bead's branch is made. A bead in progress stays in the mode it began in, whatever the setting says now
+ * (`beginBead`), and one that has or had a worktree keeps it. Another branch was made in GitButler. Any other bead
+ * follows the setting. In worktree mode without GitButler installed, every bead is a worktree bead: the other way could
+ * not be followed.
  */
-export function beadMode(p: Place, bead: { id: string; labels: string[] }): BranchMode {
-  if (worktreeOf(p, bead.id) !== undefined) return 'worktree';
-  return p.branches === 'worktree' && (branchesOf(bead.labels).length === 0 || !hasBut(p)) ? 'worktree' : 'gitbutler';
+export function beadMode(p: Place, bead: Begins): BranchMode {
+  if (ownWorktree(p, bead.id) !== undefined) return 'worktree';
+  const mark = inProgress(bead) ? began(p.trackerDir, bead.id) : undefined;
+  if (mark === 'worktree') return mark;
+  if (p.branches === 'worktree' && !hasBut(p)) return 'worktree';
+  if (mark !== undefined) return mark;
+  const sessions = p.branches === 'worktree' || usesWorktrees(p) ? sessionsFor(p.trackerDir, bead.id) : [];
+  if (sessionWorktree(p, bead.id, sessions) !== undefined) return 'worktree';
+  if (p.branches !== 'worktree' || branchesOf(bead.labels).length > 0) return 'gitbutler';
+  // In progress with no mark: begun before there were marks. Where no worktree was ever made, that was in GitButler.
+  const old = inProgress(bead) && !everUsed(p) && (sessions.length > 0 || bindingsFor(p.trackerDir, bead.id).length > 0);
+  return old ? 'gitbutler' : 'worktree';
+}
+
+/**
+ * Write down how a bead's branch is made as work on it begins. Call it before the claim, and before a session is bound,
+ * with the bead as it was then: one in progress keeps the mark it has, any other gets a new one.
+ */
+export function beginBead(p: Place, bead: Begins, mode?: BranchMode): void {
+  if (!isFolderName(bead.id) || (inProgress(bead) && began(p.trackerDir, bead.id) !== undefined)) return;
+  markBegan(p.trackerDir, bead.id, mode ?? beadMode(p, bead));
+}
+
+/**
+ * Write down the mode of a bead in progress that has no mark yet: from before there were marks, or claimed outside Strand.
+ * One that is held (blocked, deferred) may never have been started, so it needs a sign of that.
+ */
+export function keepMode(p: Place, bead: Begins): void {
+  if (!inProgress(bead) || began(p.trackerDir, bead.id) !== undefined) return;
+  const started = bead.status === 'in_progress' || branchesOf(bead.labels).length > 0 || sessionsFor(p.trackerDir, bead.id).length > 0 || bindingsFor(p.trackerDir, bead.id).length > 0;
+  if (started) beginBead(p, bead);
 }
 
 /** The bead's worktree when it is on disk, for a reader that must not make one. */

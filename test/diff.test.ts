@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildCtx } from '../src/cli/ctx.ts';
+import type { BranchMode } from '../src/core/config.ts';
 import { Model } from '../src/cockpit/model.ts';
 import { createServer } from '../src/cockpit/server.ts';
 import { DIFF_LIMITS, beadDiff, parseDiff, type BeadDiff, type DiffKind, type DiffLimits } from '../src/core/diff.ts';
@@ -412,10 +413,10 @@ test('parseDiff: content that looks like a header stays content', () => {
 
 const TOKEN = 'e'.repeat(64);
 
-async function setup(labels: string[]) {
+async function setup(labels: string[], branches: BranchMode = 'gitbutler') {
   const { ws, dir } = makeRepo();
   const home = join(ws, 'home');
-  const env: NodeJS.ProcessEnv = { ...baseEnv(), STRAND_WORKSPACE: ws, XDG_CONFIG_HOME: home, APPDATA: home, HOME: home, USERPROFILE: home };
+  const env: NodeJS.ProcessEnv = { ...baseEnv(), STRAND_WORKSPACE: ws, STRAND_BRANCHES: branches, XDG_CONFIG_HOME: home, APPDATA: home, HOME: home, USERPROFILE: home };
   const asked: string[] = [];
   const beads = {
     listAll: async () => [],
@@ -454,7 +455,7 @@ test("a bead in a worktree: Uncommitted reads its own worktree, not the repo fol
   put(wt, 'mine.txt', 'mine\n');
   const d = shown((await get('/api/beads/t-1/diff/uncommitted')).json());
   assert.deepEqual([d.own, d.files.map((f) => f.path)], [true, ['mine.txt']]);
-  // The repo folder's changes stay what a bead without a worktree sees.
+  // The repo folder's changes stay what a bead in GitButler sees.
   assert.equal(shown((await get('/api/beads/t-2/diff/uncommitted')).json()).own, undefined);
   recordStart(join(ws, 'tracker'), { sessionId: '11111111-1111-4111-8111-111111111111', beadId: 't-1', cwd: wt });
   git(dir, 'worktree', 'remove', '--force', wt);

@@ -9,7 +9,8 @@ import type { Binding } from '../core/binding.ts';
 import type { ListedBead } from '../core/bd.ts';
 import { insideFolder, resolveFrom } from '../core/folders.ts';
 import { findBead } from '../core/snapshot.ts';
-import { existingWorktree } from '../core/worktree.ts';
+import { forgetBegan } from '../core/presence.ts';
+import { beginBead, existingWorktree } from '../core/worktree.ts';
 import { branchChange, newBranch } from './git-args.ts';
 import type { approveSpec } from '../core/approve.ts';
 import { GLOBAL_VALUE_FLAGS, UPDATE_VALUE_FLAGS, flagValue, parseCalls, positional } from './parse.ts';
@@ -98,6 +99,15 @@ function bind(t: Track, id: string): void {
 /** bash `bind none`. */
 function bindNone(t: Track): void {
   t.patch({ ...FRESH, bead: undefined, none: true });
+}
+
+/** Write down how the bead's branch is made (ADR 0056), before the session is bound to it. The gate did so for a `bd update`. */
+function begin(t: Track, bead: ListedBead): void {
+  try {
+    beginBead(t.deps, bead);
+  } catch (e) {
+    logError(`how ${bead.id} begins`, e);
+  }
 }
 
 /** bash `unbind`, plus dropping the epic file. */
@@ -227,6 +237,7 @@ async function claimApproved(t: Track, typed: string): Promise<string> {
   if (bead.status === 'closed') {
     return `Bead workflow: the approved plan names bead ${id}, which is closed. It was not claimed and this session was not bound. File a new bead for the work, or ask the engineer.`;
   }
+  begin(t, bead);
   // Bind first: a slow or failed claim must not leave the session unbound after an approved plan.
   bind(t, id);
   t.patch({ epic: bead.issue_type === 'epic' ? id : undefined });
@@ -251,7 +262,10 @@ async function trackCommand(t: Track, args: string[], dir: string | undefined): 
   const id = t.bound();
   if (tool === 'bd' && a1 === 'update') return trackClaim(t, args.slice(2));
   if (tool === 'bd' && a1 === 'close') {
-    if (isBead(id) && (await closesBound(t, id, args.slice(2)))) release(t, id);
+    if (isBead(id) && (await closesBound(t, id, args.slice(2)))) {
+      forgetBegan(t.deps.trackerDir, (await t.resolve(id)).bead?.id ?? id);
+      release(t, id);
+    }
   } else if (tool === 'but' && a1 === 'branch' && a2 === 'new') {
     if (isBead(id)) await labelBranch(t, id, args.slice(3));
   } else if (tool === 'but' && a1 === 'reword') {
@@ -297,11 +311,13 @@ async function trackClaim(t: Track, args: string[]): Promise<string | undefined>
       return `Bead workflow: bead ${typed} is not in the tracker, so this session was not bound to it. Check the id and claim again.`;
     }
     id = found.bead?.id ?? typed;
+    if (found.bead) begin(t, found.bead);
     bind(t, id);
     const r = await approve(t, id, 'claim');
     if (r.warn) said.push(`Bead workflow: bead ${id} claimed. Warning: ${r.warn}.`);
     if (r.reason) said.push(`Bead workflow: bead ${id} claimed and bound, but the approval was not written: ${r.reason}.`);
   }
+  if (status === 'open') forgetBegan(t.deps.trackerDir, (await t.resolve(typed)).bead?.id ?? typed);
   const criteria = await trackCriteria(t, id, args);
   if (criteria) said.push(criteria);
   return said.length > 0 ? said.join(' ') : undefined;

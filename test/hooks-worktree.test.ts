@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { patchBinding, readBinding, writeBinding, writeHandover } from '../src/core/binding.ts';
 import type { ListedBead } from '../src/core/bd.ts';
 import type { BranchMode } from '../src/core/config.ts';
-import { sessionsIn } from '../src/core/presence.ts';
+import { markBegan, sessionsIn } from '../src/core/presence.ts';
 import { entryFor, recordStart } from '../src/core/sessions.ts';
 import type { Snapshot } from '../src/core/snapshot.ts';
 import { ensureWorktree } from '../src/core/worktree-git.ts';
@@ -333,6 +333,7 @@ test('gate: such a repo folder is closed before the bead has a worktree too, and
   const { at, away } = linkedAway();
   const d = depsIn(at, [bead('t-a1b')]);
   const bindIn = (id?: string) => writeBinding(at.tracker, SID, id ? { bead: id, approved: true } : { none: true });
+  markBegan(at.tracker, 't-a1b', 'worktree');
   bindIn('t-a1b');
   for (const dir of [at.repo, away]) {
     assert.match((await gate(d, 'git commit -m x', dir)) ?? 'allowed', /Run strand worktree t-a1b/, dir);
@@ -348,6 +349,7 @@ test('gate: such a repo folder is closed before the bead has a worktree too, and
   // GitButler mode refuses nothing here, as before.
   const butler = depsIn(at, [bead('t-a1b')], 'gitbutler');
   assert.equal(await gate(butler, 'git commit -m x', at.repo), undefined);
+  markBegan(at.tracker, 't-a1b', 'gitbutler');
   bindIn('t-a1b');
   for (const dir of [at.repo, away]) {
     assert.equal(await gate(butler, 'git commit -m x', dir), undefined);

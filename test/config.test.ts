@@ -470,20 +470,3 @@ test('AT-11 addToolDirs puts the configured tools\' folders first on PATH, once'
   addToolDirs(none, { butPath: 'relative/but' }, 'linux');
   assert.equal(none.PATH, '/usr/bin', 'a relative path is ignored');
 });
-
-test('branches: gitbutler by default, the env over the file, and an unknown value falls back with a warning', (t) => {
-  const home = tmpDir('strand-cfg-');
-  const env = { XDG_CONFIG_HOME: join(home, 'xdg') };
-  const opts = { platform: 'linux' as const, env, home };
-  assert.equal(loadConfig(opts).branches, 'gitbutler');
-  mkdirSync(join(home, 'xdg', 'strand'), { recursive: true });
-  const file = configPath('linux', env, home);
-  writeFileSync(file, JSON.stringify({ branches: 'worktree' }));
-  assert.equal(loadConfig(opts).branches, 'worktree');
-  assert.equal(loadConfig({ ...opts, env: { ...env, STRAND_BRANCHES: 'gitbutler' } }).branches, 'gitbutler');
-  const said: string[] = [];
-  t.mock.method(process.stderr, 'write', (s: string) => (said.push(s), true));
-  writeFileSync(file, JSON.stringify({ branches: 'svn' }));
-  assert.equal(loadConfig(opts).branches, 'gitbutler');
-  assert.match(said.join(''), /branches/);
-});

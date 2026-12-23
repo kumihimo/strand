@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SetupView } from '../src/cockpit/setup-routes.ts';
 import type { ToolState } from '../src/core/tools.ts';
-import { SETUP_HASH, landOnSetup, rowOf, optionalNote } from '../ui/src/lib/setup.ts';
+import { SETUP_HASH, landOnSetup, rowOf, optionalNote, setupRows } from '../ui/src/lib/setup.ts';
 import { parseRoute } from '../ui/src/lib/route.ts';
 
 const t = (o: Partial<ToolState> & Pick<ToolState, 'name' | 'status'>): ToolState => ({ min: '1.0.0', required: true, ...o });
@@ -58,7 +58,12 @@ test('AT-4 rowOf: a missing offered tool can be installed; an old one gets its u
 });
 
 test('optionalNote says why a tool may be missing', () => {
-  assert.equal(optionalNote(t({ name: 'but', status: 'missing', required: true })), undefined);
-  assert.match(optionalNote(t({ name: 'but', status: 'missing', required: false }))!, /git worktrees/);
+  assert.equal(optionalNote(t({ name: 'git', status: 'missing', required: true })), undefined);
   assert.match(optionalNote(t({ name: 'gh', status: 'missing', required: false }))!, /GitHub/);
+});
+
+test('AT-3 setup lists GitButler only when branches are made with it', () => {
+  const tools = (required: boolean) => [t({ name: 'git', status: 'ok' }), t({ name: 'but', status: 'missing', required })];
+  assert.deepEqual(setupRows(view(tools(false), true)).map((r) => r.tool.name), ['git']);
+  assert.deepEqual(setupRows(view(tools(true), false)).map((r) => r.tool.name), ['git', 'but']);
 });

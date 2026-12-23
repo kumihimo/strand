@@ -13,6 +13,7 @@ const KINDS = [
   ['session', 'session entries'],
   ['binding', 'bindings'],
   ['handover', 'handovers'],
+  ['began', 'marks of how a bead began'],
 ] as const;
 
 function planLines(plan: PrefixPlan): string[] {

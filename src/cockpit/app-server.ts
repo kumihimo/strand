@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import type { Ctx } from '../cli/ctx.ts';
 import { repoDirFor } from '../cli/commands/work.ts';
 import { appTrackerDir, configPath, homeDir } from '../core/config.ts';
+import { saveFirstRun } from '../core/settings.ts';
 import { sameFolder } from '../core/folders.ts';
 import { queueFile } from '../core/queue-store.ts';
 import { loadSnapshot } from '../core/snapshot.ts';
@@ -93,10 +94,25 @@ async function ensureAppTracker(ctx: Ctx, bd: BdRun | undefined): Promise<void> 
   }
 }
 
+/**
+ * Someone new works in git worktrees, and that is saved before the tracker is made: a tracker without a config file is
+ * what a user from before that default looks like (ADR 0056). When it cannot be saved the app still starts, but makes no
+ * tracker: the hooks and the CLI would take this person for such a user. Returns whether the tracker may be made.
+ */
+function settleBranches(ctx: Ctx): boolean {
+  try {
+    saveFirstRun({ env: ctx.env });
+    return true;
+  } catch (e) {
+    ctx.err(`strand: could not save the config, so no tracker was made: ${oneLine(e)}. Make the config folder writable, then start Strand again.`);
+    return false;
+  }
+}
+
 /** Start the server on 127.0.0.1 and return its port and a close that frees the port and ends no session. */
 export async function startAppServer(o: AppServerOptions): Promise<AppServer> {
   const { ctx } = o;
-  await ensureAppTracker(ctx, o.bd);
+  if (settleBranches(ctx)) await ensureAppTracker(ctx, o.bd);
   const env = ctx.env;
   const hostEnv = o.hostEnv ?? env;
   const configDir = dirname(configPath(process.platform, env, homeDir(env)));

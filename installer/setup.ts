@@ -10,8 +10,10 @@ import { sameFolder } from '../src/core/folders.ts';
 import { requireTool, compareVersions, isRequired, MINIMUM_VERSIONS } from '../src/core/tools.ts';
 import {
   BRANCH_MODES,
+  DEFAULT_BRANCHES,
   applyLegacyEnv,
   isBranchMode,
+  isFirstRun,
   loadConfig,
   parseArtefactsVcs,
   saveConfig,
@@ -20,6 +22,7 @@ import {
   type ConfigOptions,
   type StoredConfig,
 } from '../src/core/config.ts';
+import { usedTracker } from '../src/core/first-run.ts';
 import { setGiteaToken } from '../src/core/secrets.ts';
 import { ensureLines, initBeads } from '../src/core/tracker.ts';
 
@@ -41,7 +44,7 @@ export interface PrereqOptions {
   /** Require Git LFS (only when the artefacts folder uses git-lfs, ADR 0009). */
   lfs?: boolean;
   /** How branches are made: with worktrees GitButler is not needed (ADR 0043). */
-  branches?: BranchMode;
+  branches: BranchMode;
 }
 
 const MINIMUMS = (['git', 'bd', 'but', 'claude'] as const).map((n) => [n, MINIMUM_VERSIONS[n]] as const);
@@ -49,7 +52,7 @@ const MINIMUMS = (['git', 'bd', 'but', 'claude'] as const).map((n) => [n, MINIMU
 /** Verify the machine has everything the strand system needs; one problem line per gap. */
 export async function checkPrerequisites(
   platform: NodeJS.Platform,
-  opts: PrereqOptions = {},
+  opts: PrereqOptions,
 ): Promise<{ ok: boolean; problems: string[] }> {
   const problems: string[] = [];
   const check =
@@ -396,7 +399,7 @@ function parseArgs(argv: string[]): Args {
 /** Everything main touches outside the workspace is injectable, so tests never reach the real config, ~/.claude or keychain. */
 export interface MainIo {
   log?: (line: string) => void;
-  checkPrereqs?: (platform: NodeJS.Platform, opts: { lfs: boolean; claudePath?: string; branches?: BranchMode }) => Promise<{ ok: boolean; problems: string[] }>;
+  checkPrereqs?: (platform: NodeJS.Platform, opts: { lfs: boolean; claudePath?: string; branches: BranchMode }) => Promise<{ ok: boolean; problems: string[] }>;
   /** Runs git lfs, npm and claude (plugin) commands. */
   runner?: Runner;
   /** Where the strand config lives: platform, env and home. */
@@ -461,11 +464,12 @@ export async function main(argv: string[], io: MainIo = {}): Promise<number> {
     // claude may sit in ~/.local/bin without being on PATH: then its path goes in the config.
     const claudeOffPath = findClaude({ platform, env, home, exists: io.exists });
     const claudePath = claudeOffPath ?? configured?.claudePath;
-    const branches = args.branches ?? configured?.branches ?? 'gitbutler';
-    const worktrees = branches === 'worktree';
+    // A config that cannot be read stops the installer below. Until then nothing is asked about GitButler.
+    let branches = args.branches ?? configured?.branches ?? DEFAULT_BRANCHES;
+    const chosen = args.branches !== undefined || isBranchMode(env.STRAND_BRANCHES) || !isFirstRun(cfgOpts);
     const prereqs = async (lfs: boolean): Promise<boolean> => {
       log('Checking prerequisites...');
-      const pre = await checkPrereqs(platform, { lfs, ...(claudePath ? { claudePath } : {}), ...(worktrees ? { branches } : {}) });
+      const pre = await checkPrereqs(platform, { lfs, ...(claudePath ? { claudePath } : {}), branches });
       if (pre.ok) return true;
       log('Prerequisites missing:');
       for (const p of pre.problems) log(`  - ${p}`);
@@ -492,8 +496,8 @@ export async function main(argv: string[], io: MainIo = {}): Promise<number> {
       return ans || fallback;
     };
 
-    const chosen = args.workspace ?? (await ask('Workspace root', defaults.workspaceRoot)) ?? defaults.workspaceRoot;
-    const workspace = (platform === 'win32' ? path.win32 : path.posix).resolve(chosen);
+    const root = args.workspace ?? (await ask('Workspace root', defaults.workspaceRoot)) ?? defaults.workspaceRoot;
+    const workspace = (platform === 'win32' ? path.win32 : path.posix).resolve(root);
     const giteaUrl = args.giteaUrl ?? (await ask('Gitea URL', defaults.giteaUrl));
     const branchPrefix =
       args.branchPrefix ?? (await ask('Branch prefix', defaults.branchPrefix ?? branchPrefixFrom(io.userName ?? osUserName())));
@@ -510,7 +514,6 @@ export async function main(argv: string[], io: MainIo = {}): Promise<number> {
     cfg.artefactsVcs = artefactsVcs;
     if (giteaUrl) cfg.giteaUrl = giteaUrl;
     if (branchPrefix) cfg.branchPrefix = branchPrefix;
-    cfg.branches = branches;
     if (claudeOffPath) cfg.claudePath = claudeOffPath;
     const pp = platform === 'win32' ? path.win32 : path.posix;
     const defaultTracker = pp.join(workspace, 'tracker');
@@ -528,8 +531,15 @@ export async function main(argv: string[], io: MainIo = {}): Promise<number> {
       log('  Check the path, or add --init-tracker to create a new Beads database there.');
       return 1;
     }
+    // No config, but a tracker with beads: its beads may have been made with GitButler (ADR 0056).
+    if (!chosen && usedTracker(cfg.trackerDir, pp)) {
+      branches = 'gitbutler';
+      log(`${cfg.trackerDir} has been used before, so branches stay with GitButler. For git worktrees, rerun with --branches worktree.`);
+      if (!args.dryRun && !(await prereqs(artefactsVcs === 'git-lfs'))) return 1;
+    }
+    const worktrees = branches === 'worktree';
+    cfg.branches = branches;
     const stored: StoredConfig = { ...cfg };
-    if (!worktrees) delete stored.branches; // the default
     if (cfg.trackerDir === path.join(workspace, 'tracker')) delete stored.trackerDir;
     if (cfg.docsRepo === path.join(workspace, 'docs')) delete stored.docsRepo;
     const installDeps = needsNpmInstall(repoRoot);
@@ -540,7 +550,7 @@ export async function main(argv: string[], io: MainIo = {}): Promise<number> {
       const lfs = artefactsVcs === 'git-lfs';
       log('[dry-run] 1. prerequisites: check node>=24, git>=2.40.0, bd>=1.2.2, ' + (worktrees ? '' : 'but>=0.23.5, ') + 'claude>=2.1.296' + (lfs ? ', git lfs' : '') + (platform === 'win32' ? `, VC++ runtime${worktrees ? '' : ', GitButler on PATH'}` : ''));
       log(
-        `[dry-run] 2. config: save workspace ${cfg.workspaceRoot}, artefacts vcs ${artefactsVcs}, tracker ${cfg.trackerDir}${cfg.giteaUrl ? `, Gitea ${cfg.giteaUrl}` : ''}${cfg.branchPrefix ? `, branch prefix ${cfg.branchPrefix}` : ''}${worktrees ? ', branches in git worktrees' : ''}${cfg.claudePath ? `, claude at ${cfg.claudePath}` : ''}; store Gitea token in the keychain (typed without echo)`,
+        `[dry-run] 2. config: save workspace ${cfg.workspaceRoot}, artefacts vcs ${artefactsVcs}, tracker ${cfg.trackerDir}${cfg.giteaUrl ? `, Gitea ${cfg.giteaUrl}` : ''}${cfg.branchPrefix ? `, branch prefix ${cfg.branchPrefix}` : ''}${worktrees ? ', branches in git worktrees' : ', branches with GitButler'}${cfg.claudePath ? `, claude at ${cfg.claudePath}` : ''}; store Gitea token in the keychain (typed without echo)`,
       );
       const trackerSteps = artefactsVcs === 'none' ? '.gitignore (no git setup of its own)' : lfs ? 'git init, .gitignore, LFS attributes' : 'git init, .gitignore';
       const init = existsSync(path.join(cfg.trackerDir, '.beads')) ? 'bd init skipped (.beads exists)' : `bd init --prefix ${prefix}`;

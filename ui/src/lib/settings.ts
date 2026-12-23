@@ -44,16 +44,18 @@ export function patchOf(fields: readonly SettingField[], draft: Record<string, s
   return patch;
 }
 
+/** The draft after the file changed under it: a field nobody touched shows the new value, and typed text stays. */
+export function redraft(was: readonly SettingField[], now: readonly SettingField[], draft: Record<string, string>): Record<string, string> {
+  const [before, after] = [draftOf(was), draftOf(now)];
+  return Object.fromEntries(Object.entries(after).map(([k, v]) => [k, draft[k] === before[k] ? v : (draft[k] ?? v)]));
+}
+
 /** The notes under a field. */
 export function hintsOf(f: SettingField): string[] {
   const out: string[] = [];
   if (f.envVar) out.push(`Set by ${f.envVar}; unset it to change it here.`);
   if (f.restart) out.push('Applies after the cockpit restarts.');
   if (f.key === 'claudePath') out.push('The full path to the claude program. Empty finds claude on PATH.');
-  if (f.key === 'branches') {
-    out.push('gitbutler: beads share the repo folder. worktree: each bead works in its own folder under wt in the workspace, without GitButler.');
-    out.push('Beads already started stay as they are.');
-  }
   if (f.key === 'butPath') out.push('The full path to the but program. Empty finds but on PATH. First-run setup fills it in.');
   if (f.key === 'ghPath') out.push('The full path to the gh program. Empty finds gh on PATH. First-run setup fills it in.');
   if (f.key === 'artefactsVcs') out.push('Changing this does not move or convert the artefacts already in the tracker.');

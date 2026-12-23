@@ -10,9 +10,9 @@ import { branchesOf, prsOf, repoOf } from '../core/facts.ts';
 import { assertSafeSegment, beadForSession, beganIn, recordEnd, recordStart } from '../core/sessions.ts';
 import { folderKeys, realFolder, repoFolderOf, sameFolder, sameRepoName } from '../core/folders.ts';
 import { isSafeRepoName } from '../core/naming.ts';
-import { usesWorktrees, worktreeAt } from '../core/worktree.ts';
+import { hasBut, usesWorktrees, worktreeAt } from '../core/worktree.ts';
 import type { Snapshot } from '../core/snapshot.ts';
-import { bound, describeBead, ensureIndexed, findBead, isBead, logError, mergeOf, stageChangeLine, titleOf } from './common.ts';
+import { bound, describeBead, ensureIndexed, findBead, isBead, logError, mergeOf, remember, stageChangeLine, titleOf } from './common.ts';
 import type { HookDeps, HookResult } from './common.ts';
 import { leave } from '../core/presence.ts';
 import { markPresent } from './needs-you.ts';
@@ -69,6 +69,7 @@ export async function onSessionStart(
   const out: HookResult = {};
   const bead = isBead(b.bead) ? findBead(s, b.bead) : undefined;
   if (bead) {
+    remember(deps, bead, 'SessionStart');
     const { stage, context } = await describeBead(bead.id, s, deps, env);
     out.sessionTitle = titleOf(bead);
     out.additionalContext = context;
@@ -91,7 +92,7 @@ export async function onSessionStart(
     if (Date.now() >= deadline) return;
     try {
       const { auditReport, onGitButler, worktreeReport } = await import('../core/audit.ts');
-      if (deps.branches !== 'worktree' || onGitButler(cwd)) {
+      if (deps.branches !== 'worktree' || (hasBut(deps) && onGitButler(cwd))) {
         const drift = await auditReport(repoFolderOf(cwd), s, { quiet: true, trackerDir: deps.trackerDir, heads: (dir) => deps.stackHeads(dir) });
         if (drift) said.push(drift);
       }

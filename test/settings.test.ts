@@ -85,10 +85,10 @@ test('AT-2 empty trackerDir and docsRepo are not stored, and an empty value remo
   assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { workspaceRoot: '/w' });
 });
 
-test('AT-2 a patch to a missing file creates it', () => {
+test('AT-2 a patch to a missing file creates it, with the choice of branches of someone new', () => {
   const { path, opts } = sandbox();
   writeSettings({ 'wip.review': 2 }, opts);
-  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { wip: { review: 2 } });
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { branches: 'worktree', wip: { review: 2 } });
 });
 
 test('invalid values are refused with a message per field, and the file is left byte-identical', () => {
@@ -208,10 +208,22 @@ test('a patch that is not an object is refused', () => {
 });
 
 test('branches is saved and applied at once; another value is refused by name', () => {
-  const { opts } = sandbox();
+  const { opts } = sandbox({ branchPrefix: 'me' });
   const live = loadConfig(opts);
   assert.equal(live.branches, 'gitbutler');
   applyLiveSettings(live, writeSettings({ branches: 'worktree' }, opts) && loadConfig(opts));
   assert.equal(live.branches, 'worktree');
-  assert.throws(() => writeSettings({ branches: 'svn' }, opts), (e: unknown) => e instanceof SettingsError && /gitbutler, worktree/.test(e.fields.branches ?? ''));
+  assert.throws(() => writeSettings({ branches: 'svn' }, opts), (e: unknown) => e instanceof SettingsError && /worktree, gitbutler/.test(e.fields.branches ?? ''));
+});
+
+test('branches emptied is saved as the default: a file without it would mean GitButler', () => {
+  const { path, opts } = sandbox({ branches: 'gitbutler', other: 1 });
+  assert.equal(field(writeSettings({ branches: '' }, opts), 'branches').effective, 'worktree');
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { branches: 'worktree', other: 1 });
+});
+
+test('a setting saved into an old config adds no choice of branches', () => {
+  const { path, opts } = sandbox({ branchPrefix: 'me' });
+  assert.equal(field(writeSettings({ 'wip.review': 2 }, opts), 'branches').effective, 'gitbutler');
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { branchPrefix: 'me', wip: { review: 2 } });
 });

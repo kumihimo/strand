@@ -14,7 +14,7 @@ import { parseRemote } from '../../core/gitea.ts';
 import { beganIn, entryFor, recordEnd, recordResume, recordStart, sessionsFor } from '../../core/sessions.ts';
 import { loadSnapshot, localStage, wipOf } from '../../core/snapshot.ts';
 import { checkBuild } from '../../core/wip.ts';
-import { beadMode, isWorktreePlace, worktreeDir, worktreeOf } from '../../core/worktree.ts';
+import { beadMode, beginBead, isWorktreePlace, worktreeDir, worktreeOf } from '../../core/worktree.ts';
 import { markMade } from '../../core/presence.ts';
 import { ensureWorktree } from '../../core/worktree-git.ts';
 import type { Ctx } from '../ctx.ts';
@@ -222,6 +222,8 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   const mode = resume === undefined ? beadMode(ctx.config, bead) : at ? 'worktree' : 'gitbutler';
   const folder = await beadFolder(ctx, bead, mode, at);
 
+  // On a resume `mode` is only about the folder that session began in: a bead put back to Backlog follows the setting.
+  beginBead(ctx.config, bead, resume === undefined && bead.status === 'open' ? mode : undefined);
   if (bead.status === 'open') await ctx.beads.claim(id);
   const sessionId = resume ?? given ?? randomUUID();
   const host = hostIdOf(ctx.env);
@@ -245,7 +247,7 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   if (values.specify) claudeArgs.push(`/strand:work ${id}`);
   // A shell inside a manager chat may run this: the bead's session is not that chat.
   const chat = ctx.env[SCOPE_ENV] ? { [SCOPE_ENV]: '', [SESSION_ENV]: '' } : {};
-  const env = { STRAND_BEAD_ID: id, STRAND_SPEC_FORMAT: format, ...chat, ...sessionToolEnv(ctx, beadMode(ctx.config, bead) === 'worktree') };
+  const env = { STRAND_BEAD_ID: id, STRAND_SPEC_FORMAT: format, ...chat, ...sessionToolEnv(ctx, beadMode(ctx.config, claimed) === 'worktree') };
 
   if (ctx.env.STRAND_DRY_RUN_CLAUDE === '1') {
     if (values.json) {

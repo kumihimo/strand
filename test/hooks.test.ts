@@ -50,6 +50,7 @@ function setup(w: World = {}) {
     trackerDir,
     workspaceRoot: w.workspaceRoot ?? 'C:\\dev',
     branchPrefix: w.branchPrefix,
+    branches: 'gitbutler',
     wip: { ...(w.limits ?? { build: 3, review: 3 }), mode: w.mode ?? 'warn' },
     entrypoint: w.entrypoint,
     async snapshot() {

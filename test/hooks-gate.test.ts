@@ -50,6 +50,7 @@ function setup(w: World = {}) {
     workspaceRoot: 'C:\\dev',
     home: HOME,
     tmpDirs: [TEMP],
+    branches: 'gitbutler',
     wip: { build: 3, review: 3, ...w.wipLimits, mode: w.mode ?? 'warn' },
     async snapshot() {
       calls.snapshot++;

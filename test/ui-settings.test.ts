@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SettingField } from '../src/core/settings.ts';
-import { SETTING_GROUPS, draftOf, hintsOf, patchOf, placeholderOf } from '../ui/src/lib/settings.ts';
+import { SETTING_GROUPS, draftOf, hintsOf, patchOf, placeholderOf, redraft } from '../ui/src/lib/settings.ts';
+import { BRANCHES_NOTE, BRANCH_CHOICES, branchStep } from '../ui/src/lib/branches.ts';
+import { BRANCH_MODES, DEFAULT_BRANCHES } from '../src/core/config.ts';
 import { SETTING_KEYS } from '../src/core/settings.ts';
 import { errorFromResponse } from '../ui/src/lib/errors.ts';
 import { parseRoute } from '../ui/src/lib/route.ts';
@@ -58,9 +60,36 @@ test('the Claude Code group shows the permission mode, and every setting sits in
   assert.deepEqual(SETTING_GROUPS.flatMap(([, keys]) => keys).sort(), [...SETTING_KEYS].sort());
 });
 
-test('Branches is in Git and forge, and says what each choice means and that work in progress stays', () => {
+test('AT-4 Branches is in Git and forge: git worktrees first, a plain line on each, and what a change applies to', () => {
   assert.ok(SETTING_GROUPS.find(([g]) => g === 'Git and forge')![1].includes('branches'));
-  const hint = hintsOf(f({ key: 'branches', kind: 'choice' })).join(' ');
-  assert.match(hint, /gitbutler: .*worktree: /);
-  assert.match(hint, /already started stay as they are/);
+  assert.deepEqual(BRANCH_CHOICES.map((c) => [c.value, c.title]), [['worktree', 'Git worktrees'], ['gitbutler', 'GitButler']]);
+  assert.deepEqual(BRANCH_CHOICES.map((c) => c.value), [...BRANCH_MODES]);
+  assert.equal(BRANCH_CHOICES[0]!.value, DEFAULT_BRANCHES);
+  assert.match(BRANCHES_NOTE, /beads you start from now on.*in progress keeps the way it began/);
+});
+
+test('AT-5 branchStep: GitButler waits for its install, and everything else is saved as it is pressed', () => {
+  const but = (status: 'ok' | 'missing' | 'old', required = false) => ({ name: 'but' as const, status, min: '0.23.5', required });
+  const offer = { tool: 'but' as const, title: 'GitButler', licence: { name: 'L', url: 'https://l.example' }, source: 's', action: 'a', after: 'b', upgrade: 'Run but update.', available: true };
+  const setup = (status: 'ok' | 'missing' | 'old') => ({ tools: [but(status)], offers: [offer], ready: true });
+  assert.deepEqual(branchStep('worktree', undefined, setup('missing')), {}, 'nothing is said of it in worktree mode');
+  const waits = branchStep('worktree', 'gitbutler', setup('missing'));
+  assert.equal(waits.save, undefined);
+  assert.equal(waits.but!.install, true);
+  assert.match(waits.note!, /not installed. Beads use git worktrees until it is/);
+  assert.deepEqual(branchStep('worktree', 'gitbutler', undefined), {}, 'not known yet');
+  assert.deepEqual(branchStep('worktree', 'gitbutler', setup('ok')), { save: 'gitbutler' });
+  assert.deepEqual(branchStep('worktree', 'gitbutler', setup('old')), { save: 'gitbutler' });
+  assert.deepEqual(branchStep('gitbutler', 'worktree', setup('missing')), { save: 'worktree' });
+  assert.deepEqual(branchStep('gitbutler', undefined, setup('ok')), {});
+  const inForce = branchStep('gitbutler', undefined, setup('missing'));
+  assert.match(inForce.note!, /cannot make branches/);
+  assert.equal(inForce.but, undefined, 'the list of tools offers it');
+  assert.deepEqual(branchStep('gitbutler', undefined, setup('old')), {}, 'the list of tools says how to upgrade it');
+});
+
+test('redraft: a field nobody touched follows the file, and typed text stays', () => {
+  const now = FIELDS.map((x) => (x.key === 'branchPrefix' ? { ...x, file: 'new' } : x));
+  assert.equal(redraft(FIELDS, now, draftOf(FIELDS)).branchPrefix, 'new');
+  assert.equal(redraft(FIELDS, now, { ...draftOf(FIELDS), branchPrefix: 'typed' }).branchPrefix, 'typed');
 });

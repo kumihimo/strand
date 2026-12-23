@@ -60,7 +60,7 @@ test('AT-1 probeTools gives each tool ok, missing or old against MINIMUM_VERSION
     '/bin/claude': '2.1.300',
     '/bin/gh': '2.46.0',
   });
-  const states = await probeTools({ platform: 'linux', env: { PATH: '/bin' }, home: '/home/u', toolsDir: '/cfg/tools', ...m });
+  const states = await probeTools({ platform: 'linux', env: { PATH: '/bin' }, home: '/home/u', toolsDir: '/cfg/tools', branches: 'gitbutler', ...m });
   const by = Object.fromEntries(states.map((s) => [s.name, s]));
   assert.deepEqual(Object.keys(by).sort(), ['bd', 'but', 'claude', 'gh', 'git']);
   assert.deepEqual(by.git, { name: 'git', status: 'ok', min: MINIMUM_VERSIONS.git, found: '2.45.1', path: '/bin/git', required: true });
@@ -71,19 +71,20 @@ test('AT-1 probeTools gives each tool ok, missing or old against MINIMUM_VERSION
   assert.equal(by.claude!.status, 'ok');
   assert.equal(by.gh!.status, 'ok');
   assert.equal(by.gh!.required, false);
-  assert.deepEqual([...REQUIRED_TOOLS].sort(), ['bd', 'but', 'claude', 'git']);
+  assert.deepEqual([...REQUIRED_TOOLS].sort(), ['bd', 'claude', 'git']);
+  assert.equal(by.but!.required, true, 'in GitButler mode');
 });
 
 test('AT-1 a tool whose --version prints no version is old, not ok', async () => {
   const m = machine({ '/bin/git': undefined });
-  const s = await probeTool('git', { platform: 'linux', env: { PATH: '/bin' }, home: '/h', toolsDir: '/t', ...m });
+  const s = await probeTool('git', { platform: 'linux', env: { PATH: '/bin' }, home: '/h', toolsDir: '/t', branches: 'worktree', ...m });
   assert.equal(s.status, 'old');
   assert.equal(s.found, undefined);
 });
 
 test('AT-1 the configured path wins over PATH', async () => {
   const m = machine({ '/opt/but': '0.24.0', '/bin/but': '0.1.0' });
-  const s = await probeTool('but', { platform: 'linux', env: { PATH: '/bin' }, home: '/h', toolsDir: '/t', configured: { but: '/opt/but' }, ...m });
+  const s = await probeTool('but', { platform: 'linux', env: { PATH: '/bin' }, home: '/h', toolsDir: '/t', branches: 'gitbutler', configured: { but: '/opt/but' }, ...m });
   assert.equal(s.status, 'ok');
   assert.equal(s.path, '/opt/but');
 });
@@ -106,6 +107,7 @@ test('AT-2 a tool off PATH is found in its installer folder, with its absolute p
       env: win ? { Path: 'C:\\Windows', ProgramFiles: 'C:\\Program Files' } : { PATH: '/usr/bin' },
       home: win ? 'C:\\Users\\u' : '/home/u',
       toolsDir: win ? 'C:\\cfg\\tools' : '/cfg/tools',
+      branches: 'gitbutler',
       ...m,
     });
     assert.equal(s.status, 'ok', `${name} on ${platform}`);
@@ -116,7 +118,7 @@ test('AT-2 a tool off PATH is found in its installer folder, with its absolute p
 
 test('AT-2 PATH is searched before the known folders', async () => {
   const m = machine({ '/usr/bin/claude': '2.1.300', '/home/u/.local/bin/claude': '2.1.300' });
-  const s = await probeTool('claude', { platform: 'linux', env: { PATH: '/usr/bin' }, home: '/home/u', toolsDir: '/t', ...m });
+  const s = await probeTool('claude', { platform: 'linux', env: { PATH: '/usr/bin' }, home: '/home/u', toolsDir: '/t', branches: 'worktree', ...m });
   assert.equal(s.path, '/usr/bin/claude');
 });
 
@@ -125,7 +127,7 @@ test('AT-5 the git and bd the app carries are found before PATH', async () => {
   for (const name of ['git', 'bd'] as const) {
     const exe = vendorExe(name, PLUGIN_ROOT, 'linux');
     const m = machine({ [exe]: MINIMUM_VERSIONS[name], [`/bin/${name}`]: '0.0.1' });
-    const s = await probeTool(name, { platform: 'linux', env: { PATH: '/bin' }, home: '/h', toolsDir: '/t', ...m });
+    const s = await probeTool(name, { platform: 'linux', env: { PATH: '/bin' }, home: '/h', toolsDir: '/t', branches: 'worktree', ...m });
     assert.equal(s.status, 'ok', name);
     assert.equal(s.path, exe, name);
   }

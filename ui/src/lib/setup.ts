@@ -19,9 +19,8 @@ const OWN_SOURCE: Partial<Record<ToolState['name'], string>> = {
 };
 
 /** Why a tool may be missing, or undefined for one Strand always needs. */
-export function optionalNote(tool: Pick<ToolState, 'name' | 'required'>): string | undefined {
-  if (tool.required) return undefined;
-  return tool.name === 'but' ? 'Not needed: branches are made with git worktrees' : 'Needed for repos on GitHub';
+export function optionalNote(tool: Pick<ToolState, 'required'>): string | undefined {
+  return tool.required ? undefined : 'Needed for repos on GitHub';
 }
 
 export type SetupRow = {
@@ -52,3 +51,6 @@ export function rowOf(tool: ToolState, v: SetupView): SetupRow {
   if (!offer.available) return { tool, label, offer, install: false, note: `There is no official installer for ${offer.title} on this computer.` };
   return { tool, label, offer, install: true };
 }
+
+/** The tools setup lists. GitButler is one only when branches are made with it (ADR 0056). */
+export const setupRows = (v: SetupView): SetupRow[] => v.tools.filter((t) => t.name !== 'but' || t.required).map((t) => rowOf(t, v));

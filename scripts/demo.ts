@@ -11,7 +11,7 @@ import { userInfo } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { LEGACY_ENV_PREFIX } from '../src/core/config.ts';
+import { DEFAULT_BRANCHES, LEGACY_ENV_PREFIX } from '../src/core/config.ts';
 import { END_ANSWER_MS, type HostClient } from '../src/host/client.ts';
 import { readHostFile } from '../src/host/hostfile.ts';
 import { findHost } from '../src/host/launch.ts';
@@ -147,7 +147,7 @@ export async function runDemo(o: DemoOptions): Promise<number> {
   for (const d of [p.config, p.workspace, p.electron]) mkdirSync(d, { recursive: true });
   o.out(`Seeding the demo in ${p.root}`);
   await (o.seed ?? seed)(p);
-  writeFileSync(path.join(p.config, 'config.json'), `${JSON.stringify({ workspaceRoot: p.workspace, trackerDir: p.tracker }, null, 2)}\n`);
+  writeFileSync(path.join(p.config, 'config.json'), `${JSON.stringify({ workspaceRoot: p.workspace, trackerDir: p.tracker, branches: DEFAULT_BRANCHES }, null, 2)}\n`);
   o.out('Starting the dev app on the demo');
   return o.launch(env);
 }

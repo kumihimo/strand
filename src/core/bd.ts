@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { forgetBegan } from './presence.ts';
 import { runTool } from './vendor.ts';
 
 export type Dependency = {
@@ -200,6 +201,7 @@ export class Beads {
   /** Set the status with one `bd update`. `--status=value` keeps the value from being read as a flag. */
   async setStatus(id: string, status: string): Promise<void> {
     await this.exec(['update', id, `--status=${status}`]);
+    if (status === 'open') forgetBegan(this.trackerDir, id);
   }
 
   async setDesign(id: string, text: string): Promise<void> {
@@ -279,10 +281,12 @@ export class Beads {
   /** Delete the bead for good. bd removes its dependency links. */
   async delete(id: string): Promise<void> {
     await this.exec(['delete', id, '--force']);
+    forgetBegan(this.trackerDir, id);
   }
 
   async reopen(id: string): Promise<void> {
     await this.exec(['reopen', id]);
+    forgetBegan(this.trackerDir, id);
   }
 
   async note(id: string, text: string): Promise<void> {
@@ -308,6 +312,7 @@ export class Beads {
   /** `session` is the Claude Code session that closed the bead, recorded by bd. */
   async close(id: string, reason: string, session?: string): Promise<void> {
     await this.exec(['close', id, '--reason', reason, ...(session ? ['--session', session] : [])]);
+    forgetBegan(this.trackerDir, id);
   }
 
   /**
@@ -316,5 +321,6 @@ export class Beads {
    */
   async closeContainer(id: string, reason: string, force: boolean): Promise<void> {
     await this.exec(['close', id, '--reason', reason, ...(force ? ['--force'] : [])]);
+    forgetBegan(this.trackerDir, id);
   }
 }

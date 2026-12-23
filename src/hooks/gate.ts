@@ -12,7 +12,8 @@ import { findBead } from '../core/snapshot.ts';
 import type { Snapshot } from '../core/snapshot.ts';
 import { folderKeys, insideFolder, isBelowRoot, linkedWorktree, repoFolderOf, repoTop, resolveFrom, writtenInside } from '../core/folders.ts';
 import { isSafeRepoName, repoOf } from '../core/naming.ts';
-import { beadMode, defaultBranchText, existingWorktree, usesWorktrees, worktreeOf, worktreesRoot } from '../core/worktree.ts';
+import { beadMode, beginBead, defaultBranchText, existingWorktree, usesWorktrees, worktreeOf, worktreesRoot } from '../core/worktree.ts';
+import { began } from '../core/presence.ts';
 import { branchChange, commitMessage, commits, headMove, newBranch, pushedTo } from './git-args.ts';
 import { GLOBAL_VALUE_FLAGS, UPDATE_VALUE_FLAGS, flagValue, flagValues, parseCalls, positional, type Call } from './parse.ts';
 import { NO_EDITS, managerRefusal, managerScope } from './manager.ts';
@@ -267,7 +268,7 @@ async function gateEditPlace(g: Gate, file: string): Promise<void> {
   const { workspaceRoot } = g.deps;
   const id = g.bound()!;
   // Files only, so a GitButler bead's edits cost no bd call here.
-  if (g.deps.branches !== 'worktree' && worktreeOf(g.deps, id) === undefined) return;
+  if (g.deps.branches !== 'worktree' && worktreeOf(g.deps, id) === undefined && began(g.deps.trackerDir, id) !== 'worktree') return;
   // A file outside the workspace is nobody's worktree.
   if (!(await g.inWorkspace(file))) return;
   const bead = await g.bead(id);
@@ -524,6 +525,20 @@ async function gateUpdate(g: Gate, args: string[]): Promise<void> {
   if (args.includes('--claim') || status === 'in_progress') {
     await gateSwitch(g, id);
     await gateWip(g, id);
+    await noteStart(g, id);
+  }
+}
+
+/**
+ * New (ADR 0056): a claim is about to run. Only now is it known whether the bead starts here or was in progress already,
+ * and so whether it follows the setting. Nothing here refuses or stops the rest of the gate.
+ */
+async function noteStart(g: Gate, typed: string): Promise<void> {
+  try {
+    const bead = await g.bead(typed);
+    if (bead) beginBead(g.deps, bead);
+  } catch (e) {
+    process.stderr.write(`strand hook PreToolUse: how ${typed} begins: ${e instanceof Error ? e.message : String(e)}\n`);
   }
 }
 

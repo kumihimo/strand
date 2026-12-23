@@ -164,8 +164,7 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
   registerTerminalRoutes(app, o.ctx, o.terminals);
   registerChatRoutes(app, o.ctx, o.terminals, turns);
   registerQueueRoutes(app, o.queue);
-  registerSettingsRoutes(app, o.ctx);
-  registerSetupRoutes(app, o.ctx, o.setup);
+  registerSettingsRoutes(app, o.ctx, o.setup, registerSetupRoutes(app, o.ctx, o.setup));
   await o.routes?.(app);
   app.get('/api/health', async () => ({ ok: true, version: strandVersion() }));
 

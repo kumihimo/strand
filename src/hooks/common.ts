@@ -18,7 +18,7 @@ import type { Snapshot } from '../core/snapshot.ts';
 import { defaultSpecFormat } from '../core/spec.ts';
 import { titleState } from '../core/stage.ts';
 import type { Stage } from '../core/stage.ts';
-import { beadMode, worktreeLines } from '../core/worktree.ts';
+import { beadMode, keepMode, worktreeLines } from '../core/worktree.ts';
 import { buildGateDeps } from './runtime.ts';
 
 export { sameFolder };
@@ -31,7 +31,7 @@ export type HookDeps = {
   managerScope?: string;
   workspaceRoot: string;
   branchPrefix?: string;
-  /** How new beads get their branch (ADR 0043). Absent: GitButler. */
+  /** How new beads get their branch (ADR 0043). */
   branches?: BranchMode;
   butPath?: string;
   wip: Config['wip'];
@@ -189,6 +189,15 @@ export async function mergeOf(
     if (await deps.mergedByChangeId(cwd, name)) return { reason: `Merged by Change-Id from ${name}`, via: 'branch', name };
   }
   return undefined;
+}
+
+/** Write down how a bead in progress began, when nothing did yet (ADR 0056). A failure costs only that. */
+export function remember(deps: HookDeps, bead: ListedBead, event: string): void {
+  try {
+    keepMode(deps, bead);
+  } catch (e) {
+    logError(event, `how ${bead.id} began`, e);
+  }
 }
 
 /** Writes a hook's non-fatal error to stderr. */

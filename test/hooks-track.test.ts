@@ -36,6 +36,7 @@ function setup(w: World = {}) {
     workspaceRoot: 'C:\\dev',
     home: 'C:\\Users\\Tester',
     tmpDirs: [],
+    branches: 'gitbutler',
     wip: { build: 3, review: 3, mode: 'warn' },
     async snapshot() {
       calls.push('snapshot');

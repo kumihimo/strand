@@ -4,6 +4,7 @@ import { ActionError, actionFacts, closeReasonProblem, closeVerdict, commentProb
 import { unbindBead } from './binding.ts';
 import { isContainerType, planApprovedAt } from './facts.ts';
 import { loadSnapshot } from './snapshot.ts';
+import { beginBead } from './worktree.ts';
 
 type ActionCtx = Pick<Ctx, 'beads' | 'config'>;
 type Live = { hasLiveTerminal: boolean };
@@ -47,6 +48,7 @@ export async function reopenBead(ctx: ActionCtx, id: string): Promise<{ status: 
   const b = await checked(ctx, id, false, reopenVerdict);
   await ctx.beads.reopen(id);
   if (planApprovedAt(b.notes) === undefined) return { status: 'open' };
+  beginBead(ctx.config, { ...b, status: 'open' });
   await ctx.beads.setStatus(id, 'in_progress');
   return { status: 'in_progress' };
 }

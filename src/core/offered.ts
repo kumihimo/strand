@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { ENV_PREFIX, LEGACY_ENV_PREFIX } from './config.ts';
+import { DEFAULT_BRANCHES, ENV_PREFIX, LEGACY_ENV_PREFIX } from './config.ts';
 import { run as defaultRun, type RunOptions, type RunResult } from './exec.ts';
 import { probeTool, type ToolName } from './tools.ts';
 
@@ -279,6 +279,7 @@ export async function installTool(tool: OfferedTool, d: InstallDeps): Promise<{ 
     env: d.env,
     home: d.home,
     toolsDir: d.toolsDir,
+    branches: DEFAULT_BRANCHES,
     exists: d.exists,
     version: d.version,
   });

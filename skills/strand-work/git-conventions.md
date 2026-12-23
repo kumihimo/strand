@@ -1,10 +1,12 @@
 # Git conventions for bead work
 
-Branches are made in one of two ways, and a bead keeps the one it started with. When the context has a `Worktree:` line, this bead works in a git worktree of its own: follow "Git worktrees" below wherever a file of this skill gives a `but` command. Otherwise it is GitButler: its own steering (installed by `but agent setup`) applies, and these rules sit on top of it. The hooks enforce both.
+Branches are made in one of two ways, and a bead keeps the one it started with. Git worktrees are the default: the context has a `Worktree:` line, and this bead works in a worktree of its own. Follow "Git worktrees" below wherever a file of this skill gives a `but` command. GitButler is optional, and this bead uses it when there is no such line: its own steering (installed by `but agent setup`) applies, and these rules sit on top of it. The hooks enforce both.
 
 No bead id in a branch name, commit message, PR title or PR body. Bead ids are local to this PC. The bead finds its branch through its `branch:<name>` label and its PR through its `pr:<owner>/<repo>#<n>` label.
 
 ## Branches
+
+The `but` commands here and in the next two sections are for GitButler.
 
 - Name: `<prefix>/<topic>`. `<prefix>` is the engineer's branch prefix (config `branchPrefix`, shown in the context); you pick a short topic.
 - Make it with `but branch new <prefix>/<topic>`. The hook labels the bound bead `branch:<name>`.

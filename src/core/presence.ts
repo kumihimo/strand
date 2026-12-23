@@ -1,8 +1,10 @@
 // What Strand remembers of worktrees between runs (ADR 0043): empty files in `.strand/worktrees/`, so nothing in them can
 // be half written. `<name>` says that this worktree was made once. `<session id>@<name>` says that a session is in it, and
-// its time is when a hook of that session last ran there.
+// its time is when a hook of that session last ran there. `.strand/began-<mode>/<bead id>` says how a bead in progress began
+// (ADR 0056).
 import { existsSync, mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import type { BranchMode } from './config.ts';
 import { assertSafeSegment, removeState, stateDir, stateEntries } from './state.ts';
 
 const SUB = 'worktrees';
@@ -18,8 +20,8 @@ const CLEAR_MS = 60_000;
 
 const sameName = (a: string, b: string): boolean => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
 
-function touch(trackerDir: string, name: string, at: number): void {
-  const dir = stateDir(trackerDir, SUB);
+function touch(trackerDir: string, name: string, at: number, sub = SUB): void {
+  const dir = stateDir(trackerDir, sub);
   mkdirSync(dir, { recursive: true });
   const file = join(dir, name);
   if (!existsSync(file)) writeFileSync(file, '');
@@ -35,6 +37,34 @@ export const wasMade = (trackerDir: string, name: string): boolean => existsSync
 
 /** Strand has made a worktree for this tracker's beads at some time. */
 export const everMade = (trackerDir: string): boolean => existsSync(stateDir(trackerDir, SUB));
+
+const beganSub = (mode: BranchMode) => `began-${mode}`;
+
+/** How this bead's branch is made, as written down when it was started. It counts only while the bead is in progress. */
+export function began(trackerDir: string, id: string): BranchMode | undefined {
+  return (['worktree', 'gitbutler'] as const).find((mode) => existsSync(join(stateDir(trackerDir, beganSub(mode)), id)));
+}
+
+/** Write down how a bead begins. The worktree mark counts when both are there, so a crash between the two leaves one answer. */
+export function markBegan(trackerDir: string, id: string, mode: BranchMode): void {
+  assertSafeSegment(id, 'bead id');
+  if (mode === 'gitbutler') removeState(trackerDir, beganSub('worktree'), id);
+  touch(trackerDir, id, Date.now(), beganSub(mode));
+  if (mode === 'worktree') removeState(trackerDir, beganSub('gitbutler'), id);
+}
+
+/** The bead went back to Backlog, closed or was deleted: the next start of it is a new one. Never throws, since that has happened. */
+export function forgetBegan(trackerDir: string, id: string): void {
+  try {
+    assertSafeSegment(id, 'bead id');
+    for (const mode of ['worktree', 'gitbutler'] as const) removeState(trackerDir, beganSub(mode), id);
+  } catch {
+    // A mark that stays counts only for a bead in progress, and every start writes it anew.
+  }
+}
+
+/** A bead of this tracker has begun with worktrees at some time. */
+export const anyBeganInWorktrees = (trackerDir: string): boolean => existsSync(stateDir(trackerDir, beganSub('worktree')));
 
 /** A hook of the session ran in this worktree. */
 export function enter(trackerDir: string, sessionId: string, worktree: string): void {

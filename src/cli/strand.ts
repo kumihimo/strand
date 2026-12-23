@@ -35,7 +35,7 @@ const USAGE = `usage: strand <command> [options]
       and one line per criterion: "- [ ] <text> (check: <command>)".
   work <bead-id> [--specify] [--resume <session-id> | --session-id <session-id>] [--format <spec-format>] [--json]
   worktree <bead-id>
-      Make the bead's git worktree unless it is there, and print its folder (Branches: worktree).
+      Make the bead's git worktree unless it is there, and print its folder. Not when branches are made with GitButler.
   manage [--epic <id> | --milestone <id>] [--resume <session-id> | --session-id <session-id>] [--json]
       A manager chat for the workspace, an epic or a milestone.
   tui

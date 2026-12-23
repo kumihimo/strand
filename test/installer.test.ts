@@ -116,7 +116,7 @@ test('checkPrerequisites with an empty PATH names every missing tool', async () 
   const saved = process.env.PATH;
   process.env.PATH = '';
   try {
-    const r = await checkPrerequisites('linux');
+    const r = await checkPrerequisites('linux', { branches: 'gitbutler' });
     assert.equal(r.ok, false);
     for (const tool of ['git', 'bd', 'but', 'claude']) {
       assert.equal(r.problems.filter((p) => p.startsWith(tool + ':')).length, 1, tool);
@@ -131,12 +131,13 @@ test('checkPrerequisites passes with everything injected as present', async () =
     check: async () => '99.0.0',
     gitLfs: async () => true,
     nodeVersion: '24.1.0',
+    branches: 'gitbutler',
   });
   assert.deepEqual(r, { ok: true, problems: [] });
 });
 
 test('checkPrerequisites requires Git LFS only when asked (artefacts vcs git-lfs)', async () => {
-  const base = { check: async () => '99.0.0', gitLfs: async () => false, nodeVersion: '24.1.0' };
+  const base = { check: async () => '99.0.0', gitLfs: async () => false, nodeVersion: '24.1.0', branches: 'worktree' as const };
   assert.deepEqual(await checkPrerequisites('linux', base), { ok: true, problems: [] });
   assert.deepEqual(await checkPrerequisites('linux', { ...base, lfs: true }), { ok: false, problems: ['Install Git LFS'] });
 });
@@ -147,6 +148,7 @@ test('checkPrerequisites flags old node and old tools', async () => {
     gitLfs: async () => false,
     lfs: true,
     nodeVersion: '22.1.0',
+    branches: 'worktree',
   });
   assert.equal(r.ok, false);
   assert.ok(r.problems.some((p) => /node/i.test(p) && /24/.test(p)));
@@ -154,8 +156,8 @@ test('checkPrerequisites flags old node and old tools', async () => {
   assert.ok(r.problems.includes('Install Git LFS'));
 });
 
-test('checkPrerequisites on win32 checks the VC++ runtime and GitButler PATH', async () => {
-  const base = { check: async () => '99.0.0', gitLfs: async () => true, nodeVersion: '24.0.0' };
+test('GitButler mode: checkPrerequisites on win32 checks the VC++ runtime and GitButler PATH', async () => {
+  const base = { check: async () => '99.0.0', gitLfs: async () => true, nodeVersion: '24.0.0', branches: 'gitbutler' as const };
   const bad = await checkPrerequisites('win32', { ...base, exists: () => false, pathEnv: 'C:\\Windows' });
   assert.ok(bad.problems.includes('Install the Microsoft Visual C++ 2015–2022 x64 Redistributable'));
   assert.ok(bad.problems.includes('Add C:\\Program Files\\GitButler to PATH'));
@@ -488,7 +490,7 @@ test('findClaude: undefined when PATH has claude, the .local/bin path when it do
 });
 
 test('checkPrerequisites tells the engineer to upgrade an old but', async () => {
-  const r = await checkPrerequisites('linux', { check: async (n) => (n === 'but' ? '0.23.4' : '99.0.0'), nodeVersion: '24.0.0' });
+  const r = await checkPrerequisites('linux', { check: async (n) => (n === 'but' ? '0.23.4' : '99.0.0'), nodeVersion: '24.0.0', branches: 'gitbutler' });
   assert.deepEqual(r.problems, ['but: 0.23.4 is older than the required 0.23.5. Upgrade but to 0.23.5 or newer']);
 });
 
@@ -684,12 +686,72 @@ test('main --branches: the flag reaches the prerequisites and the plan; a wrong 
   const modes: unknown[] = [];
   const sb = sandbox({ checkPrereqs: async (_p, o) => (modes.push(o.branches), { ok: false, problems: [] }) });
   assert.equal(await main(['--branches', 'worktree'], sb.io), 1);
-  assert.equal(await main([], sb.io), 1);
-  assert.deepEqual(modes, ['worktree', undefined]);
+  assert.equal(await main(['--branches', 'gitbutler'], sb.io), 1);
+  assert.deepEqual(modes, ['worktree', 'gitbutler']);
   assert.equal(await main(['--dry-run', '--branches', 'worktree'], sb.io), 0);
   assert.ok(sb.lines.some((l) => /1\. prerequisites/.test(l) && !/but>=|GitButler/.test(l)));
   assert.ok(sb.lines.some((l) => l.includes('branches in git worktrees')));
   const bad = sandbox();
   assert.equal(await main(['--branches', 'svn'], bad.io), 2);
-  assert.ok(bad.lines.some((l) => l.includes('gitbutler, worktree')));
+  assert.ok(bad.lines.some((l) => l.includes('worktree, gitbutler')));
+});
+
+const saved = (sb: ReturnType<typeof sandbox>) => JSON.parse(readFileSync(sb.configFile, 'utf8')) as Record<string, unknown>;
+const asksFor = (seen: unknown[]) => ({ checkPrereqs: async (_p: NodeJS.Platform, o: { branches: string }) => (seen.push(o.branches), { ok: true, problems: [] }) });
+
+test('AT-3 someone new: the installer checks for git worktrees and plans them, and names GitButler nowhere', async () => {
+  const seen: unknown[] = [];
+  const sb = sandbox(asksFor(seen));
+  assert.equal(await main(['--non-interactive', '--dry-run'], sb.io), 0);
+  assert.equal(await main(['--non-interactive', '--dry-run', '--workspace', path.join(sb.home, 'ws')], sb.io), 0);
+  assert.ok(sb.lines.some((l) => l.includes('branches in git worktrees')));
+  assert.deepEqual(sb.lines.filter((l) => /gitbutler|\bbut\b/i.test(l)), []);
+});
+
+test('AT-1 someone new: the installer saves git worktrees, and gives no next steps for GitButler', { skip: !hasBd && 'bd not installed' }, async () => {
+  const seen: unknown[] = [];
+  const sb = sandbox(asksFor(seen));
+  assert.equal(await main(['--non-interactive', '--workspace', path.join(sb.home, 'ws')], sb.io), 0, sb.lines.join('\n'));
+  assert.equal(saved(sb).branches, 'worktree');
+  assert.deepEqual(seen, ['worktree']);
+  assert.deepEqual(sb.lines.filter((l) => /gitbutler|\bbut\b/i.test(l)), []);
+});
+
+test('AT-2 the installer keeps GitButler for a config that never chose, and for a tracker that was used without a config', async () => {
+  const seen: unknown[] = [];
+  const old = sandbox(asksFor(seen));
+  mkdirSync(path.dirname(old.configFile), { recursive: true });
+  writeFileSync(old.configFile, JSON.stringify({ workspaceRoot: path.join(old.home, 'ws') }));
+  assert.equal(await main(['--non-interactive', '--dry-run'], old.io), 0);
+  assert.ok(old.lines.some((l) => l.includes('branches with GitButler')));
+
+  const used = sandbox(asksFor(seen));
+  const ws = path.join(used.home, 'ws');
+  mkdirSync(path.join(ws, 'tracker', '.beads'), { recursive: true });
+  assert.equal(await main(['--non-interactive', '--dry-run', '--workspace', ws], used.io), 0);
+  assert.ok(used.lines.some((l) => l.includes('branches with GitButler')));
+  assert.ok(used.lines.some((l) => /has been used before.*--branches worktree/.test(l)), 'it says how to choose');
+  assert.equal(await main(['--non-interactive', '--dry-run', '--workspace', ws, '--branches', 'worktree'], used.io), 0);
+  assert.ok(used.lines.at(-1) && used.lines.some((l) => l.includes('branches in git worktrees')), 'a choice wins');
+  assert.equal(seen.length, 0, 'a dry run checks no tools');
+});
+
+test('AT-2 a used tracker without a config: the installer checks GitButler before it changes anything', async () => {
+  const seen: string[] = [];
+  const sb = sandbox({ checkPrereqs: async (_p, o) => (seen.push(o.branches), { ok: o.branches === 'worktree', problems: ['but: missing'] }) });
+  const ws = path.join(sb.home, 'ws');
+  mkdirSync(path.join(ws, 'tracker', '.beads'), { recursive: true });
+  assert.equal(await main(['--non-interactive', '--workspace', ws], sb.io), 1);
+  assert.deepEqual(seen, ['worktree', 'gitbutler']);
+  assert.equal(existsSync(sb.configFile), false);
+});
+
+test('AT-3 a config that cannot be read: the installer reports that, and asks nothing about GitButler', async () => {
+  const seen: unknown[] = [];
+  const sb = sandbox(asksFor(seen));
+  mkdirSync(path.dirname(sb.configFile), { recursive: true });
+  writeFileSync(sb.configFile, '{ nope');
+  assert.equal(await main(['--non-interactive'], sb.io), 1);
+  assert.deepEqual(seen, ['worktree']);
+  assert.equal(readFileSync(sb.configFile, 'utf8'), '{ nope');
 });

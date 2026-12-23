@@ -89,6 +89,7 @@ function workCtx(list: ListedBead[], over: Partial<Config> = {}) {
     workspaceRoot: ws,
     trackerDir: join(ws, 'tracker'),
     docsRepo: join(ws, 'docs'),
+    branches: 'gitbutler',
     wip: { build: 3, review: 3, mode: 'warn' },
     artefactsVcs: 'none',
     cockpit: { maxSessions: 4 },
@@ -629,7 +630,7 @@ test('a worktree that cannot be made leaves the bead unclaimed and the index emp
 test('strand worktree is refused in GitButler mode, and moves a GitButler bead over in worktree mode', async () => {
   const t = gitCtx([bead('sub-b2', { labels: ['repo:svc', 'branch:me/but'] })], 'gitbutler');
   git(join(t.ws, 'svc'), 'branch', 'me/but');
-  await assert.rejects(worktree(['sub-b2'], t.ctx), /Set Branches to worktree in Settings/);
+  await assert.rejects(worktree(['sub-b2'], t.ctx), /Choose Git worktrees under Branches in Settings/);
   t.ctx.config.branches = 'worktree';
   assert.equal(await worktree(['sub-b2'], t.ctx), 0);
   assert.equal(t.out.at(-1), join(t.ws, 'wt', 'sub-b2'));

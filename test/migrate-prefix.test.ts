@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import path from 'node:path';
 import type { Beads, ListedBead } from '../src/core/bd.ts';
 import { applyPrefixMigration, normalisePrefix, planPrefixMigration } from '../src/core/migrate-prefix.ts';
+import { began, markBegan } from '../src/core/presence.ts';
 import { main } from '../src/cli/commands/migrate-prefix.ts';
 import type { Ctx } from '../src/cli/ctx.ts';
 import { tmpDir } from './fixtures/tmp.ts';
@@ -61,6 +62,16 @@ function tracker(): string {
   writeFileSync(path.join(t, '.strand', 'bindings', 'junk.json'), '{ not json');
   return t;
 }
+
+test('the mark of how a bead began moves to its new id', () => {
+  const t = tmpDir('strand-prefix-');
+  markBegan(t, 'sdlc-a1', 'gitbutler');
+  markBegan(t, 'sdlc-b2', 'worktree');
+  const plan = planPrefixMigration(t, 'sdlc', 'strand');
+  assert.deepEqual(plan.items.map((i) => i.kind), ['began', 'began']);
+  assert.equal(applyPrefixMigration(t, plan).applied, 2);
+  assert.deepEqual(['strand-a1', 'strand-b2', 'sdlc-a1'].map((id) => began(t, id)), ['gitbutler', 'worktree', undefined]);
+});
 
 const changesOf = (t: string) => planPrefixMigration(t, 'sdlc', 'strand');
 

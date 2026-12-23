@@ -40,7 +40,11 @@ function rules(): string[] {
   }
   const modal = over?.matches('[data-slot="dialog-content"], [data-slot="sheet-content"], [data-slot="alert-dialog-content"]') ? over : undefined;
   const question = modal?.matches('[role="alertdialog"]');
-  const buttons = [...(modal ?? document).querySelectorAll<HTMLElement>('button:not([role="checkbox"])')].filter(seen);
+  const buttons = [...(modal ?? document).querySelectorAll<HTMLElement>('button:not([role="checkbox"], [data-slot="radio-group-item"])')].filter(seen);
+  // A radio button has its words in the label around it.
+  for (const r of (modal ?? document).querySelectorAll<HTMLButtonElement>('[data-slot="radio-group-item"]')) {
+    if (seen(r) && !r.labels[0]?.textContent?.trim()) out.push(`a radio button with no label: ${r.outerHTML.slice(0, 120)}`);
+  }
   /** The text a sighted user reads on the button, with where it is. */
   const texts = (b: Element) => {
     const walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);

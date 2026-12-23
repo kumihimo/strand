@@ -1,4 +1,4 @@
-// A bead from start to merge in worktree mode, with the real CLI and hook processes, real bd and git, a stand-in for
+// Someone new, from the first run to the merge of a bead: worktree mode without a choice of their own (ADR 0056), with the real CLI and hook processes, real bd and git, a stand-in for
 // claude, a local HTTP server for the forge, and no `but` anywhere on PATH (ADR 0043).
 import { spawnSync } from 'node:child_process';
 import { after, before, test } from 'node:test';
@@ -8,6 +8,7 @@ import { createServer, type Server } from 'node:http';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Beads } from '../src/core/bd.ts';
+import { saveFirstRun } from '../src/core/settings.ts';
 import { sessionsFor } from '../src/core/sessions.ts';
 import { baseEnv, runWith } from './fixtures/env.ts';
 import { commitFile, git, gitWorkspace, type Workspace } from './fixtures/repo.ts';
@@ -76,10 +77,12 @@ before(async () => {
   const cfg = join(box, 'cfg');
   env = {
     ...baseEnv(), PATH: bin, HOME: cfg, USERPROFILE: cfg, XDG_CONFIG_HOME: cfg, APPDATA: cfg, CLAUDE_CONFIG_DIR: join(cfg, '.claude'),
-    STRAND_WORKSPACE: w.ws, STRAND_BRANCHES: 'worktree', STRAND_BRANCH_PREFIX: 'me', STRAND_GITEA_URL: forge, STRAND_GITEA_TOKEN: 'tok',
+    STRAND_WORKSPACE: w.ws, STRAND_BRANCH_PREFIX: 'me', STRAND_GITEA_URL: forge, STRAND_GITEA_TOKEN: 'tok',
     GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid', BD_NON_INTERACTIVE: '1',
   };
   mkdirSync(cfg, { recursive: true });
+  // As the app does at its first start, before it makes the tracker.
+  assert.equal(saveFirstRun({ env }), true);
   git(w.tracker, 'init', '-q');
   const init = await runWith('bd', ['init', '--prefix', 't'], { cwd: w.tracker, env });
   assert.equal(init.code, 0, init.stderr);

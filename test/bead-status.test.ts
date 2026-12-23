@@ -21,7 +21,7 @@ function setup(rows: ListedBead[]) {
     setStatus: async (id: string, s: string) => void writes.push(`status ${id} ${s}`),
   };
   const trackerDir = tmpDir('strand-status-');
-  const c = { beads, config: { trackerDir } } as never;
+  const c = { beads, config: { trackerDir, workspaceRoot: trackerDir } } as never;
   return { c, writes, trackerDir, done: () => rmSync(trackerDir, { recursive: true, force: true }) };
 }
 

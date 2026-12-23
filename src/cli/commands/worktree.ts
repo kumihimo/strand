@@ -16,7 +16,7 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   if (!bead) throw new Error(`bead ${id} not found`);
   if (bead.status === 'closed') throw new Error(`bead ${id} is closed`);
   if (beadMode(ctx.config, bead) !== 'worktree' && ctx.config.branches !== 'worktree') {
-    throw new Error('branches are made with GitButler here. Set Branches to worktree in Settings to use git worktrees');
+    throw new Error('branches are made with GitButler here. Choose Git worktrees under Branches in Settings to use them');
   }
   // A bead whose branch was made in GitButler moves over only when asked to, which this is.
   ctx.out(await beadFolder(ctx, bead, 'worktree'));

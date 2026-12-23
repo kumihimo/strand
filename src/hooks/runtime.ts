@@ -110,7 +110,7 @@ export type GateDeps = {
   mergedPrNumbers(repoDir: string, n: number[]): Promise<number[]>;
   /** owner/repo of the `origin` remote, or undefined when there is none. */
   remoteRepo(repoDir: string): Promise<string | undefined>;
-  /** How new beads get their branch (ADR 0043). Absent: GitButler. */
+  /** How new beads get their branch (ADR 0043). */
   branches?: BranchMode;
   butPath?: string;
   /** For a bead in a worktree: the checked-out branch, `null` for none, undefined when git cannot say. */

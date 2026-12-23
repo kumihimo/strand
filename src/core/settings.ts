@@ -1,9 +1,9 @@
-import { mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import {
-  ARTEFACTS_VCS, BRANCH_MODES, ENV_PREFIX, LEGACY_ENV_PREFIX, WIP_MODES, configPath, homeDir, loadConfig, readRawConfig,
-  type Config, type ConfigOptions,
+  ARTEFACTS_VCS, BRANCH_MODES, DEFAULT_BRANCHES, ENV_PREFIX, LEGACY_ENV_PREFIX, WIP_MODES, configPath, homeDir, isBranchMode, isFirstRun, loadConfig, readRawConfig,
+  type BranchMode, type Config, type ConfigOptions,
 } from './config.ts';
 import { CLAUDE_DEFAULT, CLAUDE_EFFORTS, CLAUDE_PERMISSION_MODES, isClaudeEffort, isClaudeModel } from './naming.ts';
 
@@ -191,6 +191,9 @@ export function readSettings(opts: ConfigOptions = {}): SettingsView {
  * Apply `patch` (setting key to value; `''` or `null` removes the key, so the default applies) to config.json.
  * Every value is checked first; on any problem nothing is written. Keys the file holds that are not settings
  * are kept. The file is replaced atomically: a temp file in the same folder, then a rename.
+ *
+ * `branches` is never removed: a file without it is from someone who used Strand before there was a default (ADR 0056).
+ * Emptied, it is written as the default. The first file of someone new has what is in force.
  */
 export function writeSettings(patch: Record<string, unknown>, opts: ConfigOptions = {}): SettingsView {
   if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) throw new SettingsError('settings must be an object');
@@ -209,7 +212,7 @@ export function writeSettings(patch: Record<string, unknown>, opts: ConfigOption
       continue;
     }
     if (value === '' || value === null) {
-      changes.push([key, undefined]);
+      changes.push([key, key === 'branches' ? DEFAULT_BRANCHES : undefined]);
       continue;
     }
     const bad = spec.check(value, p);
@@ -218,22 +221,62 @@ export function writeSettings(patch: Record<string, unknown>, opts: ConfigOption
   }
   if (Object.keys(problems).length) throw new SettingsError('invalid settings', problems);
 
+  // Asked before the read: the app may save the choice and make a tracker between the two.
+  const firstRun = isFirstRun(opts);
   const raw = readRawConfig(file);
+  if (firstRun && raw.branches === undefined) raw.branches = firstChoice(opts);
   for (const [key, value] of changes) setIn(raw, key, value);
   writeAtomic(file, JSON.stringify(raw, null, 2) + '\n');
   return readSettings(opts);
 }
 
+/** What someone new has in force: `STRAND_BRANCHES` where it is set, so that unsetting it later moves nothing, else the default. */
+function firstChoice({ env = process.env }: ConfigOptions): BranchMode {
+  return isBranchMode(env.STRAND_BRANCHES) ? env.STRAND_BRANCHES : DEFAULT_BRANCHES;
+}
+
+/**
+ * Save how branches are made for someone new, before anything else is made that would look like earlier use (ADR 0056).
+ * It writes that one setting, and only where there is no config file: one that appears meanwhile wins. Returns whether it
+ * wrote. Throws when the file cannot be written.
+ */
+export function saveFirstRun(opts: ConfigOptions = {}): boolean {
+  if (!isFirstRun(opts)) return false;
+  const { file } = where(opts);
+  const text = JSON.stringify({ branches: firstChoice(opts) }, null, 2) + '\n';
+  try {
+    // A link to a finished file fails when the name is taken, and nobody ever reads half a file.
+    viaTemp(file, text, (tmp) => linkSync(tmp, file));
+    return true;
+  } catch (e) {
+    const { code, syscall } = e as NodeJS.ErrnoException;
+    if (syscall !== 'link') throw e;
+    if (code === 'EEXIST') return false;
+  }
+  // No links on this file system. Look again, then rename: only a config saved in this very moment could be lost.
+  if (!isFirstRun(opts)) return false;
+  writeAtomic(file, text);
+  return true;
+}
+
 function writeAtomic(file: string, text: string): void {
+  viaTemp(file, text, (tmp) => renameSync(tmp, file));
+}
+
+/** Write `text` to a temp file beside `file`, which `place` then puts there. The temp file goes, whatever happens. */
+function viaTemp(file: string, text: string, place: (tmp: string) => void): void {
   const dir = path.dirname(file);
   mkdirSync(dir, { recursive: true });
   const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`);
   try {
     writeFileSync(tmp, text, { mode: 0o600 });
-    renameSync(tmp, file);
-  } catch (e) {
-    rmSync(tmp, { force: true });
-    throw e;
+    place(tmp);
+  } finally {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      // Held open by a virus scanner, say. It harms nothing.
+    }
   }
 }
 
