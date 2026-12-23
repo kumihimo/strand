@@ -136,3 +136,9 @@ test('Linux packages the icon at the sizes the hicolor theme lists', () => {
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [size, size], `${size}x${size}.png is that size`);
   }
 });
+
+test('electron-builder starts with the versions that overrides in package.json give it', async () => {
+  // By a variable, since its own types do not pass our typecheck.
+  const name: string = 'electron-builder';
+  assert.equal(typeof (await import(name)).build, 'function');
+});

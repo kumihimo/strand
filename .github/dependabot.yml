@@ -31,6 +31,10 @@ updates:
       - dependency-name: "electron"
         update-types:
           - "version-update:semver-major"
+      # The overrides in package.json are for version 26: with 27 the one for plist can stop it from starting.
+      - dependency-name: "electron-builder"
+        update-types:
+          - "version-update:semver-major"
 
   - package-ecosystem: "github-actions"
     directory: "/"
