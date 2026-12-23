@@ -35,7 +35,9 @@ type Hooks = { status: (s: Status) => void; ended: () => void; leave: () => void
  *
  * Reconnect: an unexpected close (not 1000, not 1008) retries once after 500 ms; 1013 (the server dropped a
  * slow socket) retries at once. A second failure in a row ends in "lost". Each connection replays the scrollback,
- * so the screen is reset when a socket opens. Keys typed while connecting are held (64 KB) and sent in order on open.
+ * so the screen is reset when a socket opens. A terminal made out of sight connects when it first has a size: replayed
+ * into xterm's own 80 x 24, a full-screen program that already has the pane's size would hear of no change and never
+ * draw again. Keys typed while connecting are held (64 KB) and sent in order on open.
  */
 function attach(el: HTMLElement, tid: string, hooks: Hooks): () => void {
   // The --term-* tokens are set on the host (.termhost) around it, so read them here.
@@ -65,10 +67,13 @@ function attach(el: HTMLElement, tid: string, hooks: Hooks): () => void {
     hooks.leave();
     return false;
   });
+  let fitted = false; // it has had a size on screen
   const refit = () => {
-    // A collapsed drawer can give the host no size. The fit addon would then propose its minimum (2 x 1) and the
-    // terminal would reflow to it and tell the server. Do nothing: the observer fits again when a size comes back.
+    // A collapsed drawer, or the Diff tab over the session, can give the host no size. The fit addon would then propose
+    // its minimum (2 x 1) and the terminal would reflow to it and tell the server. Do nothing: the observer fits again
+    // when a size comes back.
     if (el.clientWidth === 0 || el.clientHeight === 0) return;
+    fitted = true;
     const { viewportY, baseY } = term.buffer.active;
     try {
       fit.fit();
@@ -79,6 +84,8 @@ function attach(el: HTMLElement, tid: string, hooks: Hooks): () => void {
     if (viewportY >= baseY) term.scrollToBottom();
   };
   refit();
+  // Shown later, it leaves the focus where it is by then.
+  const takeFocus = hooks.focus && fitted;
 
   let disposed = false;
   let exited = false;
@@ -103,8 +110,10 @@ function attach(el: HTMLElement, tid: string, hooks: Hooks): () => void {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       if (el.clientWidth === 0 || el.clientHeight === 0) return; // hidden: no fit, no frame
+      const first = !fitted;
       refit();
-      sendSize(false);
+      if (first) open();
+      else sendSize(false);
     }, RESIZE_DEBOUNCE_MS);
   });
   observer.observe(el);
@@ -143,7 +152,7 @@ function attach(el: HTMLElement, tid: string, hooks: Hooks): () => void {
       held = [];
       for (const part of queue) ws.send(encodeInput(part));
       // Focus once, when the pane first opens. A reconnect must not pull focus from a field the user is typing in.
-      if (hooks.focus && !focused) {
+      if (takeFocus && !focused) {
         term.focus();
         // The prompt is at the end, which in a narrow drawer can be below the edge.
         el.parentElement!.scrollIntoView({ block: 'end' });
@@ -179,7 +188,7 @@ function attach(el: HTMLElement, tid: string, hooks: Hooks): () => void {
   };
 
   hooks.status({ kind: 'connecting' });
-  open();
+  if (fitted) open();
 
   return () => {
     disposed = true;

@@ -49,9 +49,16 @@ export const DETAIL_TABS = [
   ['spec', 'Spec'],
   ['activity', 'Activity'],
   ['artefacts', 'Artefacts'],
-  ['diff', 'Diff'],
+  ['files', 'Files'],
 ] as const;
 export type DetailTab = (typeof DETAIL_TABS)[number][0];
+
+/** The tabs of the session's side, in order. */
+export const SESSION_TABS = [
+  ['session', 'Session'],
+  ['diff', 'Diff'],
+] as const;
+export type SessionTab = (typeof SESSION_TABS)[number][0];
 
 /** The tabs that show the bead's text, where Edit sits and the edit form stays open. */
 export const EDIT_TABS: ReadonlySet<string> = new Set<DetailTab>(['story', 'criteria', 'spec']);

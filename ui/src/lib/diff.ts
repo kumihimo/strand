@@ -13,6 +13,9 @@ const STATUS_LABEL: Record<DiffStatus, string> = {
 };
 export const statusLabel = (f: DiffFile): string => STATUS_LABEL[f.status];
 
+/** What else to know about a file at a glance. */
+export const fileTags = (f: DiffFile): string[] => [...(f.binary ? ['binary'] : []), ...(f.tooLarge ? ['too large'] : [])];
+
 /** Why a file has no code under its name, or undefined when it has. */
 export function noCodeReason(f: DiffFile): string | undefined {
   if (f.patch !== undefined) return undefined;
@@ -53,20 +56,68 @@ export function diffTotals(d: ShownDiff): string {
   return `${files}, ${sum('added')} added, ${sum('removed')} removed`;
 }
 
-/** Changed lines that are drawn before the viewer asks for more. */
-export const OPEN_LINES = 1500;
+/** The files that have code to show. */
+const withCode = (files: readonly DiffFile[]): DiffFile[] => files.filter((f) => f.patch !== undefined);
 
-/** The files that start open: from the top, until they add up to OPEN_LINES. The rest open with a click, so a long diff does not hold up the page. */
-export function openAtFirst(files: readonly DiffFile[], max: number = OPEN_LINES): Set<string> {
-  const open = new Set<string>();
-  let lines = 0;
-  for (const f of files) {
-    if (f.patch === undefined) continue;
-    lines += (f.added ?? 0) + (f.removed ?? 0);
-    if (lines > max && open.size > 0) break;
-    open.add(f.path);
+/** Whether the button for all files collapses them (each is open), expands them, or has nothing to do. */
+export function allFiles(files: readonly DiffFile[], open: ReadonlySet<string>): 'expand' | 'collapse' | undefined {
+  const some = withCode(files);
+  return some.length === 0 ? undefined : some.every((f) => open.has(f.path)) ? 'collapse' : 'expand';
+}
+
+/** The files that are open after that button. */
+export const afterAll = (files: readonly DiffFile[], open: ReadonlySet<string>): ReadonlySet<string> => new Set(allFiles(files, open) === 'expand' ? withCode(files).map((f) => f.path) : []);
+
+/** The set with `item` in it, or without it when it was. */
+export function toggled(set: ReadonlySet<string>, item: string): ReadonlySet<string> {
+  const next = new Set(set);
+  if (!next.delete(item)) next.add(item);
+  return next;
+}
+
+/** The height of a line of code, as `--diffs-line-height` in index.css has it. */
+const LINE = 18;
+/** What @pierre/diffs sets: the height of a row that names a part of the file (`@@`), and the space above and below the code. */
+const PART = 32;
+const PADDING = 16;
+
+/**
+ * About how high the code of a patch will be, in pixels. It keeps the room of a file that is open and not drawn yet,
+ * so what is under it hardly moves when it is.
+ */
+export function codeHeight(patch: string, view: DiffView): number {
+  let [height, added, removed, code] = [0, 0, 0, false];
+  let last = '';
+  const endOfChange = () => {
+    height += LINE * (view === 'split' ? Math.max(added, removed) : added + removed);
+    added = removed = 0;
+  };
+  for (const line of patch.split('\n')) {
+    // A second patch (a type change) has a header of its own.
+    if (line.startsWith('diff --git ')) {
+      endOfChange();
+      if (code) height += PADDING;
+      code = false;
+    }
+    if (line.startsWith('@@ ')) {
+      endOfChange();
+      // A part that starts at the first line has nothing left out before it, and no such row.
+      if (!/^@@ -\d+(,\d+)? \+[01][ ,]/.test(line)) height += PART;
+      code = true;
+      continue;
+    }
+    if (!code || line === '') continue;
+    // "No newline at end of file" is a row on the side of the line before it.
+    if (!line.startsWith('\\')) last = line[0]!;
+    if (last === '+') added += 1;
+    else if (last === '-') removed += 1;
+    else {
+      endOfChange();
+      height += LINE;
+    }
   }
-  return open;
+  endOfChange();
+  return height + PADDING;
 }
 
 export const DIFF_VIEW_KEY = 'strand.diffView';

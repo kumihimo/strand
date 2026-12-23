@@ -20,7 +20,7 @@ import { ROOT, api, fail, launchApp, quitApp, run, sandbox, standIn, stopHost, w
 const WIDE = { width: 1280, height: 800 };
 const SIZES = [WIDE, { width: 1920, height: 1080 }, { width: 640, height: 800 }];
 const VIEWS = ['board', 'epics', 'milestones', 'settings'];
-const TABS = ['Story', 'Spec', 'Activity', 'Artefacts', 'Diff', 'Criteria'];
+const TABS = ['Story', 'Spec', 'Activity', 'Artefacts', 'Files', 'Criteria', 'Diff', 'Session'];
 /** The steps of the mixed order. The same numbers every run, so a failure comes back. */
 const STEPS = 120;
 
@@ -201,8 +201,8 @@ async function pages({ look, tally, page, settle, go, tab, press, size, openChat
       await press('Shrink');
       for (const name of TABS) {
         await tab(name);
-        // These two ask the server first.
-        if (name === 'Artefacts' || name === 'Diff') await page.waitForTimeout(150);
+        // These ask the server first.
+        if (['Artefacts', 'Files', 'Diff'].includes(name)) await page.waitForTimeout(150);
         await settle();
         await look(page, `${where}, ${name}`);
       }

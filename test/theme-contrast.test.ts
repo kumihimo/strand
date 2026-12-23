@@ -173,6 +173,17 @@ for (const [theme, min] of [['light', 4.5], ['dark', 4.5], ['contrast', 7]] as c
   });
 }
 
+test('AT-9 the line counts of a file keep a background their colours can be read on', () => {
+  // A row of the tree turns grey under the pointer and as the current file, which is too close to the green and the red.
+  const source = readFileSync(path.join(UI, 'components', 'DiffTab.tsx'), 'utf8');
+  assert.match(source, /function LineCounts[\s\S]*?<span className="[^"]*\bbg-background\b[^"]*">\s*<span className="text-success">/);
+  for (const [theme, min] of [['light', 4.5], ['dark', 4.5], ['contrast', 7]] as const) {
+    const t = tokens(theme);
+    for (const fg of ['--success', '--destructive']) assert.ok(contrast(oklchToRgb(t[fg]!), oklchToRgb(t['--background']!)) >= min, `${fg} in ${theme}`);
+    for (const bg of ['--background', '--muted', '--secondary', '--card']) assert.ok(contrast(oklchToRgb(t['--muted-foreground']!), oklchToRgb(t[bg]!)) >= min, `a pill on ${bg} in ${theme}`);
+  }
+});
+
 test('AT-5 High contrast has white text on black and full-strength borders', () => {
   const t = tokens('contrast');
   assert.equal(t['--background'], 'oklch(0 0 0)');

@@ -33,6 +33,7 @@
     "test:progress": "npm run build:ui && node scripts/e2e/progress.ts",
     "test:resize": "npm run build:ui && node scripts/e2e/resize.ts",
     "test:sort": "npm run build:ui && node scripts/e2e/sort.ts",
+    "test:files": "npm run build:ui && node scripts/e2e/files.ts",
     "test:tree": "npm run build:ui && node scripts/e2e/tree.ts",
     "test:worktree": "npm run build:ui && node scripts/e2e/worktree.ts",
     "test:window": "npm run build:ui && node scripts/e2e/window.ts",

@@ -128,6 +128,12 @@ export function App() {
     setFront('drawer');
     expandPanel();
   }, [expandPanel]);
+  const [sessionAsked, setSessionAsked] = useState(0);
+  /** Its session is wanted, not only the drawer: the Session tab shows too. */
+  const showSession = useCallback(() => {
+    expandForSession();
+    setSessionAsked((n) => n + 1);
+  }, [expandForSession]);
   useEffect(() => {
     if (route.beadId) setFront('drawer');
   }, [route.beadId]);
@@ -141,12 +147,12 @@ export function App() {
   // The panel is expanded before focus is sent: a collapsed panel is inert.
   const openSession = useCallback(
     (beadId: string) => {
-      expandForSession();
+      showSession();
       openBead(beadId);
       stopFocus.current?.();
       stopFocus.current = focusTerminalOf(beadId, () => sessionsBtn.current?.focus());
     },
-    [expandForSession],
+    [showSession],
   );
 
   // The drawer closed: focus goes to the bead's row on the page, else to the page. Not when something else took it.
@@ -304,7 +310,7 @@ export function App() {
               <div className={['pagecol', ...(route.beadId ? ['drawer', ...layoutClasses(shownDrawers, true)] : [])].join(' ')}>
                 <main ref={page} tabIndex={-1} className={cn('focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring', route.view === 'board' && (route.beadId ? 'boardview' : 'boardview nosel'))}>
                   {route.view === 'board' && (
-                    <Board selected={route.beadId} onError={onError} terminals={terminals} onTerminalsChanged={refreshTerminals} onTerminalStarted={terminalStarted} onExpandForSession={expandForSession} />
+                    <Board selected={route.beadId} onError={onError} terminals={terminals} onTerminalsChanged={refreshTerminals} onTerminalStarted={terminalStarted} onExpandForSession={showSession} />
                   )}
                   {route.view === 'epics' && <EpicsView selected={route.epicId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} onDirty={setPageDirty} onWarning={setWarning} onNew={(from) => open('epic', from)} />}
                   {route.view === 'milestones' && <MilestonesView selected={route.milestoneId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} onDirty={setPageDirty} onWarning={setWarning} onNew={(from) => open('milestone', from)} />}
@@ -320,7 +326,8 @@ export function App() {
                     onTerminalStarted={terminalStarted}
                     drawers={shownDrawers}
                     onToggleDrawer={(which) => (drawerBar && which === 'panel' ? expandForSession() : toggleDrawer(which))}
-                    onExpandForSession={expandForSession}
+                    onExpandForSession={showSession}
+                    sessionAsked={sessionAsked}
                     liveChats={chatsLive}
                     onEditDirty={setEditDirty}
                     onChanged={notifyChanged}

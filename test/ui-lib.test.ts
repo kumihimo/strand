@@ -79,15 +79,15 @@ test('tabLeavesDraft: leaving Story, Criteria or Spec for another tab with an un
   for (const from of ['story', 'criteria', 'spec']) {
     assert.equal(tabLeavesDraft(true, from, 'activity'), true);
     assert.equal(tabLeavesDraft(true, from, 'artefacts'), true);
-    assert.equal(tabLeavesDraft(true, from, 'diff'), true);
+    assert.equal(tabLeavesDraft(true, from, 'files'), true);
     for (const to of ['story', 'criteria', 'spec']) assert.equal(tabLeavesDraft(true, from, to), false);
     assert.equal(tabLeavesDraft(false, from, 'activity'), false);
   }
   assert.equal(tabLeavesDraft(true, 'activity', 'spec'), false);
 });
 
-test('DETAIL_TABS: Story, Criteria, Spec, Activity, Artefacts, Diff; Edit shows on the first three', () => {
-  assert.deepEqual(DETAIL_TABS.map(([, label]) => label), ['Story', 'Criteria', 'Spec', 'Activity', 'Artefacts', 'Diff']);
+test('DETAIL_TABS: Story, Criteria, Spec, Activity, Artefacts, Files; Edit shows on the first three', () => {
+  assert.deepEqual(DETAIL_TABS.map(([, label]) => label), ['Story', 'Criteria', 'Spec', 'Activity', 'Artefacts', 'Files']);
   assert.deepEqual(DETAIL_TABS.filter(([k]) => EDIT_TABS.has(k)).map(([k]) => k), ['story', 'criteria', 'spec']);
 });
 

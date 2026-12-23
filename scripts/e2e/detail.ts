@@ -59,7 +59,7 @@ function overflowing(page: Page): Promise<string[]> {
       const y = cs.overflowY;
       if ((y === 'auto' || y === 'scroll') && el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 1) {
         // The places allowed to scroll go by name: the board, the tab body and the terminal's own scrollback.
-        scrolling.push(el.closest('.termhost') ? 'terminal' : el.classList.contains('board') ? 'board' : el.classList.contains('dbody') ? 'tab body' : name(el));
+        scrolling.push(el.closest('.termhost') ? 'terminal' : el.classList.contains('board') ? 'board' : el.classList.contains('dbody') ? 'tab body' : el.classList.contains('sessiontab') ? 'session tab' : el.classList.contains('difftab') ? 'diff tab' : name(el));
       }
     }
     return [...new Set(scrolling)];
@@ -89,7 +89,7 @@ async function openBead(page: Page, id: string): Promise<void> {
 }
 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
-const panel = (page: Page) => page.locator('[role="tabpanel"][data-state="active"]');
+const panel = (page: Page) => page.locator('.left [role="tabpanel"][data-state="active"]');
 
 /** Each drawn file: its name, status, counts and lines, read from the renderer's shadow root. */
 function diffFiles(page: Page) {
@@ -109,7 +109,7 @@ function diffFiles(page: Page) {
   );
 }
 
-/** The Diff tab: a bead with no branch, a seeded branch, uncommitted changes, unified and split, and the three themes. */
+/** The Diff tab beside the session (files.ts has the rest of it): a bead with no branch, a seeded branch, uncommitted changes, unified and split, and the three themes. */
 async function checkDiff(page: Page, resize: (width: number) => Promise<void>, o: { noBranch: string; withBranch: string; repo: string }): Promise<void> {
   const foreign: string[] = [];
   const own = new URL(page.url()).origin;
@@ -128,13 +128,16 @@ async function checkDiff(page: Page, resize: (width: number) => Promise<void>, o
     );
 
   await openBead(page, o.noBranch);
+  const beside = page.locator('.difftab');
+  const everyFile = () => page.getByRole('button', { name: 'Expand all', exact: true }).click({ timeout: 20_000 });
   await tab(page, 'Diff').click();
-  await panel(page).getByText('This bead has no branch yet.').waitFor({ timeout: 20_000 });
-  if (await panel(page).getByRole('alert').count()) fail('a bead with no branch shows an error');
+  await beside.getByText('This bead has no branch yet.').waitFor({ timeout: 20_000 });
+  if (await beside.getByRole('alert').count()) fail('a bead with no branch shows an error');
   console.log('Diff AT-6: a bead with no branch says so');
 
   await openBead(page, o.withBranch);
   await tab(page, 'Diff').click();
+  await everyFile();
   await drawn('src/orders.ts');
   const files = await diffFiles(page);
   const heads = files.map((f) => f.head);
@@ -155,7 +158,8 @@ async function checkDiff(page: Page, resize: (width: number) => Promise<void>, o
   // Text from the repo is text: a file that is all markup draws no element and runs nothing.
   writeFileSync(path.join(o.repo, 'evil <b>.html'), '<img src=x onerror="window.__strandE2E = 1"><script>window.__strandE2E = 1</script>\n</pre></template><img src=y onerror="window.__strandE2E = 1">\n');
   await page.getByRole('radio', { name: 'Uncommitted', exact: true }).click();
-  await panel(page).getByText(/Other beads worked on in this folder share them/).waitFor({ timeout: 20_000 });
+  await beside.getByText(/Other beads worked on in this folder share them/).waitFor({ timeout: 20_000 });
+  await everyFile();
   await drawn('evil <b>.html');
   await page.waitForTimeout(500);
   const mine = await diffFiles(page);
@@ -172,6 +176,7 @@ async function checkDiff(page: Page, resize: (width: number) => Promise<void>, o
     await page.reload();
     await openBead(page, o.withBranch);
     await tab(page, 'Diff').click();
+    await everyFile();
     await drawn('src/orders.ts');
     const c = await page.evaluate(() => {
       const root = document.querySelector('[data-diff-file="src/orders.ts"] diffs-container')!.shadowRoot!;
@@ -253,7 +258,7 @@ async function main(): Promise<void> {
     // AT-5: the tabs, their content and Edit.
     await openBead(page, specify);
     const names = await page.getByRole('tablist', { name: 'Bead' }).getByRole('tab').allInnerTexts();
-    if (names.join('|') !== 'Story|Criteria|Spec|Activity|Artefacts|Diff') fail(`tabs read ${names.join('|')}`);
+    if (names.join('|') !== 'Story|Criteria|Spec|Activity|Artefacts|Files') fail(`tabs read ${names.join('|')}`);
     const edit = page.getByRole('button', { name: 'Edit', exact: true });
     for (const t of ['Story', 'Criteria', 'Spec']) {
       await tab(page, t).click();
@@ -265,7 +270,7 @@ async function main(): Promise<void> {
     if (!(await panel(page).getByText('Spec · gwt').isVisible())) fail('the Spec tab does not name its format');
     await tab(page, 'Activity').click();
     if (await edit.isVisible()) fail('Edit shows on Activity');
-    console.log('AT-5: tabs Story|Criteria|Spec|Activity|Artefacts|Diff; Edit on the first three; Approve spec on Criteria');
+    console.log('AT-5: tabs Story|Criteria|Spec|Activity|Artefacts|Files; Edit on the first three; Approve spec on Criteria');
 
     // AT-5: Edit opens the edit sheet over the tab, which stays as it is behind it.
     for (const t of ['Story', 'Spec']) {
@@ -273,7 +278,7 @@ async function main(): Promise<void> {
       await edit.click();
       await page.locator('#eb-title').waitFor({ timeout: 10_000 });
       // The modal sheet hides the page from the accessibility tree, so the tab is found by CSS here.
-      if ((await page.locator('[role="tab"][aria-selected="true"]').textContent()) !== t) fail(`opening Edit left ${t}`);
+      if ((await page.locator('.left [role="tab"][aria-selected="true"]').textContent()) !== t) fail(`opening Edit left ${t}`);
       if (!(await panel(page).textContent())?.includes(t === 'Story' ? 'Why' : 'Spec · gwt')) fail(`the ${t} tab emptied behind the edit sheet`);
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await page.locator('#eb-title').waitFor({ state: 'detached', timeout: 10_000 });
@@ -282,38 +287,38 @@ async function main(): Promise<void> {
     await tab(page, 'Story').click();
     console.log('AT-5: Edit opens the sheet from Story and Spec, with the tab kept behind it');
 
-    // An unsaved edit asks before the Diff tab takes the form away. The sheet covers the page, so the press is sent to the tab.
+    // An unsaved edit asks before the Files tab takes the form away. The sheet covers the page, so the press is sent to the tab.
     await edit.click();
     const title = page.locator('#eb-title');
     const was = await title.inputValue();
     await title.fill(`${was} changed`);
-    await page.locator('[role="tab"]', { hasText: 'Diff' }).dispatchEvent('mousedown', { button: 0 });
+    await page.locator('[role="tab"]', { hasText: 'Files' }).dispatchEvent('mousedown', { button: 0 });
     await until('the question', 5_000, () => dialogs.length || undefined);
     await page.waitForTimeout(300);
     const asked = dialogs.splice(0).join('|');
-    if (asked !== wordsOf(LEAVE_DRAFT)) fail(`switching to Diff with an unsaved draft asked ${JSON.stringify(asked)}`);
-    if ((await page.locator('[role="tab"][aria-selected="true"]').textContent()) !== 'Story' || (await title.inputValue()) !== `${was} changed`) fail('refusing to leave did not keep the draft');
+    if (asked !== wordsOf(LEAVE_DRAFT)) fail(`switching to Files with an unsaved draft asked ${JSON.stringify(asked)}`);
+    if ((await page.locator('.left [role="tab"][aria-selected="true"]').textContent()) !== 'Story' || (await title.inputValue()) !== `${was} changed`) fail('refusing to leave did not keep the draft');
     await title.fill(was);
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await title.waitFor({ state: 'detached', timeout: 10_000 });
-    // The same by a real press, with a change request: No stays on the tab with the focus, Yes goes on to Diff with it.
+    // The same by a real press, with a change request: No stays on the tab with the focus, Yes goes on to Files with it.
     const onTab = () => page.evaluate(() => (document.activeElement?.matches('[role="tab"][aria-selected="true"]') ? document.activeElement.textContent : `not the tab in use: ${document.activeElement?.outerHTML.slice(0, 80)}`));
     await tab(page, 'Criteria').click();
     await page.getByRole('button', { name: 'Request changes', exact: true }).click();
     const note = page.getByLabel('Change request note');
     await note.fill('Half a thought');
-    for (const [yes, want] of [[false, 'Criteria'], [true, 'Diff']] as const) {
+    for (const [yes, want] of [[false, 'Criteria'], [true, 'Files']] as const) {
       leave = yes;
-      await tab(page, 'Diff').click();
+      await tab(page, 'Files').click();
       await until('the question', 5_000, () => dialogs.length || undefined);
       await page.waitForTimeout(500);
       const got = [await onTab(), dialogs.splice(0).length];
-      if (got.join() !== [want, 1].join()) fail(`Diff with a change request, ${yes ? 'Yes' : 'No'}: focus and questions are ${got.join()}, not ${want},1`);
+      if (got.join() !== [want, 1].join()) fail(`Files with a change request, ${yes ? 'Yes' : 'No'}: focus and questions are ${got.join()}, not ${want},1`);
       if (!yes && (await note.inputValue()) !== 'Half a thought') fail('No lost the change request');
     }
     leave = false;
     await tab(page, 'Story').click();
-    console.log('Diff AT-1: switching to Diff with an unsaved draft asks first, once, and the focus is on the tab in use after it');
+    console.log('Diff AT-1: switching to Files with an unsaved draft asks first, once, and the focus is on the tab in use after it');
 
     // AT-6: the story renders as Markdown.
     const story = panel(page);
@@ -417,7 +422,7 @@ async function main(): Promise<void> {
           }
           await page.waitForTimeout(250);
           const what = `${width}x${height}, drawer ${drawerKey}, chat ${chatKey}`;
-          await expectOnly(page, what, /^(board|tab body|terminal|div\.left\..*|div\.pbody.*|aside\.session\..*)$/);
+          await expectOnly(page, what, /^(board|tab body|terminal|div\.left\..*|div\.pbody.*|session tab|diff tab)$/);
           const sideways = await page.evaluate(() => [...document.querySelectorAll('main, .pagecol, .approw, .detail, .left, .session')].filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'hidden').map((el) => el.className || el.tagName));
           if (sideways.length) fail(`${what}: ${sideways.join(', ')} scrolls sideways`);
         }

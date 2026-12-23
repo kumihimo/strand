@@ -132,6 +132,7 @@ function rules(): string[] {
   }
   const left = document.querySelector('.detail .left');
   if (!modal && left && seen(left)) for (const e of left.querySelectorAll('[role="tab"], .tabbar button')) if (seen(e) && box(e).right > box(left).right + 1) out.push(`${name(e)}: under the session`);
+  for (const e of document.querySelectorAll('.session [role="tab"], .diffbar button')) if (seen(e) && box(e).right > box(e.closest('.session')!).right + 1) out.push(`${name(e)}: cut off by the session's side`);
   const sessions = document.querySelector('.sessbtn');
   if (sessions && !texts(sessions).some((t) => /^Sessions\b/.test(t.text))) out.push('the Sessions button does not say Sessions');
   return out;
@@ -173,7 +174,7 @@ async function between(page: Page, name: string): Promise<void> {
     await page.waitForTimeout(500);
     note(`${name} ${size}`, await measured(page));
     if (process.env.STRAND_E2E_SHOTS) await page.screenshot({ path: path.join(process.env.STRAND_E2E_SHOTS, `${name}-${size}-light.png`) });
-    for (const tab of ['Criteria', 'Spec', 'Activity', 'Artefacts', 'Diff', 'Story']) {
+    for (const tab of ['Criteria', 'Spec', 'Activity', 'Artefacts', 'Files', 'Diff', 'Session', 'Story']) {
       const t = page.getByRole('tab', { name: tab, exact: true });
       await t.click({ timeout: 2_000 }).catch(() => undefined);
       if ((await t.getAttribute('aria-selected')) !== 'true') note(`${name} ${size}`, [`a click on ${tab} does not reach it`]);
@@ -380,13 +381,14 @@ async function main(): Promise<void> {
     // The drawer: every tab, on the page with the most controls.
     await go(`#/board?bead=${specify}`);
     const seenAt = new Set<string>();
-    for (const tab of ['Story', 'Criteria', 'Spec', 'Activity', 'Artefacts', 'Diff']) {
+    for (const tab of ['Story', 'Criteria', 'Spec', 'Activity', 'Artefacts', 'Files', 'Diff']) {
       await page.getByRole('tab', { name: tab, exact: true }).click();
-      await page.waitForTimeout(tab === 'Diff' ? 1000 : 200);
+      await page.waitForTimeout(tab === 'Files' || tab === 'Diff' ? 1000 : 200);
       seenAt.add(`${await at(page, 'Relations')} ${await at(page, 'Actions')}`);
       await look(page, `drawer-${tab.toLowerCase()}`);
     }
     if (seenAt.size !== 1) note('drawer', [`Relations and Actions move between the tabs: ${[...seenAt].join(' | ')}`]);
+    await page.getByRole('tab', { name: 'Session', exact: true }).click();
     await page.getByRole('tab', { name: 'Criteria', exact: true }).click();
     await button('Request changes').click();
     await look(page, 'drawer-request-changes');
@@ -542,7 +544,7 @@ async function main(): Promise<void> {
         const what = `all-pinned-${width}-${key}`;
         note(what, await measured(page));
         if (process.env.STRAND_E2E_SHOTS) await page.screenshot({ path: path.join(process.env.STRAND_E2E_SHOTS, `${what}.png`) });
-        for (const tab of ['Criteria', 'Diff', 'Story']) {
+        for (const tab of ['Criteria', 'Files', 'Diff', 'Session', 'Story']) {
           const t = page.getByRole('tab', { name: tab, exact: true });
           await t.click({ timeout: 2_000 }).catch(() => undefined);
           if ((await t.getAttribute('aria-selected')) !== 'true') note(what, [`a click on ${tab} does not reach it`]);

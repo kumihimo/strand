@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { DiffFile } from '../src/core/diff.ts';
-import { diffNotes, diffTotals, noCodeReason, openAtFirst, parseDiffView, statusLabel, type ShownDiff } from '../ui/src/lib/diff.ts';
+import { diffNotes, diffTotals, noCodeReason, afterAll, allFiles, codeHeight, parseDiffView, statusLabel, toggled, type ShownDiff } from '../ui/src/lib/diff.ts';
 
 const file = (path: string, over: Partial<DiffFile> = {}): DiffFile => ({ path, status: 'modified', added: 1, removed: 1, patch: 'p', ...over });
 const diff = (over: Partial<ShownDiff> = {}): ShownDiff => ({ state: 'diff', repo: 'app', files: [file('a')], total: 1, ...over });
@@ -44,10 +44,29 @@ test('AT-4 the totals add up every file', () => {
   assert.equal(diffTotals(diff({ files: [file('a', { added: 3 }), file('b', { added: undefined, removed: undefined, binary: true })], total: 2 })), '2 files, 3 added, 1 removed');
 });
 
-test('files start open from the top until the line budget, the first one always', () => {
-  const files = [file('a', { added: 30 }), file('bin', { patch: undefined }), file('b', { added: 30 }), file('c', { added: 60 }), file('d')];
-  assert.deepEqual([...openAtFirst(files, 70)], ['a', 'b']);
-  assert.deepEqual([...openAtFirst(files, 5)], ['a']);
+test('AT-2 no file is open at first, and one button expands or collapses all that have code', () => {
+  const files = [file('a'), file('bin', { patch: undefined, binary: true }), file('b')];
+  const none: ReadonlySet<string> = new Set();
+  assert.equal(allFiles(files, none), 'expand');
+  assert.deepEqual([...afterAll(files, none)], ['a', 'b']);
+  assert.equal(allFiles(files, new Set(['a'])), 'expand');
+  assert.equal(allFiles(files, new Set(['a', 'b', 'gone'])), 'collapse');
+  assert.deepEqual([...afterAll(files, new Set(['a', 'b']))], []);
+  assert.equal(allFiles([files[1]!], none), undefined);
+  assert.deepEqual([[...toggled(none, 'a')], [...toggled(new Set(['a', 'b']), 'a')]], [['a'], ['b']]);
+});
+
+test('the room kept for code counts its rows: side by side, a change is as high as its longer side', () => {
+  const patch = 'diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,3 +1,4 @@\n same\n-old\n+new\n+more\n same\n\\ No newline at end of file\n';
+  assert.deepEqual([codeHeight(patch, 'unified'), codeHeight(patch, 'split')], [16 + 6 * 18, 16 + 5 * 18]);
+  // The row that names a part of the file, for each but one that starts the file, and one for a last line with no end.
+  const parts = '@@ -1,2 +1,2 @@\n same\n-old\n+new\n@@ -40,2 +40,2 @@ name\n same\n-old\n\\ No newline at end of file\n+new\n';
+  assert.deepEqual([codeHeight(parts, 'unified'), codeHeight(parts, 'split')], [16 + 32 + 7 * 18, 16 + 32 + 5 * 18]);
+  // Two patches in one, for a type change.
+  const gone = 'diff --git a/a b/a\n@@ -1 +0,0 @@\n-x\n';
+  assert.equal(codeHeight(gone + gone, 'unified'), 2 * (16 + 18));
+  // A line that starts with -- or ++ is code once the header is over.
+  assert.equal(codeHeight('--- a/a\n+++ b/a\n@@ -1 +0,0 @@\n--- x\n', 'unified'), 16 + 18);
 });
 
 test('the view is unified unless split was chosen', () => {

@@ -10,7 +10,7 @@ main { flex: 1; overflow: auto; padding: 14px 16px; }
 /* All that scroll here are positioned. What is placed in them (a screen reader's words, sr-only, are absolute) then
    scrolls and is cut with them. Else it is placed against the document, and a long text makes that longer than the
    window: a blank strip under the app. The drawer is positioned to stay over the page in a window too short for both. */
-main, .board, .detail, .pbody, .left, .dbody, .session { position: relative; }
+main, .board, .detail, .pbody, .left, .dbody, .session, .sessiontab, .difftab { position: relative; }
 
 /* Title bar on top, then the sidebar (VS Code style, collapsed to icons by default) beside the page. The sidebar
    is fixed below the title bar, so the title bar has a set height (--header-height). */
@@ -119,13 +119,20 @@ main > section > .vtools { margin-bottom: 12px; padding: 6px 10px; }
 .tabbar { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 0 14px; }
 .dbody { padding: 6px 14px; overflow: auto; flex: 1 1 60px; min-height: 60px; }
 
-/* session pane and terminal: the controls keep their height and the terminal takes the rest, so the pane does not
-   scroll (it can only when the drawer is too short for the terminal's minimum) */
-.session { display: flex; flex-direction: column; padding: 12px 14px; overflow: auto; min-height: 0; }
-.session > *, .chatbody > * { flex: none; }
+/* session pane and terminal: the tabs and the controls keep their height and the terminal takes the rest, so the pane
+   does not scroll (it can only when the drawer is too short for the terminal's minimum) */
+.session { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.sessiontabs { position: relative; z-index: 1; flex: none; display: flex; padding: 0 14px; }
+.sessiontab { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; padding: 8px 14px 12px; overflow: auto; }
+/* The tab that is not in use stays mounted with no size: the terminal then keeps its own, and is fitted when it shows again. */
+:is(.sessiontab, .difftab)[data-state="inactive"] { display: none; }
+.sessiontab > *, .chatbody > * { flex: none; }
 .chatbody { display: contents; }
 .chatbar .chatbody { display: none; }
-.session > .termwrap, .chatbody > .termwrap { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+.sessiontab > .termwrap, .chatbody > .termwrap { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+/* The files scroll under their bar. A drawer too short for both scrolls the bar too. */
+.difftab { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden auto; }
+.diffbar { flex: none; padding: 6px 14px 0; }
 .termhost { display: flex; flex-direction: column; flex: 1 1 0; min-height: 120px; padding: 6px; overflow: hidden; }
 .termfit { flex: 1 1 0; min-height: 0; }
 /* In a folded drawer the terminal has no height, so it keeps its rows and is fitted when it shows again. */
@@ -153,7 +160,11 @@ main:has(.treecanvas) { container-type: size; }
   .board { grid-template-columns: repeat(7, minmax(170px, 1fr)); }
   /* one column: the drawer's body scrolls through the details, then the session */
   .pbody, .pbody.dcol { grid-template-columns: minmax(0, 1fr); grid-template-rows: max-content max-content; overflow: auto; }
-  .pbody:not(.dcol) > .session { overflow: visible; }
+  .pbody:not(.dcol) > .session, .pbody:not(.dcol) :is(.sessiontab, .difftab, .difftab > .dbody) { flex: none; overflow: visible; }
+  /* a tab of the details is as high as what it holds, up to most of the window, so the session is not far below a long one */
+  .pbody:not(.dcol) .left .dbody { flex: none; max-height: 60vh; }
+  /* the tabs stay in reach while the drawer scrolls through a long diff */
+  .pbody:not(.dcol) .sessiontabs { position: sticky; top: 0; }
   .pbody:not(.dcol) .termwrap { flex: none; }
   /* a collapsed details drawer is a one-line bar above the terminal */
   .pbody.dcol .strip { flex-direction: row; padding: 4px 14px; justify-content: flex-start; }

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { cn } from 'cn';
 import { createPortal } from 'react-dom';
 import type { BeadCard, BeadDetail as Detail } from '../../../src/cockpit/model.ts';
@@ -9,11 +9,13 @@ import { useDirty } from '../useDirty.ts';
 import { Artefacts } from '../components/Artefacts.tsx';
 import { BeadActions } from '../components/BeadActions.tsx';
 import { BeadHover } from '../components/BeadHover.tsx';
+import { FilesTab } from '../components/FilesTab.tsx';
 import { ContainerActions } from '../components/ContainerActions.tsx';
 import { DataTable } from '../components/DataTable.tsx';
 import { DiffTab } from '../components/DiffTab.tsx';
 import { CopyCommand } from '../components/CopyCommand.tsx';
 import { CopyId } from '../components/CopyId.tsx';
+import { useDiff, type DiffState } from '../useDiff.ts';
 import { usePreparing } from '../usePreparing.ts';
 import { useStopTerminal } from '../useStopTerminal.ts';
 import { TerminalBoundary } from '../components/TerminalBoundary.tsx';
@@ -48,7 +50,7 @@ import { changedText,
   requestChangesProblem,
 } from '../lib/detail.ts';
 import { isContainer } from '../lib/containers.ts';
-import { CHOICE } from '../lib/look.ts';
+import { CHOICE, TAB } from '../lib/look.ts';
 import { dueText } from '../lib/milestones.ts';
 import { localMinute } from '../lib/date.ts';
 import { stageLabel } from '../lib/format.ts';
@@ -56,7 +58,7 @@ import { COMMENT_TABLE, SESSION_TABLE, sessionState, sortTable } from '../lib/ta
 import type { Drawer, Drawers } from '../lib/drawer.ts';
 import { firstEnabled, liveBeadIds, liveElsewhere, sessionButtons, terminalsOf } from '../lib/terminal.ts';
 import { dropVerdict } from '../lib/views.ts';
-import { DETAIL_TABS, EDIT_TABS, LEAVE_DRAFT, milestoneHref, tabLeavesDraft, type DetailTab } from '../lib/route.ts';
+import { DETAIL_TABS, EDIT_TABS, LEAVE_DRAFT, SESSION_TABS, milestoneHref, tabLeavesDraft, type DetailTab, type SessionTab } from '../lib/route.ts';
 import { ChevronRightIcon, FlagIcon, PlusIcon, XIcon } from 'lucide-react';
 import { closeBead, dropBead, isDeleted, useCurrentRoute } from '../useRoute.ts';
 import { messageOf } from '../lib/errors.ts';
@@ -85,6 +87,8 @@ type P = {
   drawers: Drawers;
   onToggleDrawer: (which: Drawer) => void;
   onExpandForSession: () => void;
+  /** A new number each time a session is started or asked for: the Session tab shows. */
+  sessionAsked: number;
   /** The edit form holds unsaved changes: App guards route changes and closing the window. */
   onEditDirty: (dirty: boolean) => void;
   /** The epics and milestones whose manager chat is live. */
@@ -101,7 +105,7 @@ type P = {
  * The bead in the drawer: its detail, session and terminal. App mounts one under the page and keeps it across pages, so
  * the terminal keeps its socket and scrollback.
  */
-export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, onToggleDrawer, onExpandForSession, liveChats, onEditDirty, onChanged, onWarning, afterDelete, onError }: P) {
+export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, onToggleDrawer, onExpandForSession, sessionAsked, liveChats, onEditDirty, onChanged, onWarning, afterDelete, onError }: P) {
   const route = useCurrentRoute();
   const [failed, setFailed] = useState<string>();
   // Unsaved text: a draft in the edit form or a change request (told by BeadText), or a comment. The comment is kept
@@ -157,14 +161,25 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
   // Any write, on the page above too. A bead just deleted has nothing to read.
   useOnChanged(useCallback(() => void (isDeleted(id) || reload()), [id, reload]));
   const [tab, setTab] = useState<DetailTab>('story');
+  // Session or Diff, until another bead is shown: each opens on its session, this one too when it comes back.
+  const [beside, setBeside] = useState<{ id: string; tab: SessionTab }>({ id, tab: 'session' });
+  if (beside.id !== id) setBeside({ id, tab: 'session' });
+  const sessionTab = beside.id === id ? beside.tab : 'session';
+  useEffect(() => setBeside((b) => ({ ...b, tab: 'session' })), [sessionAsked]);
+  const diff = useDiff(id, data?.id === id && !drawers.panel && (sessionTab === 'diff' || (tab === 'files' && !drawers.details)));
   // Leaving Story, Criteria and Spec unmounts the edit form and the change request: unsaved text asks first, as a route change does.
   const switchTab = (next: DetailTab) => {
-    if (!tabLeavesDraft(dirty, tab, next)) return setTab(next);
+    const go = () => {
+      // Read again, also when the Diff tab has them on screen.
+      if (next === 'files') diff.read();
+      setTab(next);
+    };
+    if (!tabLeavesDraft(dirty, tab, next)) return go();
     // The tab in use has the focus while it is asked: the one pressed would ask again as it gets it.
     const inUse = () => section.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
     void ask(LEAVE_DRAFT, inUse).then((yes) => {
       if (!yes) return;
-      setTab(next);
+      go();
       requestAnimationFrame(() => inUse()?.focus());
     });
   };
@@ -266,7 +281,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
           <div className="tabbar border-b">
             <TabsList variant="line" aria-label="Bead" className="max-w-full flex-wrap justify-start py-0 group-data-horizontal/tabs:h-auto">
               {DETAIL_TABS.map(([k, label]) => (
-                <TabsTrigger key={k} value={k} className="h-8 flex-none px-2 text-xs">{label}</TabsTrigger>
+                <TabsTrigger key={k} value={k} className={TAB}>{label}</TabsTrigger>
               ))}
             </TabsList>
             <span className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
@@ -288,8 +303,8 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
           <TabsContent value="artefacts" className="dbody">
             <Artefacts key={id} beadId={id} artefacts={data.artefacts} onError={onError} />
           </TabsContent>
-          <TabsContent value="diff" className="dbody">
-            <DiffTab key={id} id={id} />
+          <TabsContent value="files" className="dbody">
+            <FilesTab key={id} diff={diff} onFile={(path) => (diff.show(path), setBeside({ id, tab: 'diff' }))} />
           </TabsContent>
         </Tabs>
       </div>
@@ -297,6 +312,12 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
         key={data.id}
         d={data}
         list={terminals}
+        diff={diff}
+        tab={sessionTab}
+        onTab={(next) => {
+          if (next === 'diff') diff.read();
+          setBeside({ id, tab: next });
+        }}
         onStarted={onTerminalStarted}
         onExpand={onExpandForSession}
         onChanged={onChanged}
@@ -640,15 +661,22 @@ function CommentTable({ comments }: { comments: Detail['comments'] }) {
 
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+/** The session beside the bead's details, with the code of its changes in a second tab. */
 function SessionPane({
   d,
   list,
+  diff,
+  tab,
+  onTab,
   onChanged,
   onStarted,
   onExpand,
 }: {
   d: Detail;
   list: TerminalList | undefined;
+  diff: DiffState;
+  tab: SessionTab;
+  onTab: (tab: SessionTab) => void;
   onChanged: () => void;
   /** Starting a session opens the panel. */
   onExpand: () => void;
@@ -710,6 +738,19 @@ function SessionPane({
       )
       .finally(() => setBusy(false));
   };
+  // In a narrow window the drawer's body scrolls both tabs, so each gets its place back. Side by side each scrolls itself.
+  const places = useRef<Partial<Record<SessionTab, number>>>({});
+  const switchTab = (next: SessionTab) => {
+    places.current[tab] = aside.current!.parentElement!.scrollTop;
+    onTab(next);
+  };
+  useLayoutEffect(() => {
+    const place = places.current[tab];
+    if (place !== undefined) aside.current!.parentElement!.scrollTop = place;
+  }, [tab]);
+  // The diff is drawn when it is first asked for, and then kept behind the session, with what is open in it.
+  const [diffSeen, setDiffSeen] = useState(false);
+  if (tab === 'diff' && !diffSeen) setDiffSeen(true);
   /** What takes the place of Stop and Release: the first button of the row, else Resume. */
   const nextAction = () => aside.current?.querySelector<HTMLElement>('[data-actions] button:not(:disabled)');
   /** Ctrl+Shift+F6 in the terminal: focus goes to the tab list, else Stop, else the first control of the pane. Disabled ones are skipped. */
@@ -722,90 +763,108 @@ function SessionPane({
   };
 
   return (
-    <aside ref={aside} className="session bg-muted text-sm">
-      <h4 className={sectionHead}>Session</h4>
-      {(!known || buttons.fallback !== undefined) && <CopyCommand command={d.command} reason={known ? buttons.fallback : undefined} />}
-      {known && liveElsewhere(d, list.terminals, d.id) && <Notice>The tracker lists a live session for this bead that is not in this cockpit.</Notice>}
-      {(d.stage === 'specify' || (known && available)) && (
-        <div className={actions} data-actions>
-          {buttons.specify && (
-            <Button type="button" disabled={busy} onClick={() => begin({ mode: 'specify' })}>Start specifying</Button>
-          )}
-          {buttons.start && (
-            <Button type="button" variant={buttons.specify ? 'outline' : 'default'} disabled={busy} onClick={() => begin({ mode: 'work' })}>
-              Start session
-            </Button>
-          )}
-          {buttons.stop && (
-            <Button ref={stopBtn} type="button" variant="outline" disabled={stopper.busy} onClick={(e) => (keepFocus(e.currentTarget, nextAction), stopper.stop(buttons.stop!))}>
-              {stopper.busy ? 'Stopping…' : 'Stop'}
-            </Button>
-          )}
-          {d.stage === 'specify' && (
-            <Button type="button" variant="outline" disabled={busy || releasing || !known || !releaseVerdict.ok} onClick={(e) => (keepFocus(e.currentTarget, nextAction), doRelease())}>
-              {releasing ? 'Releasing…' : 'Release'}
-            </Button>
-          )}
-          {preparing && (
-            <span className="text-muted-foreground" role="status">
-              Preparing sessions…
-            </span>
-          )}
-          {stopper.note && (
-            <span className="text-warning" role="status">
-              {stopper.note}
-            </span>
-          )}
-          {d.stage === 'specify' && (!known ? <span className="text-muted-foreground">Checking…</span> : !releaseVerdict.ok && releaseVerdict.reason && <span className="text-muted-foreground">{releaseVerdict.reason}</span>)}
+    <aside ref={aside} aria-label="Session and diff" className="session bg-muted text-sm">
+      <Tabs value={tab} onValueChange={(v) => switchTab(v as SessionTab)} className="min-h-0 flex-1 gap-0">
+        <div className="sessiontabs border-b bg-muted">
+          <TabsList variant="line" aria-label="Session and diff" className="justify-start py-0">
+            {SESSION_TABS.map(([k, label]) => (
+              // A press on Session goes on into a live terminal. The arrow keys only show the tab.
+              <TabsTrigger key={k} value={k} className={TAB} onClick={() => k === 'session' && buttons.stop && aside.current?.querySelector<HTMLElement>('.xterm textarea')?.focus()}>
+                {label}
+                {k === 'session' && d.needsYou && <Pill variant="warning-solid" className="font-semibold">needs you</Pill>}
+              </TabsTrigger>
+            ))}
+          </TabsList>
         </div>
-      )}
-      {/* Outside the row: after a release the bead is in Backlog. */}
-      {releaseError && <Notice kind="error">{releaseError}</Notice>}
-      {releaseWarn && <Notice kind="warning">{releaseWarn}</Notice>}
-      {known && available && (
-        <>
-          {buttons.resume.length > 0 && resumeValue && (
-            <Field orientation="horizontal" className={actions} data-actions>
-              <FieldLabel className="flex-none!" htmlFor={resumeField}>Resume</FieldLabel>
-              <NativeSelect className="min-w-0 max-w-full" id={resumeField} value={resumeValue} onChange={(e) => setResumeId(e.target.value)}>
-                {buttons.resume.map((r) => (
-                  <NativeSelectOption key={r.sessionId} value={r.sessionId}>{r.label}</NativeSelectOption>
-                ))}
-              </NativeSelect>
-              <Button type="button" variant="outline" disabled={busy} onClick={() => begin({ mode: 'resume', sessionId: resumeValue })}>
-                Resume
-              </Button>
-            </Field>
+        {/* Both stay mounted once shown: the terminal keeps its socket, screen and size behind the diff. */}
+        <TabsContent value="session" forceMount tabIndex={-1} className="sessiontab">
+          {(!known || buttons.fallback !== undefined) && <CopyCommand command={d.command} reason={known ? buttons.fallback : undefined} />}
+          {known && liveElsewhere(d, list.terminals, d.id) && <Notice>The tracker lists a live session for this bead that is not in this cockpit.</Notice>}
+          {(d.stage === 'specify' || (known && available)) && (
+            <div className={actions} data-actions>
+              {buttons.specify && (
+                <Button type="button" disabled={busy} onClick={() => begin({ mode: 'specify' })}>Start specifying</Button>
+              )}
+              {buttons.start && (
+                <Button type="button" variant={buttons.specify ? 'outline' : 'default'} disabled={busy} onClick={() => begin({ mode: 'work' })}>
+                  Start session
+                </Button>
+              )}
+              {buttons.stop && (
+                <Button ref={stopBtn} type="button" variant="outline" disabled={stopper.busy} onClick={(e) => (keepFocus(e.currentTarget, nextAction), stopper.stop(buttons.stop!))}>
+                  {stopper.busy ? 'Stopping…' : 'Stop'}
+                </Button>
+              )}
+              {d.stage === 'specify' && (
+                <Button type="button" variant="outline" disabled={busy || releasing || !known || !releaseVerdict.ok} onClick={(e) => (keepFocus(e.currentTarget, nextAction), doRelease())}>
+                  {releasing ? 'Releasing…' : 'Release'}
+                </Button>
+              )}
+              {preparing && (
+                <span className="text-muted-foreground" role="status">
+                  Preparing sessions…
+                </span>
+              )}
+              {stopper.note && (
+                <span className="text-warning" role="status">
+                  {stopper.note}
+                </span>
+              )}
+              {d.stage === 'specify' && (!known ? <span className="text-muted-foreground">Checking…</span> : !releaseVerdict.ok && releaseVerdict.reason && <span className="text-muted-foreground">{releaseVerdict.reason}</span>)}
+            </div>
           )}
-          {problem && <Notice kind="error">{problem}</Notice>}
-          {mine.length > 1 && (
-            <ToggleGroup ref={tabs} type="single" variant="outline" size="sm" className="mb-2 flex-wrap" aria-label="Terminals of this bead" value={active?.id} onValueChange={(v) => v && setPicked(v)}>
-              {mine.map((t) => (
-                <ToggleGroupItem key={t.id} value={t.id} className={CHOICE}>
-                  {t.mode} {timeOf(t.startedAt)}
-                  {t.exited ? ' (ended)' : ''}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
+          {/* Outside the row: after a release the bead is in Backlog. */}
+          {releaseError && <Notice kind="error">{releaseError}</Notice>}
+          {releaseWarn && <Notice kind="warning">{releaseWarn}</Notice>}
+          {known && available && (
+            <>
+              {buttons.resume.length > 0 && resumeValue && (
+                <Field orientation="horizontal" className={actions} data-actions>
+                  <FieldLabel className="flex-none!" htmlFor={resumeField}>Resume</FieldLabel>
+                  <NativeSelect className="min-w-0 max-w-full" id={resumeField} value={resumeValue} onChange={(e) => setResumeId(e.target.value)}>
+                    {buttons.resume.map((r) => (
+                      <NativeSelectOption key={r.sessionId} value={r.sessionId}>{r.label}</NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                  <Button type="button" variant="outline" disabled={busy} onClick={() => begin({ mode: 'resume', sessionId: resumeValue })}>
+                    Resume
+                  </Button>
+                </Field>
+              )}
+              {problem && <Notice kind="error">{problem}</Notice>}
+              {mine.length > 1 && (
+                <ToggleGroup ref={tabs} type="single" variant="outline" size="sm" className="mb-2 flex-wrap" aria-label="Terminals of this bead" value={active?.id} onValueChange={(v) => v && setPicked(v)}>
+                  {mine.map((t) => (
+                    <ToggleGroupItem key={t.id} value={t.id} className={CHOICE}>
+                      {t.mode} {timeOf(t.startedAt)}
+                      {t.exited ? ' (ended)' : ''}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              )}
+              {active ? (
+                <TerminalBoundary command={d.command}>
+                  <Suspense fallback={<Loading>Loading terminal…</Loading>}>
+                    <TerminalPane
+                      key={active.id}
+                      terminalId={active.id}
+                      label={`Terminal for ${d.id}`}
+                      focus={focusId === active.id}
+                      onEnded={onChanged}
+                      onLeave={leaveTerminal}
+                    />
+                  </Suspense>
+                </TerminalBoundary>
+              ) : (
+                <Nothing>No terminal open for this bead.</Nothing>
+              )}
+            </>
           )}
-          {active ? (
-            <TerminalBoundary command={d.command}>
-              <Suspense fallback={<Loading>Loading terminal…</Loading>}>
-                <TerminalPane
-                  key={active.id}
-                  terminalId={active.id}
-                  label={`Terminal for ${d.id}`}
-                  focus={focusId === active.id}
-                  onEnded={onChanged}
-                  onLeave={leaveTerminal}
-                />
-              </Suspense>
-            </TerminalBoundary>
-          ) : (
-            <Nothing>No terminal open for this bead.</Nothing>
-          )}
-        </>
-      )}
+        </TabsContent>
+        <TabsContent value="diff" forceMount tabIndex={-1} className="difftab bg-background">
+          {diffSeen && <DiffTab diff={diff} />}
+        </TabsContent>
+      </Tabs>
     </aside>
   );
 }
