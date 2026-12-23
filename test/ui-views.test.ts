@@ -44,7 +44,7 @@ test('approveCount: the cards whose spec waits for approval', () => {
 });
 
 const epic = (counts: Epic['counts'], n: number, id = 'e-1'): Epic => ({
-  id, title: 'E', priority: 1, subEpics: 0, total: n, counts, children: Array.from({ length: n }, (_, i) => card({ id: `c-${i}` })),
+  id, title: 'E', priority: 1, status: 'open', subEpics: 0, total: n, counts, children: Array.from({ length: n }, (_, i) => card({ id: `c-${i}` })),
 });
 
 test('epicSegments: proportional segments in order, zeros dropped', () => {
@@ -70,6 +70,10 @@ test('selectedEpic: route id when known, else the first epic', () => {
   assert.equal(selectedEpic(list, 'nope')?.id, 'e-1');
   assert.equal(selectedEpic(list, undefined)?.id, 'e-1');
   assert.equal(selectedEpic([], 'e-1'), undefined);
+  assert.equal(selectedEpic(list, undefined, 'e-2')?.id, 'e-2', 'the default stays when another one sorts first');
+  assert.equal(selectedEpic(list, 'nope', 'e-2')?.id, 'e-2');
+  assert.equal(selectedEpic(list, 'e-1', 'e-2')?.id, 'e-1');
+  assert.equal(selectedEpic(list, undefined, 'gone')?.id, 'e-1');
 });
 
 test('type list matches the brief: code, playbooks and epic', () => {
@@ -184,7 +188,7 @@ test('filterRepos: case-insensitive match anywhere in the name; an empty filter 
 });
 
 test('validateNewBead agrees with the server rules in createBead', async () => {
-  const beads = { create: async (x: unknown) => x };
+  const beads = { create: async (x: unknown) => x, listAll: async () => [{ id: filled({}).parent, issue_type: 'epic', status: 'open', labels: [], dependencies: [] }] };
   const server = async (input: object) => {
     try {
       await createBead({ beads } as never, input as never);
@@ -332,7 +336,7 @@ test('the sidebar footer toggle pins a hover-expanded sidebar open, and unpinnin
 
 /* ---------- bead actions: the rules the Actions menu and the server share ---------- */
 
-const facts = (o: Partial<ActionFacts> = {}): ActionFacts => ({ status: 'open', hasBranch: false, hasPr: false, live: false, children: 0, dependents: 0, ...o });
+const facts = (o: Partial<ActionFacts> = {}): ActionFacts => ({ type: 'task', status: 'open', hasBranch: false, hasPr: false, live: false, children: 0, dependents: 0, ...o });
 
 test('deleteVerdict: only a bead nothing points at can be deleted, with the first reason', () => {
   assert.deepEqual(deleteVerdict(facts()), { ok: true });
@@ -342,6 +346,8 @@ test('deleteVerdict: only a bead nothing points at can be deleted, with the firs
   assert.deepEqual(deleteVerdict(facts({ live: true })), { ok: false, reason: 'Stop the session first.' });
   assert.deepEqual(deleteVerdict(facts({ children: 1 })), { ok: false, reason: 'Has 1 child bead.' });
   assert.deepEqual(deleteVerdict(facts({ children: 3 })), { ok: false, reason: 'Has 3 child beads.' });
+  assert.deepEqual(deleteVerdict(facts({ type: 'epic', children: 1 })), { ok: false, reason: 'Has 1 child bead. Move them to another epic or take them out first, closed ones too.' });
+  assert.deepEqual(deleteVerdict(facts({ type: 'epic', chat: true })), { ok: false, reason: 'Stop its manager chat first.' });
   assert.deepEqual(deleteVerdict(facts({ dependents: 1 })), { ok: false, reason: '1 bead depends on it.' });
   assert.deepEqual(deleteVerdict(facts({ dependents: 2 })), { ok: false, reason: '2 beads depend on it.' });
 });

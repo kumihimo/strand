@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PlusIcon } from 'lucide-react';
 import type { Epic } from '../../../src/cockpit/model.ts';
-import { addToQueue, getEpics, getQueue } from '../api.ts';
+import { addToQueue, getEpics, getQueue, placeBeads } from '../api.ts';
 import { cn } from 'cn';
+import { AddBeads } from '../components/AddBeads.tsx';
 import { ChatButton } from '../components/ChatButton.tsx';
+import { ContainerActions } from '../components/ContainerActions.tsx';
+import { useEdit } from '../components/useEdit.tsx';
 import { BeadLink } from '../components/BeadLink.tsx';
 import { DataTable } from '../components/DataTable.tsx';
 import { Loading, Nothing, Notice } from '../components/Notice.tsx';
 import { ShortDate } from '../components/ShortDate.tsx';
 import { ProgressBar } from '../components/ProgressBar.tsx';
 import { Pill, PriorityPill, StatusPill } from '../components/Pill.tsx';
+import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Card } from '../components/ui/card.tsx';
 import { Checkbox } from '../components/ui/checkbox.tsx';
@@ -17,16 +22,19 @@ import { TableCell, TableRow } from '../components/ui/table.tsx';
 import { notifyChanged, useOnChanged } from '../changes.ts';
 import { canSelectChild, selectionNumber, toggleSelection } from '../lib/queue.ts';
 import type { ChatProps } from '../lib/chat.ts';
+import { containerFacts, takenOutText } from '../lib/containers.ts';
+import { keepFocus } from '../keepFocus.ts';
 import { stageLabel } from '../lib/format.ts';
 import { PILL_WRAPS, TITLE_GIVES } from '../lib/look.ts';
-import { epicHref } from '../lib/route.ts';
-import { useCurrentRoute } from '../useRoute.ts';
+import { epicHref, parseRoute, viewHref } from '../lib/route.ts';
+import { dropBead, useCurrentRoute } from '../useRoute.ts';
 import { epicColour } from '../lib/lanes.ts';
 import { DONE_PART, STATE_STRIPS, epicEmptyText, epicProgress } from '../lib/progress.ts';
-import { epicSegments, selectedEpic, type SegmentKey } from '../lib/views.ts';
+import { epicSegments, type SegmentKey } from '../lib/views.ts';
 import { ViewControls } from '../components/ViewControls.tsx';
 import { isFiltering, shownEpics, type SortKey } from '../lib/filter.ts';
 import { EPIC_SORT_KEYS, epicTable } from '../lib/tables.ts';
+import { useStay } from '../useStay.ts';
 import { useStoredView } from '../useStoredView.ts';
 import { useApi } from '../useApi.ts';
 import { usePoll } from '../usePoll.ts';
@@ -65,7 +73,28 @@ function Summary({ epic }: { epic: Epic }) {
   );
 }
 
-export function EpicsView({ selected, onError, liveChats, onOpenChat }: { selected?: string; onError: (e: unknown) => void } & ChatProps) {
+/** Another epic of this page, by its id. */
+function EpicLink({ id, title }: { id: string; title?: string }) {
+  const route = useCurrentRoute();
+  return (
+    <Badge asChild variant="outline" className="h-auto rounded-md bg-background font-mono text-xs hover:border-ring">
+      <a href={epicHref(route, id)} title={title}>{id}</a>
+    </Badge>
+  );
+}
+
+type P = {
+  selected?: string;
+  onError: (e: unknown) => void;
+  /** The Edit form holds unsaved text. */
+  onDirty: (dirty: boolean) => void;
+  /** What a delete did not finish. */
+  onWarning: (text: string | undefined) => void;
+  /** Open New epic; focus comes back to the button. */
+  onNew: (opener: HTMLElement) => void;
+} & ChatProps;
+
+export function EpicsView({ selected, onError, liveChats, onOpenChat, onDirty, onWarning, onNew }: P) {
   const route = useCurrentRoute();
   const { data, reload: reloadEpics } = useApi(getEpics, 'epics', onError);
   const { data: queueState, reload: reloadQueue } = useApi(getQueue, 'queue', onError);
@@ -81,17 +110,29 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: 'status' | 'alert'; text: string }>();
+  const stay = useStay();
+  const newBtn = useRef<HTMLButtonElement>(null);
+  const edit = useEdit({ onSaved: notifyChanged, onDirty, onError, fallback: () => newBtn.current });
   const [stored, setView, clearView] = useStoredView('cockpit.epics.view', EPIC_SORT_KEYS);
   // A stored value that no longer exists is ignored here and gone from storage on the next change.
-  const now = useMemo(() => (data ? shownEpics(data, stored, queue) : undefined), [data, stored, queue]);
+  // The one on the page stays in the list when it is closed, with its Reopen.
+  const keep = selected ?? stay.id();
+  const now = useMemo(() => (data ? shownEpics(data, stored, queue, keep) : undefined), [data, stored, queue, keep]);
   const view = now?.view ?? stored;
   const shown = now?.epics;
   const table = useMemo(() => epicTable(queue), [queue]);
   const filtering = isFiltering(view);
-  const epic = shown && selectedEpic(shown, selected);
+  const epic = shown && stay.pick(shown, selected);
   const counts = epic && stateCounts(epic);
-  // A tick belongs to one epic: another epic starts with none.
-  useEffect(() => setPicked([]), [epic?.id]);
+  const subEpics = useMemo(() => (data ?? []).filter((e) => epic && e.parent === epic.id), [data, epic]);
+  /** The one Add beads was opened on. The page may show another one by the time it is answered. */
+  const [adding, setAdding] = useState<{ id: string; title: string }>();
+  const addBtn = useRef<HTMLButtonElement>(null);
+  // A tick and a message belong to one epic: another epic starts with none.
+  useEffect(() => {
+    setPicked([]);
+    setMsg(undefined);
+  }, [epic?.id]);
   // A child that can no longer be queued (claimed, queued from the Board) loses its tick.
   const pickable = useMemo(() => new Set((epic?.children ?? []).filter((c) => canSelectChild(c, queued)).map((c) => c.id)), [epic, queued]);
   const sel = picked.filter((id) => pickable.has(id));
@@ -114,6 +155,21 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
       });
   };
 
+  /** Then the next row's Remove has the focus, else the one before it, else Add beads. */
+  const takeOut = (id: string, type: string, pressed: HTMLElement) => {
+    const row = pressed.closest('tr');
+    const near = (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector<HTMLElement>('button[aria-label^="Remove "]');
+    keepFocus(pressed, () => (near ? (near.matches(':disabled') ? undefined : near) : addBtn.current));
+    setBusy(true);
+    setMsg(undefined);
+    placeBeads('epic', [id], null, { [id]: epic!.id })
+      .then(() => setMsg({ kind: 'status', text: takenOutText('epic', id, type) }), (err) => setMsg({ kind: 'alert', text: messageOf(err) }))
+      .finally(() => {
+        setBusy(false);
+        notifyChanged();
+      });
+  };
+
   return (
     <section aria-label="Epics" aria-busy={!data}>
       <h2 className="mb-1 text-lg font-semibold">Epics</h2>
@@ -121,12 +177,16 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
         Each epic is a bead of type <span className="font-mono">epic</span>; its children carry the work, most urgent first until you sort them. A <span className="font-mono">blocks</span> link
         makes one bead wait for another, and <span className="font-mono">bd ready</span> lists those that wait for nothing.
       </p>
+      <Button ref={newBtn} type="button" className="mb-3.5" aria-haspopup="dialog" onClick={(e) => onNew(e.currentTarget)}>
+        <PlusIcon aria-hidden="true" />
+        New epic
+      </Button>
       {!data && <Loading />}
-      {data && data.length === 0 && <Nothing page>No open epics. Create one with + New bead, type epic.</Nothing>}
+      {data && data.length === 0 && <Nothing page>No epics yet. Make one with New epic.</Nothing>}
       {now && data && data.length > 0 && (
         <ViewControls view={view} options={now.options} onChange={setView} onClear={clearView} sortKeys={EPIC_SORT_KEYS} showHideEmpty />
       )}
-      {shown && data && data.length > 0 && shown.length === 0 && <Nothing page>No epics have children that match the filters.</Nothing>}
+      {shown && data && data.length > 0 && shown.length === 0 && <Nothing page>{filtering ? 'No epics have children that match the filters.' : 'Every epic is closed. Untick Hide closed to see them.'}</Nothing>}
       {shown && epic && (
         <div className="epics">
           <nav className="elist" aria-label="Epic list">
@@ -137,6 +197,7 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
                   <Card size="sm" className={cn('gap-0.5 border-l-4 px-3 py-2.5 hover:ring-foreground/25', e.id === epic.id && 'ring-2 ring-primary hover:ring-primary')} style={{ borderLeftColor: epicColour(e.id) }}>
                     <div className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
                       {e.id} · <PriorityPill priority={e.priority} />
+                      {e.status === 'closed' && <Pill>closed</Pill>}
                     </div>
                     <b>{e.title}</b>
                     <Progress epic={e} />
@@ -144,17 +205,43 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
                   </Card>
                 </a>
                 {/* Beside the link, not in it: a button inside a link is no valid control. */}
-                <ChatButton id={e.id} live={liveChats.has(e.id)} onOpen={() => onOpenChat({ kind: 'epic', scope: e.id, title: e.title })} />
+                {/* A closed epic starts no chat; one still live can be stopped. */}
+                {(e.status !== 'closed' || liveChats.has(e.id)) && (
+                  <ChatButton id={e.id} live={liveChats.has(e.id)} onOpen={() => onOpenChat({ kind: 'epic', scope: e.id, title: e.title })} />
+                )}
               </div>
             ))}
           </nav>
           <Card className="min-w-0 gap-0 px-3.5 py-3">
             <div className="flex flex-wrap items-center gap-1">
               <span aria-hidden="true" className="inline-block size-2.5 rounded-full" style={{ background: epicColour(epic.id) }} />
-              <Pill variant="secondary" className="font-mono">{epic.id}</Pill>
+              <BeadLink id={epic.id} title="Open the epic" />
               <PriorityPill priority={epic.priority} />
+              {epic.status === 'closed' && <Pill>closed</Pill>}
             </div>
             <h3 className="mt-1.5 mb-0.5 text-base font-semibold">{epic.title}</h3>
+            {(epic.parent || subEpics.length > 0) && (
+              <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                {epic.parent && <>Under <EpicLink id={epic.parent} /></>}
+                {subEpics.length > 0 && <>Epics under it {subEpics.map((e) => <EpicLink key={e.id} id={e.id} title={e.title} />)}</>}
+              </div>
+            )}
+            <div className="my-2 flex flex-wrap items-center gap-2" key={epic.id}>
+              {epic.status !== 'closed' && edit.button(epic.id)}
+              {edit.notice(epic.id)}
+              <ContainerActions
+                id={epic.id}
+                facts={containerFacts({ type: 'epic', status: epic.status, children: epic.total + epic.subEpics }, liveChats.has(epic.id))}
+                onChanged={notifyChanged}
+                afterDelete={() => newBtn.current}
+                onDeleted={(warning) => {
+                  onWarning(warning);
+                  dropBead(epic.id);
+                  location.hash = viewHref(parseRoute(location.hash), 'epics');
+                  notifyChanged();
+                }}
+              />
+            </div>
             {/* An epic with no beads says so below. */}
             {epic.total > 0 && (
               <>
@@ -175,25 +262,26 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
                 {epic.total > epic.children.length && <> Showing {epic.children.length} of {epic.total} children.</>}
               </p>
             )}
-            {epic.children.length === 0 && epic.total > 0 ? (
-              <Nothing>{filtering ? 'No children match the filters.' : 'All children are closed.'}</Nothing>
-            ) : epic.children.length === 0 ? (
-              <Nothing>{epic.subEpics > 0 ? `${epicEmptyText(epic)}: the epics under it hold the work.` : 'No children yet.'} Create one with + New bead and pick this epic as the parent.</Nothing>
-            ) : (
-              <>
-              <div className="my-2 flex items-center gap-2.5">
+            <div className="my-2 flex flex-wrap items-center gap-2.5">
+              {epic.children.length > 0 && (
                 <Button type="button" disabled={busy || sel.length === 0 || queueState?.available === false} onClick={queueSelected}>
                   Queue selected ({sel.length})
                 </Button>
-                {queueState?.available === false ? (
-                  <span className="text-muted-foreground text-xs">{queueState.reason}</span>
-                ) : (
-                  <span className="text-muted-foreground text-xs">Tick Backlog children in the order they should start.</span>
-                )}
-              </div>
-              {msg && (
-                <Notice kind={msg.kind === 'alert' ? 'error' : 'done'}>{msg.text}</Notice>
               )}
+              {epic.status !== 'closed' && (
+                <Button ref={addBtn} type="button" variant="outline" aria-haspopup="dialog" onClick={() => setAdding({ id: epic.id, title: epic.title })}>
+                  <PlusIcon aria-hidden="true" />
+                  Add beads
+                </Button>
+              )}
+              {epic.children.length > 0 && <span className="text-muted-foreground text-xs">{queueState?.available === false ? queueState.reason : 'Tick Backlog children in the order they should start.'}</span>}
+            </div>
+            {msg && <Notice kind={msg.kind === 'alert' ? 'error' : 'done'}>{msg.text}</Notice>}
+            {epic.children.length === 0 && epic.total > 0 ? (
+              <Nothing>{filtering ? 'No children match the filters.' : 'All children are closed.'}</Nothing>
+            ) : epic.children.length === 0 ? (
+              <Nothing>{epic.subEpics > 0 ? `${epicEmptyText(epic)}: the epics under it hold the work.` : 'No children yet.'} Add some with Add beads, or pick this epic as the parent in New bead.</Nothing>
+            ) : (
               <DataTable table={table} sort={{ by: view.sort, dir: view.dir }} onSort={(n) => setView({ ...view, sort: n.by as SortKey, dir: n.dir })} className="[&_td]:align-top">
                 {epic.children.map((c) => (
                   <TableRow key={c.id} data-state={route.beadId === c.id ? 'selected' : undefined}>
@@ -218,7 +306,13 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
                     <TableCell><Pill>{c.type}</Pill></TableCell>
                     <TableCell className={PILL_WRAPS}><StatusPill card={c} /></TableCell>
                     <TableCell className="whitespace-nowrap">{stageLabel(c.stage)}</TableCell>
-                    <TableCell className="@max-[800px]:whitespace-normal"><ShortDate iso={c.createdAt} /></TableCell>
+                    <TableCell className="@max-[900px]:whitespace-normal"><ShortDate iso={c.createdAt} /></TableCell>
+                    {/* Before Blocked by, the one column that a narrow table may cut. */}
+                    <TableCell>
+                      <Button type="button" variant="outline" size="xs" className="-my-0.5 @max-[900px]:px-1" disabled={busy} onClick={(e) => takeOut(c.id, c.type, e.currentTarget)} aria-label={`Remove ${c.id} from the epic`}>
+                        Remove
+                      </Button>
+                    </TableCell>
                     <TableCell>
                       <span className="inline-flex flex-wrap items-center gap-1">
                         {c.blockedBy.length ? c.blockedBy.map((x) => <BeadLink key={x} id={x} />) : <span className="text-xs text-muted-foreground">—</span>}
@@ -227,11 +321,12 @@ export function EpicsView({ selected, onError, liveChats, onOpenChat }: { select
                   </TableRow>
                 ))}
               </DataTable>
-              </>
             )}
           </Card>
         </div>
       )}
+      {adding && <AddBeads kind="epic" {...adding} focusBack={() => addBtn.current ?? newBtn.current} onClose={() => setAdding(undefined)} onError={onError} />}
+      {edit.form}
     </section>
   );
 }

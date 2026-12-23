@@ -13,7 +13,7 @@ Commits in this repo use the project identity `The Strand Authors <authors@stran
 An LLM-assisted SDLC system for one engineer, run the engineer's way (RFC 0003):
 
 - **`strand` CLI + Claude Code plugin** (done): every task is a Beads bead, captured with a title, a type and a parent epic; before its spec is approved it gets a user story and acceptance criteria that name their checks. The engineer approves the spec (plan approval, the cockpit, or `/strand:approve`); Claude ticks each criterion with `(verified: ...)` evidence; the bead closes when its PR merges. Branch and PR are linked to the bead by labels, and bead ids never leave the PC. Six Claude Code hooks enforce the workflow and fail open. Stage is derived from facts; WIP limits warn by default; transcripts are archived per bead.
-- **Cockpit** (done): a local web UI over the same data, in the Strand desktop app (Electron, ADR 0022), which opens on the Board: Board (six stages, sort, filter, drag to Specify, the pull request of a bead in review), Epics, Milestones, New bead, Approve spec and Request changes, open artefacts, a bead drawer under every view (detail, Criteria panel, Edit and a Claude Code terminal pane, ADR 0045), and manager chats beside any view: a Claude session for the workspace, an epic or a milestone that works no bead (ADR 0041). One server per user (RFC 0002, ADRs 0016, 0017 and 0022).
+- **Cockpit** (done): a local web UI over the same data, in the Strand desktop app (Electron, ADR 0022), which opens on the Board: Board (six stages, sort, filter, drag to Specify, the pull request of a bead in review), Epics and Milestones (each made, edited, filled, closed, reopened and deleted from its own page, and all of it in `strand tui` too, ADR 0049), New bead, Approve spec and Request changes, open artefacts, a bead drawer under every view (detail, Criteria panel, Edit and a Claude Code terminal pane, ADR 0045), and manager chats beside any view: a Claude session for the workspace, an epic or a milestone that works no bead (ADR 0041). One server per user (RFC 0002, ADRs 0016, 0017 and 0022).
 
 Design authority: RFC 0001 and RFC 0003, plus the ADRs.
 
@@ -31,6 +31,8 @@ src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tool
                  worktree (where a bead's git worktree is and whether it uses one, ADR 0043; files only, for the hooks) + worktree-git
                  (makes, reads and removes it), presence (which sessions are in a worktree and which beads had one), vendor (the bundled node, bd and git, else PATH; runTool, ADR 0031), milestones (release targets
                  beside epics: the milestone bead type and its milestone:<id> label),
+                 containers (closes and deletes an epic or a milestone, and moves beads in and out of one, ADR 0049) +
+                 container-rules (what is asked first; pure, also used by the UI and the TUI),
                  chats (manager chats, ADR 0041: scope, members and names; pure, also used by the UI),
                  diff (the Diff tab's read-only git diff: a branch from its merge base, or the folder's uncommitted
                  changes through a copy of the index, with size limits, ADR 0042),
@@ -47,7 +49,8 @@ src/host/        the session host (RFC 0005): terminals + ring (node-pty session
                  sweep of a dead host's), records (session index ends), log, main + run (the detached process),
                  messages (the message router between sessions, never imports terminals), session-client (one
                  session-role request, for the bridge and hooks), mcp-bridge (the stdio MCP server strand-messages, ADR 0038)
-src/cockpit/     Fastify server, auth, routes, actions (open), read model; shared-actions.ts (what the routes and the TUI do around the core functions); app-server.ts (the server as the app runs it: tracker,
+src/cockpit/     Fastify server, auth, routes, actions (open), read model; shared-actions.ts (what the routes and the TUI do around the core functions);
+                 turns.ts (work on one bead or chat runs one at a time); app-server.ts (the server as the app runs it: tracker,
                  host client, work queue, listen and close); terminal-routes.ts (session routes, WebSocket);
                  diff-routes.ts (a bead's git diff);
                  chat-routes.ts (manager chats: start, resume, state, release)
@@ -65,7 +68,7 @@ ui/src/          React app: views/, components/ (AppMenubar, AppSidebar, ChatPan
                  DataTable (every table: its headings sort), IconButton (every button with only an icon, and Hint, the tooltip), Ask (`ask()`, the page's question before something is lost or ended), Notice (Notice, Nothing, Loading: a result, an empty list, waiting), useDiscard (a form asks before its unsaved text is lost; useDirty tells the page about that text), DiffTab, DiffCode (the lazy @pierre/diffs renderer), PaneEdge (the edge that sizes the drawer, the chat and the Edit sheet), ...),
                  components/ui/ (shadcn/ui, from ui/components.json), hooks/ (shadcn hooks), index.css (theme), layout.css,
                  lib/ (pure, unit-tested: filter, sort (a comparator per kind of value), tables (each table's columns and how they sort), terminal, chat, detail, diff, drawer, size (limits, keys and defaults of the panes that can be sized), views, ...), useStoredView, useDrawers, useSize,
-                 useUnloadGuard, usePanes (F6 between page, drawer and chat), useNarrow, keepFocus (focus after a press that disables or removes its button), fieldInView (the focused field of a dialog that scrolls stays in view), useRoute (the address, and the one way code opens or closes a bead), api.ts
+                 useStay (which epic or milestone a page shows when its address names none), useUnloadGuard, usePanes (F6 between page, drawer and chat), useNarrow, keepFocus (focus after a press that disables or removes its button), fieldInView (the focused field of a dialog that scrolls stays in view), useRoute (the address, and the one way code opens or closes a bead), api.ts
 commands/, skills/strand-work/, hooks/hooks.json, .claude-plugin/   the Claude Code plugin
 installer/       setup.ts (+ install.ps1 / install.sh wrappers)
 scripts/seed-demo.ts   demo workspace for trying the cockpit; scripts/demo.ts (npm run app:demo) seeds it into .demo/ and opens the app
@@ -92,6 +95,7 @@ npm run test:drawer  # build the UI, then scripts/e2e/drawer.ts: the bead drawer
 npm run test:sort   # build the UI, then scripts/e2e/sort.ts: sorting every table by its headings in the desktop app (Linux, needs a display)
 npm run test:resize  # build the UI, then scripts/e2e/resize.ts: the size of the drawer, the chat and the Edit sheet in the desktop app (Linux, needs a display)
 npm run test:window  # build the UI, then scripts/e2e/window.ts: the desktop app fills its window and the document never scrolls, whatever is open (Linux, needs a display)
+npm run test:containers  # build the UI, then scripts/e2e/containers.ts: epics and milestones from New to Delete in the desktop app (Linux, needs a display)
 npm run test:progress  # build the UI, then scripts/e2e/progress.ts: the percent on epics and milestones in the desktop app (Linux, needs a display)
 npm run test:placement  # build the UI, then scripts/e2e/placement.ts: where icons and controls sit in every view of the desktop app (Linux, needs a display)
 npm run test:worktree  # build the UI, then scripts/e2e/worktree.ts: git worktree mode in the desktop app (Linux, needs a display)

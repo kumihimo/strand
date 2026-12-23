@@ -114,7 +114,7 @@ test('Epics: Queue sorts by the place in the queue, and beads not queued stay la
 test('Epics: the heading and the Sort select are one order', () => {
   const queue = ['b-1'];
   const cs = [...CARDS, card({ id: 'b-1', title: 'Mango', ready: true })];
-  const epics = [{ id: 'e', title: 'e', priority: 1, subEpics: 0, total: cs.length, counts: { closed: 0, inProgress: 0, ready: 0, blocked: 0 }, children: cs }];
+  const epics = [{ id: 'e', title: 'e', priority: 1, status: 'open', subEpics: 0, total: cs.length, counts: { closed: 0, inProgress: 0, ready: 0, blocked: 0 }, children: cs }];
   for (const c of epicTable(queue).columns) {
     if (c.control) continue;
     assert.ok((EPIC_SORT_KEYS as readonly string[]).includes(c.key), `${c.label} is missing from the Sort select`);
@@ -163,7 +163,7 @@ test('live update: Milestones keeps the chosen sort over changed, new and gone r
 });
 
 test('live update: Epics keeps the chosen sort, also when a filter value goes with the old rows, and follows the queue', () => {
-  const epics = (children: BeadCard[]) => [{ id: 'e', title: 'e', priority: 1, subEpics: 0, total: children.length, counts: { closed: 0, inProgress: 0, ready: 0, blocked: 0 }, children }];
+  const epics = (children: BeadCard[]) => [{ id: 'e', title: 'e', priority: 1, status: 'open', subEpics: 0, total: children.length, counts: { closed: 0, inProgress: 0, ready: 0, blocked: 0 }, children }];
   const shown = (children: BeadCard[], view: ViewState, queue: string[] = []) => ids(shownEpics(epics(children), view, queue).epics[0]!.children);
   const byTitle: ViewState = { ...DEFAULT_VIEW, sort: 'title', dir: 'desc' };
   assert.deepEqual(shown(POLL_1, byTitle), ['b-4', 'b-2', 'b-1']);

@@ -3,23 +3,27 @@ import type { Ctx } from '../cli/ctx.ts';
 import { BdError } from '../core/bd.ts';
 import { addComment, closeWontDo, deleteBead, reopenBead } from '../core/bead-actions.ts';
 import { ActionError, BEAD_ID, linkProblem, type LinkEdit } from '../core/bead-rules.ts';
-import { createMilestone, setMilestone } from '../core/milestones.ts';
+import { PlanError, closeContainer, deleteContainer, placeBeads } from '../core/containers.ts';
 import { addLink, removeLink } from '../core/relations.ts';
 import type { CockpitTerminals } from '../host/client.ts';
 import type { WorkQueue } from './queue-runner.ts';
 import type { CockpitModel } from './server.ts';
+import { afterWrite, containerLive } from './shared-actions.ts';
+import type { Turns } from './turns.ts';
 
 const STATUS: Record<ActionError['code'], number> = { 'not-found': 404, refused: 409, invalid: 400 };
 
 const bodyOf = (b: unknown): Record<string, unknown> => (typeof b === 'object' && b !== null && !Array.isArray(b) ? (b as Record<string, unknown>) : {});
 
 /** The bindings left bound are worth a line; the action itself has happened. */
-const warned = <T extends object>(r: T, failed: number, verb: string) =>
-  failed > 0 ? { ...r, warning: `${verb}. ${failed} session binding(s) could not be cleared.` } : r;
+const warned = <T extends object>(r: T, failed: number, verb: string, unarchived = 0) => {
+  const warning = afterWrite(verb, { failed, unarchived });
+  return warning ? { ...r, warning } : r;
+};
 
 /**
- * The bead actions the cockpit was missing: delete, links, comments, close as won't do, reopen, and putting beads
- * in a milestone or filing one (`src/core/milestones.ts`). The rules live
+ * The bead actions the cockpit was missing: delete, links, comments, close as won't do, reopen; and for
+ * epics and milestones close, delete and which beads are in one (`src/core/containers.ts`). The rules live
  * in `src/core/bead-rules.ts`. Live terminals come from the terminal manager: the client's idea of "no session" is
  * not trusted. Every id is checked against BEAD_ID before it can reach bd.
  */
@@ -27,8 +31,9 @@ export function registerBeadActionRoutes(
   app: FastifyInstance,
   model: CockpitModel,
   ctx: Ctx,
-  terminals?: Pick<CockpitTerminals, 'liveFor'>,
-  queue?: Pick<WorkQueue, 'remove'>,
+  terminals: Pick<CockpitTerminals, 'liveFor'> | undefined,
+  queue: Pick<WorkQueue, 'remove'> | undefined,
+  turns: Turns,
 ): void {
   const live = async (id: string) => ({ hasLiveTerminal: (await terminals?.liveFor(id)) !== undefined });
 
@@ -37,6 +42,8 @@ export function registerBeadActionRoutes(
     try {
       return await f();
     } catch (e) {
+      // Not a refusal: the engineer has to be asked, or asked again, about what is there now.
+      if (e instanceof PlanError) return reply.code(409).send({ error: e.message, plan: e.plan });
       if (e instanceof ActionError) return reply.code(STATUS[e.code]).send({ error: e.message });
       if (e instanceof BdError) return reply.code(503).send({ error: `Beads unavailable: ${e.firstStderrLine}` });
       throw e;
@@ -88,20 +95,35 @@ export function registerBeadActionRoutes(
 
   app.post('/api/beads/:id/reopen', (req, reply) => act(req, reply, (id) => reopenBead(ctx, id)));
 
-  // Milestones: put beads in one (or none), and file a new one.
-  app.post('/api/milestones/assign', (req, reply) =>
-    write(reply, async () => {
-      const b = bodyOf(req.body);
-      if (b.milestone !== null && typeof b.milestone !== 'string') throw new ActionError('invalid', 'invalid milestone');
-      return setMilestone(ctx, b.ids, b.milestone);
-    }),
-  );
+  // An epic or a milestone. In turn with its manager chat, so that no chat starts while it goes.
+  for (const verb of ['close', 'delete'] as const) {
+    app.post(`/api/containers/:id/${verb}`, (req, reply) =>
+      act(req, reply, (id) =>
+        turns(id, async () => {
+          const { token } = bodyOf(req.body);
+          if (token !== undefined && typeof token !== 'string') throw new ActionError('invalid', 'invalid token');
+          const o = { token, live: await containerLive(terminals, id) };
+          if (verb === 'close') {
+            const { failed } = await closeContainer(ctx, id, o);
+            await queue?.remove(id);
+            return warned({ closed: true }, failed, 'Closed');
+          }
+          const { failed, unarchived } = await deleteContainer(ctx, id, o);
+          await queue?.remove(id);
+          return warned({ deleted: true }, failed, 'Deleted', unarchived);
+        }),
+      ),
+    );
+  }
 
-  app.post('/api/milestones', (req, reply) =>
-    write(reply, async () => {
-      const b = bodyOf(req.body);
-      const m = await createMilestone(ctx, { title: b.title, due: b.due, description: b.description });
-      return reply.code(201).send({ id: m.id, title: m.title });
-    }),
-  );
+  // Put beads in an epic or a milestone, or take them out (null).
+  for (const kind of ['epic', 'milestone'] as const) {
+    app.post(`/api/${kind}s/assign`, (req, reply) =>
+      write(reply, async () => {
+        const b = bodyOf(req.body);
+        if (b[kind] === undefined) throw new ActionError('invalid', `invalid ${kind}`);
+        return placeBeads(ctx, kind, { ids: b.ids, into: b[kind], from: b.from });
+      }),
+    );
+  }
 }

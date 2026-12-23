@@ -9,6 +9,7 @@ import { managerFor, managerSessions } from '../core/sessions.ts';
 import { loadSnapshot } from '../core/snapshot.ts';
 import { TerminalBusyError, TerminalLimitError, oneLine, type TerminalInfo } from '../host/terminal-api.ts';
 import { HostSkewError, type CockpitTerminals } from '../host/client.ts';
+import type { Turns } from './turns.ts';
 
 /** What `GET /api/chats/:scope` answers: the live terminal, if any, and the sessions Resume offers, newest first. */
 export type ChatState = { terminal?: TerminalInfo; sessions: { sessionId: string; startedAt: string; endedAt?: string }[] };
@@ -32,15 +33,7 @@ function parseBody(b: unknown): Body | string {
  * epic or milestone of the tracker, the mode is one of a fixed list, and a session to resume is one of that chat.
  * The folder is the configured workspace root. Stop is `DELETE /api/terminals/:tid`, as for any terminal.
  */
-export function registerChatRoutes(app: FastifyInstance, ctx: Ctx, terminals: CockpitTerminals | undefined): void {
-  /** The last start or release of each chat: they run one after the other, so a release never meets a start half way. */
-  const turns = new Map<string, Promise<unknown>>();
-  const inTurn = <T>(scope: string, f: () => Promise<T>): Promise<T> => {
-    const p = (turns.get(scope) ?? Promise.resolve()).then(f, f);
-    const settled = p.catch(() => undefined).then(() => void (turns.get(scope) === settled && turns.delete(scope)));
-    turns.set(scope, settled);
-    return p;
-  };
+export function registerChatRoutes(app: FastifyInstance, ctx: Ctx, terminals: CockpitTerminals | undefined, inTurn: Turns): void {
   const scopeOf = (req: { params: unknown }): string | undefined => {
     const { scope } = req.params as { scope: string };
     return isScope(scope) ? scope : undefined;
@@ -66,20 +59,20 @@ export function registerChatRoutes(app: FastifyInstance, ctx: Ctx, terminals: Co
     const body = parseBody(req.body);
     if (typeof body === 'string') return reply.code(400).send({ error: body });
     if (!terminals) return reply.code(503).send({ error: 'terminals are not available' });
-    let chat: ChatTarget = { kind: 'workspace', scope: WORKSPACE_SCOPE };
-    let title: string | undefined;
-    if (scope !== WORKSPACE_SCOPE) {
-      try {
-        const found = chatOf(await loadSnapshot(ctx.beads), scope);
-        chat = { kind: found.kind, scope: found.scope };
-        title = found.title;
-      } catch (e) {
-        if (e instanceof BdError) return reply.code(503).send({ error: `Beads unavailable: ${e.firstStderrLine}` });
-        if (e instanceof ActionError) return reply.code(e.code === 'not-found' ? 404 : 409).send({ error: e.message });
-        throw e;
-      }
-    }
     return inTurn(scope, async () => {
+      let chat: ChatTarget = { kind: 'workspace', scope: WORKSPACE_SCOPE };
+      let title: string | undefined;
+      if (scope !== WORKSPACE_SCOPE) {
+        try {
+          const found = chatOf(await loadSnapshot(ctx.beads), scope);
+          chat = { kind: found.kind, scope: found.scope };
+          title = found.title;
+        } catch (e) {
+          if (e instanceof BdError) return reply.code(503).send({ error: `Beads unavailable: ${e.firstStderrLine}` });
+          if (e instanceof ActionError) return reply.code(e.code === 'not-found' ? 404 : 409).send({ error: e.message });
+          throw e;
+        }
+      }
       if (body.sessionId !== undefined) {
         const e = managerFor(ctx.config.trackerDir, body.sessionId);
         if (e?.scope !== scope) return reply.code(404).send({ error: 'that session is not one of this chat' });

@@ -1,9 +1,7 @@
 // Milestones: release targets beside epics. A milestone is a bead of type `milestone`; a bead joins one with a
 // single `milestone:<id>` label. The pure helpers have no Node imports, so the cockpit UI can use them.
-import type { Ctx } from '../cli/ctx.ts';
-import type { Bead, ListedBead } from './bd.ts';
+import type { ListedBead } from './bd.ts';
 import { ActionError, BEAD_ID } from './bead-rules.ts';
-import { captureProblems } from './facts.ts';
 
 export const MILESTONE_TYPE = 'milestone';
 const PREFIX = 'milestone:';
@@ -44,16 +42,13 @@ export function isDueDate(v: unknown): v is string {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
 
-/** Throw unless `id` names a milestone bead in `rows`. */
-function checkMilestone(rows: readonly Pick<ListedBead, 'id' | 'issue_type'>[], id: unknown): string {
+/** Throw unless `id` names an open milestone in `rows`. */
+export function checkMilestone(rows: readonly Pick<ListedBead, 'id' | 'issue_type' | 'status'>[], id: unknown): string {
   if (typeof id !== 'string' || !BEAD_ID.test(id)) throw new ActionError('invalid', `invalid milestone ${String(id)}`);
-  if (rows.find((r) => r.id === id)?.issue_type !== MILESTONE_TYPE) throw new ActionError('invalid', `${id} is not a milestone`);
+  const m = rows.find((r) => r.id === id);
+  if (m?.issue_type !== MILESTONE_TYPE) throw new ActionError('invalid', `${id} is not a milestone`);
+  if (m.status === 'closed') throw new ActionError('invalid', `milestone ${id} is closed`);
   return id;
-}
-
-/** Throw unless `id` names a milestone bead (one `bd list`). For createBead and editBead. */
-export async function assertMilestone(beads: Pick<Ctx['beads'], 'listAll'>, id: unknown): Promise<string> {
-  return checkMilestone(await beads.listAll(), id);
 }
 
 /** The label changes that put a bead with `labels` in `milestone` (null: in none). */
@@ -61,39 +56,4 @@ export function milestoneLabelEdit(labels: readonly string[], milestone: string 
   const want = milestone === null ? [] : [milestoneLabel(milestone)];
   const have = labels.filter((l) => l.startsWith(PREFIX));
   return { removeLabels: have.filter((l) => !want.includes(l)), addLabels: want.filter((l) => !have.includes(l)) };
-}
-
-/**
- * Put each bead in `milestone`, or in none when it is null: one `bd list` to check every id, then one `bd update`
- * per bead that changes. Nothing is written when any id is wrong.
- */
-export async function setMilestone(ctx: Pick<Ctx, 'beads'>, ids: unknown, milestone: unknown): Promise<{ changed: number }> {
-  if (!Array.isArray(ids) || ids.length === 0) throw new ActionError('invalid', 'no beads given');
-  for (const id of ids) if (typeof id !== 'string' || !BEAD_ID.test(id)) throw new ActionError('invalid', `invalid bead id ${String(id)}`);
-  const rows = await ctx.beads.listAll();
-  const target = milestone === null ? null : checkMilestone(rows, milestone);
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  const edits: { id: string; f: ReturnType<typeof milestoneLabelEdit> }[] = [];
-  for (const id of new Set(ids as string[])) {
-    const b = byId.get(id);
-    if (!b) throw new ActionError('not-found', `bead ${id} not found`);
-    if (b.issue_type === MILESTONE_TYPE) throw new ActionError('invalid', 'a milestone cannot be put in a milestone');
-    const f = milestoneLabelEdit(b.labels, target);
-    if (f.removeLabels.length || f.addLabels.length) edits.push({ id, f });
-  }
-  for (const { id, f } of edits) await ctx.beads.update(id, f);
-  return { changed: edits.length };
-}
-
-/** File a milestone bead: a title of at most 60 characters, an optional `YYYY-MM-DD` due date and description. */
-export async function createMilestone(ctx: Pick<Ctx, 'beads'>, i: { title?: unknown; due?: unknown; description?: unknown }): Promise<Bead> {
-  if (typeof i.title !== 'string' || !i.title.trim()) throw new ActionError('invalid', 'title is required');
-  const problem = captureProblems({ title: i.title, type: MILESTONE_TYPE })[0];
-  if (problem) throw new ActionError('invalid', problem);
-  if (i.due !== undefined && i.due !== '' && !isDueDate(i.due)) throw new ActionError('invalid', 'due date must be a date written YYYY-MM-DD');
-  if (i.description !== undefined && typeof i.description !== 'string') throw new ActionError('invalid', 'invalid description');
-  const f: Parameters<Ctx['beads']['create']>[0] = { title: i.title.trim(), type: MILESTONE_TYPE, priority: 2 };
-  if (i.due) f.due = i.due as string;
-  if (i.description) f.description = i.description;
-  return ctx.beads.create(f);
 }

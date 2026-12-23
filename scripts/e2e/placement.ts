@@ -260,7 +260,7 @@ async function main(): Promise<void> {
     await go('#/milestones');
     await page.getByText('No milestones yet.').waitFor();
     await look(page, 'milestones-empty');
-    const made = await api(page, '/api/milestones', { method: 'POST', body: { title: 'MVP', due: '2027-03-01' } });
+    const made = await api(page, '/api/beads', { method: 'POST', body: { type: 'milestone', title: 'MVP', due: '2027-03-01' } });
     if (made.status >= 300) fail(`creating a milestone answered ${made.status}: ${made.text}`);
     const milestone = (JSON.parse(made.text) as { id: string }).id;
     const put = await api(page, '/api/milestones/assign', { method: 'POST', body: { ids: [build, specify, blocked], milestone } });

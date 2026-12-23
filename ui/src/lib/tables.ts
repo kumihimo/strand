@@ -40,6 +40,8 @@ export function cardOrder(key: CardSortKey, queue: readonly string[] = []): Orde
 }
 
 const col = (key: CardSortKey, label: string, queue?: readonly string[]): Heading<BeadCard> => ({ key, label, order: cardOrder(key, queue) });
+/** The column of the Remove buttons. */
+const REMOVE: Heading<BeadCard> = { key: 'remove', label: 'Remove', control: true };
 const URGENT_FIRST: Sorting = { by: 'priority', dir: 'asc' };
 
 /** What Epics can sort by: its headings, and Last updated, which only the Sort select offers. */
@@ -48,14 +50,14 @@ export const EPIC_SORT_KEYS = ['priority', 'status', 'stage', 'type', 'updated',
 /** An epic's children. The sort is part of the view (filter.ts), as the Sort select sets it too. */
 export const epicTable = (queue: readonly string[]): TableDef<BeadCard> => ({
   key: 'cockpit.epics.view',
-  columns: [col('queue', 'Queue', queue), col('id', 'Child'), col('priority', 'Prio'), col('title', 'Title'), col('type', 'Type'), col('status', 'Status'), col('stage', 'Stage'), col('created', 'Date created'), col('blockedBy', 'Blocked by')],
+  columns: [col('queue', 'Queue', queue), col('id', 'Child'), col('priority', 'Prio'), col('title', 'Title'), col('type', 'Type'), col('status', 'Status'), col('stage', 'Stage'), col('created', 'Date created'), REMOVE, col('blockedBy', 'Blocked by')],
   sort: URGENT_FIRST,
   tie: byPriorityThenId,
 });
 
 export const MILESTONE_TABLE: TableDef<BeadCard> = {
   key: 'cockpit.milestones.sort',
-  columns: [col('epic', 'Epic'), col('id', 'Bead'), col('priority', 'Prio'), col('title', 'Title'), col('type', 'Type'), col('status', 'Status'), col('stage', 'Stage'), col('created', 'Date created'), { key: 'remove', label: 'Remove', control: true }],
+  columns: [col('epic', 'Epic'), col('id', 'Bead'), col('priority', 'Prio'), col('title', 'Title'), col('type', 'Type'), col('status', 'Status'), col('stage', 'Stage'), col('created', 'Date created'), REMOVE],
   sort: URGENT_FIRST,
   tie: byPriorityThenId,
 };

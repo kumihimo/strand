@@ -1,15 +1,15 @@
 import type { Ctx } from '../cli/ctx.ts';
 import type { ListedBead } from './bd.ts';
-import { ActionError, actionFacts, closeReasonProblem, closeVerdict, commentProblem, deleteVerdict, reopenVerdict, type Verdict } from './bead-rules.ts';
+import { ActionError, actionFacts, closeReasonProblem, closeVerdict, commentProblem, deleteVerdict, reopenVerdict, type ActionFacts, type Verdict } from './bead-rules.ts';
 import { unbindBead } from './binding.ts';
-import { planApprovedAt } from './facts.ts';
+import { isContainerType, planApprovedAt } from './facts.ts';
 import { loadSnapshot } from './snapshot.ts';
 
 type ActionCtx = Pick<Ctx, 'beads' | 'config'>;
 type Live = { hasLiveTerminal: boolean };
 
 /** The bead, and the verdict `rule` gives it on one snapshot. Throws when the bead is unknown or the rule refuses. */
-async function checked(ctx: ActionCtx, id: string, live: boolean, rule: (f: ReturnType<typeof actionFacts>) => Verdict): Promise<ListedBead> {
+async function checked(ctx: ActionCtx, id: string, live: boolean, rule: (f: ActionFacts) => Verdict): Promise<ListedBead> {
   const s = await loadSnapshot(ctx.beads);
   const b = s.beads.get(id);
   if (!b) throw new ActionError('not-found', `bead ${id} not found`);
@@ -18,12 +18,17 @@ async function checked(ctx: ActionCtx, id: string, live: boolean, rule: (f: Retu
   return b;
 }
 
+/** An epic or a milestone has beads in it, which these actions do not look at. */
+const notContainer = (rule: (f: ActionFacts) => Verdict) => (f: ActionFacts): Verdict =>
+  isContainerType(f.type) ? { ok: false, reason: `Close or delete ${f.type === 'epic' ? 'an epic' : 'a milestone'} with its own command.` } : rule(f);
+
 /**
  * Delete a bead that nothing points at (`deleteVerdict`), then clear it from every session bound to it.
  * Artefacts and archived transcripts stay on disk. The caller takes it off the work queue.
+ * An epic or a milestone goes through `deleteContainer`, which looks after the beads in it.
  */
 export async function deleteBead(ctx: ActionCtx, id: string, o: Live): Promise<{ unbound: number; failed: number }> {
-  await checked(ctx, id, o.hasLiveTerminal, deleteVerdict);
+  await checked(ctx, id, o.hasLiveTerminal, notContainer(deleteVerdict));
   await ctx.beads.delete(id);
   return unbindBead(ctx.config.trackerDir, id);
 }
@@ -32,7 +37,7 @@ export async function deleteBead(ctx: ActionCtx, id: string, o: Live): Promise<{
 export async function closeWontDo(ctx: ActionCtx, id: string, reason: string, o: Live): Promise<{ unbound: number; failed: number }> {
   const bad = closeReasonProblem(reason);
   if (bad) throw new ActionError('invalid', bad);
-  await checked(ctx, id, o.hasLiveTerminal, closeVerdict);
+  await checked(ctx, id, o.hasLiveTerminal, notContainer(closeVerdict));
   await ctx.beads.close(id, `won't do: ${reason.trim()}`);
   return unbindBead(ctx.config.trackerDir, id);
 }

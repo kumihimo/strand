@@ -8,10 +8,13 @@ export const BEAD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /** What the action rules read about a bead. `live` comes from the terminal manager, never from a client. */
 export type ActionFacts = {
+  type: string;
   status: string;
   hasBranch: boolean;
   hasPr: boolean;
   live: boolean;
+  /** Its manager chat has a live terminal: an epic's or a milestone's. */
+  chat?: boolean;
   children: number;
   /** Beads that depend on this one (a `blocks` dependency on it). */
   dependents: number;
@@ -37,6 +40,7 @@ function workVerdict(f: ActionFacts): Verdict {
   if (f.hasBranch) return no('Has a branch.');
   if (f.hasPr) return no('Has a PR.');
   if (f.live) return no('Stop the session first.');
+  if (f.chat) return no('Stop its manager chat first.');
   return OK;
 }
 
@@ -44,7 +48,10 @@ function workVerdict(f: ActionFacts): Verdict {
 export function deleteVerdict(f: ActionFacts): Verdict {
   const work = workVerdict(f);
   if (!work.ok) return work;
-  if (f.children > 0) return no(`Has ${f.children} child bead${f.children === 1 ? '' : 's'}.`);
+  if (f.children > 0) {
+    const has = `Has ${f.children} child bead${f.children === 1 ? '' : 's'}.`;
+    return no(f.type === 'epic' ? `${has} Move them to another epic or take them out first, closed ones too.` : has);
+  }
   if (f.dependents > 0) return no(f.dependents === 1 ? '1 bead depends on it.' : `${f.dependents} beads depend on it.`);
   return OK;
 }
@@ -63,7 +70,7 @@ export function reopenVerdict(f: ActionFacts): Verdict {
 }
 
 /** The facts for `b`, from every bead of one snapshot. */
-export function actionFacts(beads: ReadonlyMap<string, ListedBead>, b: ListedBead, live: boolean): ActionFacts {
+export function actionFacts(beads: ReadonlyMap<string, ListedBead>, b: ListedBead, live: boolean, chat = false): ActionFacts {
   let children = 0;
   let dependents = 0;
   for (const o of beads.values()) {
@@ -71,7 +78,30 @@ export function actionFacts(beads: ReadonlyMap<string, ListedBead>, b: ListedBea
     if (o.parent === b.id || o.dependencies.some((d) => d.type === 'parent-child' && d.depends_on_id === b.id)) children++;
     else if (o.dependencies.some((d) => d.type === 'blocks' && d.depends_on_id === b.id)) dependents++;
   }
-  return { status: b.status, hasBranch: branchesOf(b.labels).length > 0, hasPr: prsOf(b.labels).length > 0, live, children, dependents };
+  return { type: b.issue_type, status: b.status, hasBranch: branchesOf(b.labels).length > 0, hasPr: prsOf(b.labels).length > 0, live, chat, children, dependents };
+}
+
+/** What the parent rule reads about a bead. */
+export type ParentFacts = { type: string; status: string; parent?: string };
+
+/**
+ * Why `child` cannot go under `parent`, if it cannot. A milestone has no parent. A parent is open and no milestone. An
+ * epic's is an epic; other work may also sit under work that is itself under an epic (skills/strand-work/filing.md). No
+ * bead goes under itself or a bead below it: bd refuses only the first. A new bead has no id yet.
+ */
+export function parentProblem(get: (id: string) => ParentFacts | undefined, child: { id?: string; type: string }, parent: string): string | undefined {
+  if (child.type === 'milestone') return 'a milestone has no parent epic';
+  const p = get(parent);
+  if (!p) return `bead ${parent} not found`;
+  if (p.type === 'milestone') return `${parent} is a milestone, not an epic`;
+  if (child.type === 'epic' && p.type !== 'epic') return `${parent} is not an epic`;
+  if (p.status === 'closed') return `${p.type === 'epic' ? 'epic' : 'bead'} ${parent} is closed`;
+  const seen = new Set<string>();
+  for (let at: string | undefined = parent; child.id !== undefined && at !== undefined && !seen.has(at); at = get(at)?.parent) {
+    if (at === child.id) return parent === child.id ? 'a bead cannot be its own parent' : `${parent} is under ${child.id}, so it cannot be its parent`;
+    seen.add(at);
+  }
+  return undefined;
 }
 
 /**

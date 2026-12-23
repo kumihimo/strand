@@ -1,8 +1,5 @@
-// Milestones in the cockpit: how a due date reads, the New milestone form checks, and what Add beads offers. Pure, unit-tested.
-import type { BeadCard, MilestoneRef } from '../../../src/cockpit/model.ts';
-import { isDueDate } from '../../../src/core/milestones.ts';
-import { byPriorityThenId } from '../../../src/core/order.ts';
-import { TITLE_MAX } from './views.ts';
+// Milestones in the cockpit: how a due date reads. Pure, unit-tested.
+import type { MilestoneRef } from '../../../src/cockpit/model.ts';
 
 /** Today's date as `YYYY-MM-DD`, in local time. */
 export function today(now = new Date()): string {
@@ -23,35 +20,4 @@ export function dueText(m: Pick<MilestoneRef, 'due' | 'status'>, on: string = to
   if (!m.due) return undefined;
   const overdue = m.status !== 'closed' && m.due < on;
   return { text: `${overdue ? 'overdue, was due' : 'due'} ${formatDate(m.due)}`, overdue };
-}
-
-
-/** What is wrong with a New milestone form, by field; empty when it can be sent. */
-export function newMilestoneProblems(title: string, due: string): Partial<Record<'title' | 'due', string>> {
-  const out: Partial<Record<'title' | 'due', string>> = {};
-  const t = title.trim();
-  if (!t) out.title = 'Give the milestone a name.';
-  else if (t.length > TITLE_MAX) out.title = `Keep the name to ${TITLE_MAX} characters.`;
-  if (due && !isDueDate(due)) out.due = 'Pick a date, or leave it empty.';
-  return out;
-}
-
-/**
- * The beads the Add beads dialog offers for milestone `id`: open beads not already in it, whose id or title
- * contains the query, grouped by epic (no epic last), by priority inside a group.
- */
-export function addCandidates(cards: readonly BeadCard[], id: string, query = ''): { epic?: string; cards: BeadCard[] }[] {
-  const q = query.trim().toLowerCase();
-  const groups = new Map<string, BeadCard[]>();
-  const open = cards
-    .filter((c) => c.status !== 'closed' && c.stage !== 'done' && c.milestone !== id)
-    .filter((c) => !q || c.id.toLowerCase().includes(q) || c.title.toLowerCase().includes(q))
-    .sort(byPriorityThenId);
-  for (const c of open) {
-    const k = c.parent ?? '';
-    groups.set(k, [...(groups.get(k) ?? []), c]);
-  }
-  return [...groups.keys()]
-    .sort((a, b) => (a === '' ? 1 : 0) - (b === '' ? 1 : 0) || a.localeCompare(b))
-    .map((k) => (k ? { epic: k, cards: groups.get(k)! } : { cards: groups.get(k)! }));
 }

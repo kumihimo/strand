@@ -15,7 +15,7 @@ export const LONG_FORM = 'flex min-h-0 flex-1 flex-col';
 export const LONG_FORM_BODY = 'relative -mx-4 min-h-0 flex-1 overflow-auto px-4 pb-1';
 
 /** The status cell of a bead table, its widest: in a narrow table (DataTable) the pill may wrap, so the columns after it stay in view. */
-export const PILL_WRAPS = '@max-[800px]:whitespace-normal @max-[800px]:[&_[data-slot=badge]]:h-auto @max-[800px]:[&_[data-slot=badge]]:whitespace-normal';
+export const PILL_WRAPS = '@max-[900px]:whitespace-normal @max-[900px]:[&_[data-slot=badge]]:h-auto @max-[900px]:[&_[data-slot=badge]]:whitespace-normal';
 
 /** The title in a bead table. It takes the room the other columns leave. A word longer than that breaks, so it cannot push them out of view. */
 export const TITLE_GIVES = 'min-w-14 wrap-anywhere';

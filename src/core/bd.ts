@@ -28,6 +28,8 @@ export type Bead = {
   created_at?: string;
   /** Second precision (`2026-11-23T04:28:53Z`) in bd 1.2.2, the same in `show` and `list`. Moves on every write. */
   updated_at?: string;
+  /** The due date and time, when set (`2027-01-15T00:00:00Z`). */
+  due_at?: string;
   dependencies: Dependency[];
 };
 
@@ -97,6 +99,10 @@ export class BdError extends Error {
     return this.stderr.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? this.message;
   }
 }
+
+/** The most beads one `updateMany` takes, so that a slow machine stays well inside the time one bd call may take. A new parent is the slow one. */
+export const UPDATE_MAX = 20;
+export const PARENT_UPDATE_MAX = 10;
 
 /** How long one bd call may take before it is killed and reported as not answering. */
 export const BD_TIMEOUT_MS = 20_000;
@@ -180,7 +186,8 @@ export class Beads {
     if (i.acceptance) args.push(`--acceptance=${i.acceptance}`);
     if (i.priority !== undefined) args.push('-p', String(i.priority));
     if (i.labels?.length) args.push('--labels', i.labels.join(','));
-    if (i.parent) args.push('--parent', i.parent);
+    // bd would copy every label of the parent, so a bead filed under an epic in a milestone would join it unasked.
+    if (i.parent) args.push('--parent', i.parent, '--no-inherit-labels');
     if (i.due) args.push(`--due=${i.due}`);
     const v = await this.json(args);
     return normalise((Array.isArray(v) ? v[0] : v) as Record<string, unknown>);
@@ -213,12 +220,24 @@ export class Beads {
       design?: string;
       type?: string;
       priority?: number;
+      /** Empty takes the parent away. */
       parent?: string;
+      /** `YYYY-MM-DD`; empty takes the date away. */
+      due?: string;
       addLabels?: string[];
       removeLabels?: string[];
     },
   ): Promise<void> {
-    const args = ['update', id];
+    await this.updateMany([id], f);
+  }
+
+  /**
+   * The same change to several beads in one bd call. bd 1.2.2 goes on after a bead it cannot change and still exits 0,
+   * so the caller reads the beads again. It takes up to 400 ms per bead: give it a few at a time (`UPDATE_MAX`, `PARENT_UPDATE_MAX`).
+   */
+  async updateMany(ids: readonly string[], f: Parameters<Beads['update']>[1]): Promise<void> {
+    const args = ['update', ...ids];
+    const bare = args.length;
     // Labels change in the same call as the fields, so a repo change is one write.
     for (const l of f.removeLabels ?? []) args.push(`--remove-label=${l}`);
     for (const l of f.addLabels ?? []) args.push(`--add-label=${l}`);
@@ -229,7 +248,8 @@ export class Beads {
     if (f.type !== undefined) args.push(`--type=${f.type}`);
     if (f.priority !== undefined) args.push(`--priority=${f.priority}`);
     if (f.parent !== undefined) args.push(`--parent=${f.parent}`);
-    if (args.length === 2) return;
+    if (f.due !== undefined) args.push(`--due=${f.due}`);
+    if (args.length === bare) return;
     await this.exec(args);
   }
 
@@ -288,5 +308,13 @@ export class Beads {
   /** `session` is the Claude Code session that closed the bead, recorded by bd. */
   async close(id: string, reason: string, session?: string): Promise<void> {
     await this.exec(['close', id, '--reason', reason, ...(session ? ['--session', session] : [])]);
+  }
+
+  /**
+   * Close an epic or a milestone. bd refuses one with open children, or with an open blocker, unless `force`: say it only
+   * when the engineer was asked about them. The beads stay as they are.
+   */
+  async closeContainer(id: string, reason: string, force: boolean): Promise<void> {
+    await this.exec(['close', id, '--reason', reason, ...(force ? ['--force'] : [])]);
   }
 }

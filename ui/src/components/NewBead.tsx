@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { Epic } from '../../../src/cockpit/model.ts';
+import type { ContainerKind } from '../../../src/core/container-rules.ts';
 import { defaultSpecFormat } from '../../../src/core/spec.ts';
 import { createBead, getEpics, getRepos, refreshRepos } from '../api.ts';
+import { CONTAINER_FIELDS, parentOptions } from '../lib/containers.ts';
 import { ApiError } from '../lib/errors.ts';
 import {
   ACCEPTANCE_PLACEHOLDER,
@@ -40,6 +42,8 @@ import { focusField, showFocused } from '../fieldInView.ts';
 import { useDiscard } from './useDiscard.tsx';
 
 type P = {
+  /** New epic and New milestone are this form with the type set and only the fields that apply. */
+  what: ContainerKind | 'bead';
   onClose: () => void;
   onCreated: (id: string) => void;
   /** The form holds typed text. */
@@ -47,7 +51,7 @@ type P = {
 };
 
 /** The fields that can be wrong, from the top, with their ids. */
-const FIELDS = [['title', 'nb-title'], ['type', 'nb-type'], ['priority', 'nb-pri'], ['parent', 'nb-parent'], ['repos', 'nb-repos']] as const satisfies [keyof NewBeadErrors, string][];
+const FIELDS = [['title', 'nb-title'], ['type', 'nb-type'], ['priority', 'nb-pri'], ['parent', 'nb-parent'], ['due', 'nb-due'], ['repos', 'nb-repos']] as const satisfies [keyof NewBeadErrors, string][];
 
 const messageOf = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
 
@@ -136,12 +140,15 @@ export function RepoPicker({ id, value, onChange, error }: { id: string; value: 
 }
 
 /**
- * The New bead dialog: focus starts on the title and is kept inside (Radix); Enter submits;
+ * The New bead, New epic and New milestone dialog: focus starts on the title and is kept inside (Radix); Enter submits;
  * Esc, Cancel and the X close it, and ask first once a field was changed.
  * The caller restores focus on close.
  */
-export function NewBead({ onClose, onCreated, onDirty }: P) {
-  const [form, setForm] = useState<NewBeadForm>(emptyForm);
+export function NewBead({ what, onClose, onCreated, onDirty }: P) {
+  const fixed = what === 'bead' ? undefined : what;
+  const has = (k: keyof NewBeadForm): boolean => (fixed ? CONTAINER_FIELDS[fixed].includes(k) : k !== 'due');
+  const [form, setForm] = useState<NewBeadForm>(() => emptyForm(fixed));
+  const touched = formTouched(form, fixed);
   const [errors, setErrors] = useState<NewBeadErrors>({});
   const [serverError, setServerError] = useState<string>();
   const [busy, setBusyState] = useState(false);
@@ -200,8 +207,8 @@ export function NewBead({ onClose, onCreated, onDirty }: P) {
     }
   };
 
-  const discard = useDiscard(formTouched(form), onClose);
-  useDirty(formTouched(form), onDirty);
+  const discard = useDiscard(touched, onClose);
+  useDirty(touched, onDirty);
 
   const err = (k: keyof NewBeadErrors, id: string) => (errors[k] ? <FieldError id={id}>{errors[k]}</FieldError> : null);
 
@@ -220,11 +227,11 @@ export function NewBead({ onClose, onCreated, onDirty }: P) {
           if (!busyRef.current) discard.leave();
         }}
         // A click outside closes only an untouched form.
-        onInteractOutside={(e) => (busyRef.current || formTouched(form)) && e.preventDefault()}
+        onInteractOutside={(e) => (busyRef.current || touched) && e.preventDefault()}
       >
         <form aria-busy={busy} onSubmit={submit} onKeyDown={onKey} onFocus={discard.onFocus} noValidate className={LONG_FORM}>
           <DialogTitle className="mb-3 flex-none">
-            New bead <span className="font-mono text-xs font-normal text-muted-foreground">bd create</span>
+            New {what} {!fixed && <span className="font-mono text-xs font-normal text-muted-foreground">bd create</span>}
           </DialogTitle>
 
           <div className={LONG_FORM_BODY} data-form-body onFocus={showFocused}>
@@ -236,7 +243,7 @@ export function NewBead({ onClose, onCreated, onDirty }: P) {
                   ref={titleRef}
                   value={form.title}
                   onChange={(e) => set('title', e.target.value)}
-                  placeholder="What needs doing"
+                  placeholder={fixed === 'milestone' ? 'MVP' : fixed ? 'What the beads in it add up to' : 'What needs doing'}
                   maxLength={TITLE_MAX}
                   aria-invalid={!!errors.title}
                   aria-describedby={errors.title ? 'nb-title-err' : undefined}
@@ -245,48 +252,54 @@ export function NewBead({ onClose, onCreated, onDirty }: P) {
               </Field>
 
               <Field>
-                <FieldLabel htmlFor="nb-desc">Description (optional)</FieldLabel>
+                <FieldLabel htmlFor="nb-desc">Story (optional)</FieldLabel>
                 <Textarea
                   id="nb-desc"
                   className="field-sizing-fixed resize-y"
                   value={form.description}
                   onChange={(e) => set('description', e.target.value)}
                   rows={3}
-                  placeholder={DESCRIPTION_PLACEHOLDER}
+                  placeholder={fixed ? undefined : DESCRIPTION_PLACEHOLDER}
                 />
               </Field>
 
-              <Field>
-                <FieldLabel htmlFor="nb-accept">Acceptance criteria (optional, free text for now)</FieldLabel>
-                <Textarea
-                  id="nb-accept"
-                  className="field-sizing-fixed resize-y font-mono text-xs md:text-xs"
-                  value={form.acceptance}
-                  onChange={(e) => set('acceptance', e.target.value)}
-                  rows={4}
-                  spellCheck={false}
-                  placeholder={ACCEPTANCE_PLACEHOLDER}
-                  aria-describedby="nb-accept-note"
-                />
-                <FieldDescription id="nb-accept-note">Approve spec needs the story line and one criterion per line in the form shown.</FieldDescription>
-              </Field>
+              {has('acceptance') && (
+                <Field>
+                  <FieldLabel htmlFor="nb-accept">Acceptance criteria (optional, free text for now)</FieldLabel>
+                  <Textarea
+                    id="nb-accept"
+                    className="field-sizing-fixed resize-y font-mono text-xs md:text-xs"
+                    value={form.acceptance}
+                    onChange={(e) => set('acceptance', e.target.value)}
+                    rows={4}
+                    spellCheck={false}
+                    placeholder={ACCEPTANCE_PLACEHOLDER}
+                    aria-describedby="nb-accept-note"
+                  />
+                  <FieldDescription id="nb-accept-note">Approve spec needs the story line and one criterion per line in the form shown.</FieldDescription>
+                </Field>
+              )}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field>
-                  <FieldLabel htmlFor="nb-type">Type</FieldLabel>
-                  <NativeSelect className="w-full" id="nb-type" value={form.type} onChange={(e) => set('type', e.target.value)} aria-invalid={!!errors.type}>
-                    {TYPE_GROUPS.map(([group, types]) => (
-                      <NativeSelectOptGroup key={group} label={group}>
-                        {types.map((t) => <NativeSelectOption key={t} value={t}>{t}</NativeSelectOption>)}
-                      </NativeSelectOptGroup>
-                    ))}
-                  </NativeSelect>
-                  {err('type', 'nb-type-err')}
-                </Field>
-                <Field>
-                  <FieldTitle>Spec format</FieldTitle>
-                  <FieldDescription><span className="font-mono text-foreground">{defaultSpecFormat(form.type)}</span>, the default for this type. It cannot be chosen yet.</FieldDescription>
-                </Field>
+                {!fixed && (
+                  <>
+                    <Field>
+                      <FieldLabel htmlFor="nb-type">Type</FieldLabel>
+                      <NativeSelect className="w-full" id="nb-type" value={form.type} onChange={(e) => set('type', e.target.value)} aria-invalid={!!errors.type}>
+                        {TYPE_GROUPS.map(([group, types]) => (
+                          <NativeSelectOptGroup key={group} label={group}>
+                            {types.map((t) => <NativeSelectOption key={t} value={t}>{t}</NativeSelectOption>)}
+                          </NativeSelectOptGroup>
+                        ))}
+                      </NativeSelect>
+                      {err('type', 'nb-type-err')}
+                    </Field>
+                    <Field>
+                      <FieldTitle>Spec format</FieldTitle>
+                      <FieldDescription><span className="font-mono text-foreground">{defaultSpecFormat(form.type)}</span>, the default for this type. It cannot be chosen yet.</FieldDescription>
+                    </Field>
+                  </>
+                )}
                 <Field>
                   <FieldLabel htmlFor="nb-pri">Priority</FieldLabel>
                   <NativeSelect className="w-full" id="nb-pri" value={form.priority} onChange={(e) => set('priority', Number(e.target.value))}>
@@ -294,37 +307,49 @@ export function NewBead({ onClose, onCreated, onDirty }: P) {
                   </NativeSelect>
                   {err('priority', 'nb-pri-err')}
                 </Field>
-                <Field>
-                  <FieldLabel htmlFor="nb-parent">Parent epic {form.type === 'epic' && '(none for an epic)'}</FieldLabel>
-                  <NativeSelect
-                    className="w-full"
-                    id="nb-parent"
-                    value={form.parent}
-                    onChange={(e) => set('parent', e.target.value)}
-                    disabled={!epics && !epicsError}
-                    aria-invalid={!!errors.parent}
-                    aria-describedby={errors.parent ? 'nb-parent-err' : undefined}
-                  >
-                    <NativeSelectOption value="">{NO_PARENT_OPTION}</NativeSelectOption>
-                    {(epics ?? []).map((e) => (
-                      <NativeSelectOption key={e.id} value={e.id}>{e.id} {e.title}</NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                  {err('parent', 'nb-parent-err')}
-                  {epicsError && <FieldError>Epics unavailable: {epicsError}</FieldError>}
-                </Field>
+                {has('parent') && (
+                  <Field>
+                    <FieldLabel htmlFor="nb-parent">Parent epic {form.type === 'epic' && '(optional)'}</FieldLabel>
+                    <NativeSelect
+                      className="w-full"
+                      id="nb-parent"
+                      value={form.parent}
+                      onChange={(e) => set('parent', e.target.value)}
+                      disabled={!epics && !epicsError}
+                      aria-invalid={!!errors.parent}
+                      aria-describedby={errors.parent ? 'nb-parent-err' : undefined}
+                    >
+                      <NativeSelectOption value="">{NO_PARENT_OPTION}</NativeSelectOption>
+                      {parentOptions(epics ?? [], { type: form.type }).map((e) => (
+                        <NativeSelectOption key={e.id} value={e.id}>{e.id} {e.title}</NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                    {err('parent', 'nb-parent-err')}
+                    {epicsError && <FieldError>Epics unavailable: {epicsError}</FieldError>}
+                  </Field>
+                )}
+                {has('due') && (
+                  <Field>
+                    <FieldLabel htmlFor="nb-due">Due date (optional)</FieldLabel>
+                    <Input id="nb-due" type="date" value={form.due} onChange={(e) => set('due', e.target.value)} aria-invalid={!!errors.due} aria-describedby={errors.due ? 'nb-due-err' : undefined} />
+                    {err('due', 'nb-due-err')}
+                  </Field>
+                )}
               </div>
 
-              <Field>
-                <FieldLabel htmlFor="nb-milestone">Milestone</FieldLabel>
-                <MilestonePicker id="nb-milestone" value={form.milestone} onChange={(m) => set('milestone', m)} />
-              </Field>
+              {has('milestone') && (
+                <Field>
+                  <FieldLabel htmlFor="nb-milestone">Milestone</FieldLabel>
+                  <MilestonePicker id="nb-milestone" value={form.milestone} onChange={(m) => set('milestone', m)} />
+                </Field>
+              )}
 
-              <Field>
-                <FieldLabel id="nb-repos-lbl" htmlFor="nb-repos">Repos (first ticked is the primary)</FieldLabel>
-                <RepoPicker id="nb-repos" value={form.repos} onChange={(r) => set('repos', r)} error={errors.repos} />
-              </Field>
-
+              {has('repos') && (
+                <Field>
+                  <FieldLabel id="nb-repos-lbl" htmlFor="nb-repos">Repos (first ticked is the primary)</FieldLabel>
+                  <RepoPicker id="nb-repos" value={form.repos} onChange={(r) => set('repos', r)} error={errors.repos} />
+                </Field>
+              )}
             </FieldGroup>
           </div>
 

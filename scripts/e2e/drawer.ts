@@ -437,7 +437,7 @@ async function main(): Promise<void> {
     const sockets: string[] = [];
     page.on('websocket', (w) => void (w.url().includes('/api/terminals/') && sockets.push(w.url())));
 
-    const made = await api(page, '/api/milestones', { method: 'POST', body: { title: 'MVP' } });
+    const made = await api(page, '/api/beads', { method: 'POST', body: { type: 'milestone', title: 'MVP' } });
     if (made.status >= 300) fail(`creating a milestone answered ${made.status}: ${made.text}`);
     const milestone = (JSON.parse(made.text) as { id: string }).id;
     const beads = (JSON.parse((await api(page, '/api/board')).text) as { cards: { id: string; type: string; stage: string }[] }).cards;

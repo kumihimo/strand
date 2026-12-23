@@ -2,16 +2,17 @@ import { cn } from 'cn';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { ChevronDownIcon } from 'lucide-react';
 import type { BeadDetail } from '../../../src/cockpit/model.ts';
-import { REASON_MAX, closeReasonProblem, closeVerdict, deleteVerdict, reopenVerdict, type Verdict } from '../../../src/core/bead-rules.ts';
+import { REASON_MAX, closeReasonProblem, closeVerdict, deleteVerdict, reopenVerdict } from '../../../src/core/bead-rules.ts';
 import { closeBead, deleteBead, reopenBead } from '../api.ts';
 import { DANGER, FORCED_EDGE } from '../lib/look.ts';
 import { messageOf } from '../lib/errors.ts';
 import { actionFactsOf } from '../lib/detail.ts';
+import { MenuItem } from './MenuItem.tsx';
 import { Notice } from './Notice.tsx';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from './ui/alert-dialog.tsx';
 import { Button } from './ui/button.tsx';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog.tsx';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu.tsx';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu.tsx';
 import { Field, FieldError, FieldLabel } from './ui/field.tsx';
 import { Textarea } from './ui/textarea.tsx';
 import { useDirty } from '../useDirty.ts';
@@ -27,16 +28,6 @@ type P = {
   /** The bead is gone: leave its detail. */
   onDeleted: () => void;
 };
-
-/** One menu item that is disabled with its reason when the rule refuses. */
-function Item({ label, verdict, destructive, onSelect }: { label: string; verdict: Verdict; destructive?: boolean; onSelect: () => void }) {
-  return (
-    <DropdownMenuItem variant={destructive ? 'destructive' : 'default'} disabled={!verdict.ok} onSelect={onSelect} className="flex-col items-start gap-0">
-      <span>{label}</span>
-      {!verdict.ok && <span className="text-xs text-muted-foreground">{verdict.reason}</span>}
-    </DropdownMenuItem>
-  );
-}
 
 /**
  * The bead's Actions menu: Close as won't do or Reopen, and Delete. A refused item stays in the menu, disabled,
@@ -79,12 +70,12 @@ export function BeadActions({ d, live, onChanged, onDirty, onDeleted }: P) {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-56">
           {closed ? (
-            <Item label="Reopen" verdict={reopenVerdict(f)} onSelect={reopen} />
+            <MenuItem label="Reopen" verdict={reopenVerdict(f)} onSelect={reopen} />
           ) : (
-            <Item label="Close as won't do" verdict={closeVerdict(f)} onSelect={() => (setProblem(undefined), setDialog('close'))} />
+            <MenuItem label="Close as won't do" verdict={closeVerdict(f)} onSelect={() => (setProblem(undefined), setDialog('close'))} />
           )}
           <DropdownMenuSeparator />
-          <Item label="Delete" verdict={deleteVerdict(f)} destructive onSelect={() => (setProblem(undefined), setDialog('delete'))} />
+          <MenuItem label="Delete" verdict={deleteVerdict(f)} destructive onSelect={() => (setProblem(undefined), setDialog('delete'))} />
         </DropdownMenuContent>
       </DropdownMenu>
       {problem && <Notice kind="error" className="my-0">{problem}</Notice>}

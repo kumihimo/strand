@@ -154,7 +154,7 @@ const MEANING: Record<string, [says: string, by: RegExp]> = {
   MessageSquareIcon: ['manager chat', />\s*(?:Chat|<span>Workspace chat<\/span>)/],
   PanelLeftCloseIcon: ['collapse the sidebar', /^Icon = pinned \? PanelLeftCloseIcon/],
   PanelLeftOpenIcon: ['expand the sidebar', /^Icon = pinned \? PanelLeftCloseIcon : PanelLeftOpenIcon/],
-  PlusIcon: ['add', /New bead|Create milestone|Add (?:beads|comment)/],
+  PlusIcon: ['add', /New (?:bead|epic|milestone)|Add (?:beads|comment)/],
   SettingsIcon: ['settings', /^settings:/],
   SquareKanbanIcon: ['board', /^board:/],
   XIcon: ['close', /label="Close /],

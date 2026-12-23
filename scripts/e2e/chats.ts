@@ -99,7 +99,7 @@ async function main(): Promise<void> {
     const { app, page } = launched;
     await page.setViewportSize(WIDE);
     answerQuestions(page, () => true);
-    const made = await api(page, '/api/milestones', { method: 'POST', body: { title: 'MVP' } });
+    const made = await api(page, '/api/beads', { method: 'POST', body: { type: 'milestone', title: 'MVP' } });
     if (made.status >= 300) fail(`creating a milestone answered ${made.status}: ${made.text}`);
     const milestone = (JSON.parse(made.text) as { id: string }).id;
     const epicTitle = (JSON.parse((await api(page, `/api/beads/${epic}`)).text) as { title: string }).title;

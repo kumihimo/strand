@@ -8,6 +8,7 @@ import { COMMENT_MAX, commentProblem } from '../../../src/core/bead-rules.ts';
 import { useDirty } from '../useDirty.ts';
 import { Artefacts } from '../components/Artefacts.tsx';
 import { BeadActions } from '../components/BeadActions.tsx';
+import { ContainerActions } from '../components/ContainerActions.tsx';
 import { DataTable } from '../components/DataTable.tsx';
 import { CHOICE, DiffTab } from '../components/DiffTab.tsx';
 import { CopyCommand } from '../components/CopyCommand.tsx';
@@ -32,7 +33,8 @@ import { NativeSelect, NativeSelectOption } from '../components/ui/native-select
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs.tsx';
 import { Textarea } from '../components/ui/textarea.tsx';
 import { ToggleGroup, ToggleGroupItem } from '../components/ui/toggle-group.tsx';
-import {
+import { changedText,
+  actionFactsOf,
   DESCRIPTION_LINES,
   DESIGN_LINES,
   NOTE_MAX,
@@ -42,6 +44,8 @@ import {
   hasProseLines,
   requestChangesProblem,
 } from '../lib/detail.ts';
+import { isContainer } from '../lib/containers.ts';
+import { dueText } from '../lib/milestones.ts';
 import { localMinute } from '../lib/date.ts';
 import { stageLabel } from '../lib/format.ts';
 import { COMMENT_TABLE, SESSION_TABLE, sessionState, sortTable } from '../lib/tables.ts';
@@ -79,7 +83,13 @@ type P = {
   onExpandForSession: () => void;
   /** The edit form holds unsaved changes: App guards route changes and closing the window. */
   onEditDirty: (dirty: boolean) => void;
+  /** The epics and milestones whose manager chat is live. */
+  liveChats: ReadonlySet<string>;
   onChanged: () => void;
+  /** What a delete did not finish: the drawer is closed by then. */
+  onWarning: (text: string | undefined) => void;
+  /** What has the focus after a delete. */
+  afterDelete: () => HTMLElement | null;
   onError: (e: unknown) => void;
 };
 
@@ -87,7 +97,7 @@ type P = {
  * The bead in the drawer: its detail, session and terminal. App mounts one under the page and keeps it across pages, so
  * the terminal keeps its socket and scrollback.
  */
-export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, onToggleDrawer, onExpandForSession, onEditDirty, onChanged, onError }: P) {
+export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, onToggleDrawer, onExpandForSession, liveChats, onEditDirty, onChanged, onWarning, afterDelete, onError }: P) {
   const route = useCurrentRoute();
   const [failed, setFailed] = useState<string>();
   // Unsaved text: a draft in the edit form or a change request (told by BeadText), or a comment. The comment is kept
@@ -97,6 +107,10 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
   const comment = typed.id === id ? typed.text : '';
   // The typed reason of Close as won't do, and the bead typed in Relations.
   const [closing, setClosing] = useState(false);
+  const onDeleted = () => {
+    dropBead(id);
+    onChanged();
+  };
   const [linking, setLinking] = useState(false);
   const unsaved = dirty || closing || linking || comment.trim() !== '';
   useDirty(unsaved, onEditDirty);
@@ -223,6 +237,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
             <ExtraPills card={data} />
             <Pill>{data.type}</Pill>
             {data.branch && <Pill className="font-mono" title="Branch">⎇ {data.branch}</Pill>}
+            {data.due && <Pill>{dueText(data)!.text}</Pill>}
             {data.repo && <Pill className="font-mono" title="Primary repo">repo: {data.repo}</Pill>}
             {data.milestone && (
               <a href={milestoneHref(route, data.milestone)} className="no-underline" title={`Milestone ${data.milestone}`}>
@@ -249,16 +264,11 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
               {/* Story, Criteria and Spec put their Edit button here (a portal). First, so the others stay where they are on a tab without it. */}
               <span ref={setSlot} className="flex-none empty:hidden" />
               <RelationsDialog key={data.id} d={data} cards={cards} onChanged={onChanged} onDirty={setLinking} />
-              <BeadActions
-                d={data}
-                live={termOpen}
-                onChanged={onChanged}
-                onDirty={setClosing}
-                onDeleted={() => {
-                  dropBead(id);
-                  onChanged();
-                }}
-              />
+              {isContainer(data.type) ? (
+                <ContainerActions key={data.id} id={data.id} facts={{ ...actionFactsOf(data, termOpen), chat: liveChats.has(data.id) }} bar onChanged={onChanged} onDeleted={(warning) => (onWarning(warning), onDeleted())} afterDelete={afterDelete} />
+              ) : (
+                <BeadActions d={data} live={termOpen} onChanged={onChanged} onDirty={setClosing} onDeleted={onDeleted} />
+              )}
             </span>
           </div>
           {/* One BeadText for the three tabs, so the edit form and the save messages stay while moving among them. */}
@@ -344,7 +354,7 @@ function BeadText({ d, tab, slot, onApproved, onError, onDirty }: { d: Detail; t
     setEditing(false);
     setWarn(o?.warn);
     setApproveError(o?.notApproved === undefined ? undefined : `Saved. Not approved: ${o.notApproved}`);
-    setSaved(o?.saved ? `Saved${o.changed.length ? `: ${o.changed.join(', ')}` : ''}${o.approved ? '. Approved.' : ''}` : undefined);
+    setSaved(o?.saved ? `Saved${o.changed.length ? `: ${changedText(o.changed)}` : ''}${o.approved ? '. Approved.' : ''}` : undefined);
     if (o?.saved) onApproved();
     requestAnimationFrame(() => editBtn.current?.focus());
   };
@@ -395,7 +405,7 @@ function BeadText({ d, tab, slot, onApproved, onError, onDirty }: { d: Detail; t
         {editing && <EditBead d={d} onClose={closeEditing} onDirty={setEditDirty} />}
         {saved && <Notice kind="done">{saved}</Notice>}
         {tab === 'story' &&
-          (d.description?.trim() ? <Clamped text={d.description} lines={DESCRIPTION_LINES} /> : <Nothing>No description written yet.</Nothing>)}
+          (d.description?.trim() ? <Clamped text={d.description} lines={DESCRIPTION_LINES} /> : <Nothing>No story written yet.</Nothing>)}
         {tab === 'criteria' && (
           <div className="mb-2">
             <h4 className={sectionHead}>

@@ -3,6 +3,7 @@ import type { Comment } from '../../../src/core/bd.ts';
 import { CRITERION_FORM, captureProblems, criterionKey, hasEvidence, mergeCriteria, parseCriteria, specProblems } from '../../../src/core/facts.ts';
 import type { Criterion } from '../../../src/core/facts.ts';
 import type { ActionFacts, LinkKind } from '../../../src/core/bead-rules.ts';
+import { isDueDate } from '../../../src/core/milestones.ts';
 import type { ColumnKey } from './format.ts';
 import { NEEDS_PRIMARY, NO_PRIMARY, fieldOf, lacksPrimary } from './views.ts';
 
@@ -71,6 +72,8 @@ export type EditDraft = {
   repos: string[];
   /** Empty when the bead is in no milestone. */
   milestone: string;
+  /** A milestone's due date, `YYYY-MM-DD`, or empty. */
+  due: string;
 };
 
 export type EditChanges = Partial<{
@@ -85,8 +88,10 @@ export type EditChanges = Partial<{
   context: string[];
   /** Empty takes the bead out of its milestone. */
   milestone: string;
+  /** Empty takes the date away. */
+  due: string;
 }>;
-export type EditProblems = Partial<Record<'title' | 'description' | 'acceptance' | 'type' | 'parent' | 'repos', string>>;
+export type EditProblems = Partial<Record<'due' | 'title' | 'description' | 'acceptance' | 'type' | 'parent' | 'repos', string>>;
 
 const editLine = (c: Criterion): string => `- [ ] ${c.text}${c.check === undefined ? '' : ` (check: ${c.check})`}`;
 
@@ -137,6 +142,7 @@ export function editDraft(d: BeadDetail): EditDraft {
     parent: d.parent ?? '',
     repos: reposOf(d),
     milestone: d.milestone ?? '',
+    due: d.due ?? '',
   };
 }
 
@@ -152,14 +158,15 @@ export function draftChanges(d: BeadDetail, draft: EditDraft): EditChanges {
   if (draft.design !== (d.design ?? '')) out.design = draft.design;
   if (draft.type !== d.type) out.type = draft.type;
   if (draft.priority !== d.priority) out.priority = draft.priority;
-  // The server cannot clear a parent; an empty one is never sent (draftProblems explains it).
-  if (draft.parent && draft.parent !== (d.parent ?? '')) out.parent = draft.parent;
+  // Only an epic can go without a parent (draftProblems says so for the others).
+  if ((draft.parent || draft.type === 'epic') && draft.parent !== (d.parent ?? '')) out.parent = draft.parent;
   // The whole set: the server replaces every repo and context label at once.
   if (!sameList(draft.repos, reposOf(d))) {
     out.repo = draft.repos[0] ?? '';
     out.context = draft.repos.slice(1);
   }
   if (draft.milestone !== (d.milestone ?? '')) out.milestone = draft.milestone;
+  if (draft.due !== (d.due ?? '')) out.due = draft.due;
   return out;
 }
 
@@ -189,6 +196,7 @@ export function draftProblems(d: BeadDetail, draft: EditDraft): EditProblems {
   }
   for (const p of captureProblems({ title: draft.title.trim(), type: draft.type, parent: draft.parent })) put(p);
   if (!draft.title.trim()) out.title = 'Title is required';
+  if (draft.due && !isDueDate(draft.due)) out.due = 'Pick a date, or leave it empty.';
   if (d.repo && d.branch && draft.repos[0] !== d.repo) out.repos = `This bead has a branch in ${d.repo}, so its primary repo cannot change.`;
   else if (lacksPrimary(draft.repos) && !sameList(draft.repos, reposOf(d))) out.repos = NEEDS_PRIMARY;
   return out;
@@ -206,11 +214,11 @@ export type DraftField = keyof EditDraft;
 export type DraftValue = string | number | string[];
 export type ConflictField = { field: DraftField; mine: DraftValue; theirs: DraftValue };
 
-const DRAFT_FIELDS: DraftField[] = ['title', 'description', 'acceptance', 'design', 'type', 'priority', 'parent', 'repos', 'milestone'];
+const DRAFT_FIELDS: DraftField[] = ['title', 'description', 'acceptance', 'design', 'type', 'priority', 'parent', 'repos', 'milestone', 'due'];
 
 export const FIELD_LABEL: Record<DraftField, string> = {
   title: 'title',
-  description: 'description',
+  description: 'story',
   acceptance: 'acceptance criteria',
   design: 'spec body',
   type: 'type',
@@ -218,7 +226,11 @@ export const FIELD_LABEL: Record<DraftField, string> = {
   parent: 'parent epic',
   repos: 'repos',
   milestone: 'milestone',
+  due: 'due date',
 };
+
+/** The fields a save changed, in the words of the form. */
+export const changedText = (changed: readonly string[]): string => changed.map((c) => (FIELD_LABEL as Record<string, string>)[c] ?? c).join(', ');
 
 /** Whitespace around a title or the criteria is not a difference; repos compare in order. */
 const norm = (v: DraftValue): string | number => (Array.isArray(v) ? JSON.stringify(v) : typeof v === 'string' ? v.trim() : v);
@@ -399,8 +411,9 @@ export function openResultText(name: string): string {
 /* ---------- bead actions ---------- */
 
 /** The facts the action rules read, from the detail. `live` is whether the cockpit has a live terminal for the bead. */
-export function actionFactsOf(d: Pick<BeadDetail, 'status' | 'branch' | 'pr' | 'relations'>, live: boolean): ActionFacts {
+export function actionFactsOf(d: Pick<BeadDetail, 'type' | 'status' | 'branch' | 'pr' | 'relations'>, live: boolean): ActionFacts {
   return {
+    type: d.type,
     status: d.status,
     hasBranch: d.branch !== undefined,
     hasPr: d.pr !== undefined,

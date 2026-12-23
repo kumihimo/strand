@@ -87,7 +87,7 @@ async function open({ app, page }: Launched, epic: string) {
     if (r.status >= 300) fail(`${to} answered ${r.status}: ${r.text}`);
     return (JSON.parse(r.text) as { id: string }).id;
   };
-  const milestone = await made('/api/milestones', { title: 'MVP' });
+  const milestone = await made('/api/beads', { type: 'milestone', title: 'MVP' });
   const bead = await made('/api/beads', { title: 'Export orders', type: 'task', priority: 2, parent: epic, milestone, description: 'A long story. '.repeat(400), acceptance: CRITERIA });
 
   /** Drawn, and what watches a size has answered: two frames and a little. */

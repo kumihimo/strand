@@ -16,10 +16,10 @@ const card = (o: Partial<BeadCard>): BeadCard => ({
 const beads = (done: number, total: number): BeadCard[] =>
   Array.from({ length: total }, (_, i) => card({ id: `b-${i}`, ...(i < done ? { status: 'closed', stage: 'done' } : { ready: true }) }));
 const epic = (done: number, total: number, subEpics = 0): Epic => ({
-  id: 'e-1', title: 'An epic', priority: 1, total, subEpics, counts: { closed: done, inProgress: 0, ready: total - done, blocked: 0 }, children: beads(done, total),
+  id: 'e-1', title: 'An epic', priority: 1, status: 'open', total, subEpics, counts: { closed: done, inProgress: 0, ready: total - done, blocked: 0 }, children: beads(done, total),
 });
 const milestone = (done: number, total: number): Milestone => ({
-  id: 'm-1', title: 'A milestone', status: 'open', priority: 2, done, total, children: beads(done, total),
+  id: 'm-1', title: 'A milestone', status: 'open', priority: 2, done, total, children: beads(done, total), epics: [],
   counts: { backlog: total - done, specify: 0, build: 0, verify: 0, review: 0, done },
 });
 
@@ -84,7 +84,7 @@ test('AT-2 the read model gives an epic the number of its beads', async () => {
   const model = Object.create(Model.prototype) as Model;
   const cards = [...beads(1, 3), card({ id: 'sub', type: 'epic' })];
   const e = { id: 'e-1', title: 'An epic', issue_type: 'epic', status: 'open', priority: 1 };
-  Object.assign(model, { snapshot: async () => ({ beads: new Map([[e.id, e]]), children: new Map([[e.id, cards.map((c) => c.id)]]), cards: new Map(cards.map((c) => [c.id, c])) }) });
+  Object.assign(model, { snapshot: async () => ({ beads: new Map([[e.id, e]]), children: new Map([[e.id, cards.map((c) => c.id)]]), cards: new Map([card({ id: e.id, type: 'epic' }), ...cards].map((c) => [c.id, c])) }) });
   const [got] = await model.epics();
   assert.deepEqual([got!.total, got!.children.length, got!.subEpics, epicProgress(got!)], [3, 3, 1, 33], 'an epic under it is no bead of its own');
 });

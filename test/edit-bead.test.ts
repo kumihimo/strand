@@ -74,6 +74,7 @@ function fake(initial: Row) {
       r.labels = [...r.labels.filter((l) => !remove.includes(l)), ...((f.addLabels ?? []) as string[])];
       bump();
     },
+    listAll: async () => [state.row, ...['t-e', 't-f'].map((id) => ({ id, issue_type: 'epic', status: 'open', labels: [], dependencies: [] }))],
     note: async (id: string, text: string) => {
       calls.push({ op: 'note', args: [id, text] });
       state.row.notes = state.row.notes ? `${state.row.notes}\n${text}` : text;

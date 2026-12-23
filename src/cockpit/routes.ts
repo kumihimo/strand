@@ -101,7 +101,7 @@ export function registerActionRoutes(
     if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'bead not found' });
     const b = asObject(req.body);
     const edit: BeadEdit = {};
-    for (const k of ['title', 'description', 'acceptance', 'design', 'type', 'priority', 'parent', 'repo', 'context', 'milestone'] as const) {
+    for (const k of ['title', 'description', 'acceptance', 'design', 'type', 'priority', 'parent', 'due', 'repo', 'context', 'milestone'] as const) {
       if (b[k] !== undefined) (edit as Record<string, unknown>)[k] = b[k];
     }
     try {
@@ -164,6 +164,7 @@ export function registerActionRoutes(
           description: b.description,
           acceptance: b.acceptance,
           milestone: b.milestone,
+          due: b.due,
         },
         repos.list().repos,
       );

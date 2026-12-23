@@ -1,6 +1,7 @@
 // What the TUI shows: the state as lines. Pure. How beads are grouped, ordered and worded comes from the cockpit's own
 // modules (ui/src/lib), so the two never disagree.
 import type { BeadCard, Epic, Milestone } from '../cockpit/model.ts';
+import { isContainer } from '../../ui/src/lib/containers.ts';
 import { localMinute } from '../../ui/src/lib/date.ts';
 import { COLUMNS, approveState, criteriaRows, hasProseLines, newestFirst, prRef, relationGroups } from '../../ui/src/lib/detail.ts';
 import { STAGE_ORDER, applyEpics, boardColumns } from '../../ui/src/lib/filter.ts';
@@ -10,7 +11,7 @@ import { epicEmptyText, epicProgress, milestoneProgress, percentText } from '../
 import { liveElsewhere } from '../../ui/src/lib/terminal.ts';
 import { ACCEPTANCE_PLACEHOLDER, DESCRIPTION_PLACEHOLDER, NEEDS_PRIMARY, NO_PARENT_OPTION, NO_REPO_NOTE, PRIORITIES, approveCount, epicSegments, lacksPrimary } from '../../ui/src/lib/views.ts';
 import { cursorOf, editLines, type Edit } from './edit.ts';
-import { BINDINGS, FORM_FIELDS, MIN_COLS, MIN_ROWS, TABS, VIEWS, picked, tooSmall, type FormField, type Overlay, type Picker, type State, type Tab, type View } from './state.ts';
+import { BINDINGS, MIN_COLS, MIN_ROWS, TABS, VIEWS, addPicker, formFields, isText, picked, tooSmall, type FormField, type Overlay, type Picker, type State, type Tab, type View } from './state.ts';
 import { cleanLine, lineText, marked, pad, truncate, width, wrap, type Line, type Span, type Style } from './text.ts';
 
 /** `cursor` is set while text is typed: the only time the cursor shows. */
@@ -150,30 +151,33 @@ function children(s: State, parent: string, cards: BeadCard[], cols: number): Ro
 const foldMark = (s: State, key: string): Span => dim(s.folded.includes(key) ? '+ ' : '- ');
 
 function epicRows(s: State, d: D): Row[] {
-  const shown = applyEpics(d.epics, s.filter);
-  if (d.epics.length === 0) return [note('No open epics. Press n and pick the type epic.')];
-  if (shown.length === 0) return [note('No epic has a bead that matches the filter.')];
+  const shown = applyEpics(d.epics, s.filter, undefined, s.keep);
+  if (d.epics.length === 0) return [note('No epics yet. N makes one.')];
+  if (shown.length === 0) return [note(s.filter.text ? 'No epic has a bead that matches the filter.' : 'Every epic is closed. x shows them.')];
   const cols = idCols(shown.flatMap((e) => e.children.map((c) => c.id)));
   return shown.flatMap((e: Epic) => {
     const n = Object.fromEntries(epicSegments(e).map((x) => [x.key, x.n]));
     const percent = percentText(epicProgress(e), epicEmptyText(e));
     const counts = e.total === 0 ? percent : `${percent} · ${n.closed ?? 0}/${e.total} closed · ${n.inProgress ?? 0} in progress · ${n.ready ?? 0} ready · ${n.blocked ?? 0} blocked${n.other ? ` · ${n.other} other` : ''}`;
-    const head: Row = { key: e.id, bead: e.id, folds: e.id, lines: [[' ', foldMark(s, e.id), [e.id, 'accent'], ` P${e.priority} `, [e.title, 'bold']], ['   ', dim(counts)]] };
+    const head: Row = { key: e.id, bead: e.id, folds: e.id, lines: [[' ', foldMark(s, e.id), [e.id, 'accent'], ` P${e.priority} `, [e.title, 'bold'], ...(e.status === 'closed' ? [dim('  closed')] : [])], ['   ', dim(counts)]] };
     if (e.total === 0 || s.folded.includes(e.id)) return [head];
     return [head, ...(e.children.length ? children(s, e.id, e.children, cols) : [note('  All children are closed. x shows them.')])];
   });
 }
 
 function milestoneRows(s: State, d: D): Row[] {
-  if (d.milestones.length === 0) return [note('No milestones yet. The desktop app makes them.')];
-  const cols = idCols(d.milestones.flatMap((m) => m.children.map((c) => c.id)));
+  if (d.milestones.length === 0) return [note('No milestones yet. N makes one.')];
+  const cols = idCols(d.milestones.flatMap((m) => [...m.children, ...m.epics].map((c) => c.id)));
   return d.milestones.flatMap((m: Milestone) => {
     const due = dueText(m);
     const percent = percentText(milestoneProgress(m));
     const counts = m.total === 0 ? percent : [percent, `${m.done}/${m.total} done`, ...STAGE_ORDER.filter((x) => x !== 'done' && m.counts[x] > 0).map((x) => `${stageLabel(x)} ${m.counts[x]}`)].join(' · ');
     const status: Line = m.status === 'closed' ? [dim('  closed')] : due ? [[`  ${due.text}`, due.overdue ? 'bad' : 'dim']] : [dim('  no due date')];
     const head: Row = { key: m.id, bead: m.id, folds: m.id, lines: [[' ', foldMark(s, m.id), [m.id, 'accent'], ' ', [m.title, 'bold'], ...status], ['   ', dim(counts)]] };
-    return s.folded.includes(m.id) ? [head] : [head, ...children(s, m.id, m.children, cols)];
+    if (s.folded.includes(m.id)) return [head];
+    // An epic in it is not counted: its beads are in the milestone only by themselves.
+    const epics = m.epics.map((c) => item(s, cols, { key: `${m.id}/${c.id}`, id: c.id, title: c.title, priority: c.priority, card: c, right: [dim(`epic${c.status === 'closed' ? ' · closed' : ''}`)], folds: m.id, indent: 2 }));
+    return [head, ...children(s, m.id, m.children, cols), ...epics];
   });
 }
 
@@ -191,7 +195,7 @@ export function detailLines(s: State): Line[] {
   const out: Line[] = b.problem ? [...told(b.problem, s.cols, 'bad'), []] : [];
   switch (b.tab) {
     case 'story': {
-      out.push(...(d.description?.trim() ? para(d.description, s.cols) : [[dim('No description written yet.')]]));
+      out.push(...(d.description?.trim() ? para(d.description, s.cols) : [[dim('No story written yet.')]]));
       const titles = new Map((s.data?.board.cards ?? []).map((c) => [c.id, c.title]));
       for (const e of s.data?.epics ?? []) titles.set(e.id, e.title);
       for (const g of relationGroups(d.relations)) {
@@ -253,7 +257,7 @@ function beadHead(s: State): Line[] {
   const facts: Span[] = card ? [`P${card.priority} ${card.type} · ${stageLabel(card.stage)} · `, [statusPill(card), PILL[statusPill(card)] ?? 'dim']] : [];
   if (card?.needsYou) facts.push([' · needs you', 'warn']);
   else if (card?.live) facts.push([' · session live', 'good']);
-  for (const x of [card?.repo, card?.branch, card?.pr && prRef(card.pr).text, d?.milestoneTitle]) if (x) facts.push(dim(` · ${x}`));
+  for (const x of [card?.repo, card?.branch, card?.pr && prRef(card.pr).text, d?.milestoneTitle, d && dueText(d)?.text]) if (x) facts.push(dim(` · ${x}`));
   return [[[b.id, 'accent'], ' ', [card?.title ?? '', 'bold']], facts, tabLine(TABS.map((t) => (b.unread?.includes(t) ? `${TAB_LABEL[t]} *` : TAB_LABEL[t])), TABS.indexOf(b.tab))];
 }
 
@@ -295,37 +299,44 @@ function windowed(lines: Line[], row: number, page: number): { lines: Line[]; to
   return { lines: lines.slice(top, top + page), top };
 }
 
-function pickPage(s: State, p: Picker, ticked?: readonly string[]): Frame {
+/** `marks`: the first ticked one is the primary. */
+function pickPage(s: State, p: Picker, ticked?: readonly string[], { marks = true, rows: page = pageRows(s) } = {}): Frame {
   const items = picked(p);
   const rows = items.map((i, n): Line => {
     const at = ticked?.indexOf(i.value) ?? -1;
-    const line: Line = [n === p.index ? '> ' : '  ', ticked ? (at < 0 ? '[ ] ' : '[x] ') : '', i.label, at === 0 ? dim('  primary') : ''];
+    const line: Line = [n === p.index ? '> ' : '  ', ticked ? (at < 0 ? '[ ] ' : '[x] ') : '', i.label, marks && at === 0 ? dim('  primary') : ''];
     return n === p.index ? marked(line, s.cols) : line;
   });
   if (rows.length === 0) rows.push([dim(p.items.length ? '  No match.' : '  Nothing to pick.')]);
-  const win = windowed(rows, p.index, pageRows(s) - 2);
+  const win = windowed(rows, p.index, page - 2);
   return { lines: [[[p.title, 'head']], p.query ? ['Search: ', [p.query, 'bold']] : [dim('Type to search.')], ...win.lines] };
 }
 
 const FIELD_LABEL: Record<FormField, string> = {
-  title: 'Title', description: 'Description (optional)', acceptance: 'Acceptance criteria (optional, free text for now)',
-  type: 'Type', priority: 'Priority', parent: 'Parent epic', milestone: 'Milestone', repos: 'Repos', create: '[ Create the bead ]',
+  title: 'Title', description: 'Story (optional)', due: 'Due date, YYYY-MM-DD (optional)', acceptance: 'Acceptance criteria (optional, free text for now)',
+  type: 'Type', priority: 'Priority', parent: 'Parent epic', milestone: 'Milestone', repos: 'Repos', create: '',
+};
+const HINT = {
+  bead: { title: 'What needs doing', description: DESCRIPTION_PLACEHOLDER, acceptance: ACCEPTANCE_PLACEHOLDER, due: '' },
+  epic: { title: 'What the beads in it add up to', description: 'none', acceptance: ACCEPTANCE_PLACEHOLDER, due: '' },
+  milestone: { title: 'MVP', description: 'none', acceptance: '', due: 'none' },
 };
 
 function formPage(s: State, o: Extract<Overlay, { kind: 'form' }>): Frame {
-  if (o.pick) return pickPage(s, o.pick, FORM_FIELDS[o.field] === 'repos' ? o.form.repos : undefined);
+  if (o.pick) return pickPage(s, o.pick, formFields(o)[o.field] === 'repos' ? o.form.repos : undefined);
   const f = o.form;
+  const create = o.base ? '[ Save ]' : `[ Create the ${o.of} ]`;
   const lines: Line[] = [];
   let cursor: Frame['cursor'];
   let focus = 0;
-  FORM_FIELDS.forEach((name, i) => {
+  formFields(o).forEach((name, i) => {
     const on = i === o.field;
     const mark = on ? '> ' : '  ';
     if (on) focus = lines.length;
-    if (name === 'title' || name === 'description' || name === 'acceptance') {
+    if (isText(name)) {
       lines.push([[`${mark}${FIELD_LABEL[name]}`, on ? 'head' : 'bold']]);
       const t = field(o.edits[name], textCols(s) - 2, 4);
-      const hint = { title: 'What needs doing', description: DESCRIPTION_PLACEHOLDER, acceptance: ACCEPTANCE_PLACEHOLDER }[name];
+      const hint = HINT[o.of][name];
       if (on) {
         cursor = { row: lines.length + t.row, col: t.col };
         focus = cursor.row;
@@ -334,14 +345,14 @@ function formPage(s: State, o: Extract<Overlay, { kind: 'form' }>): Frame {
     } else if (name === 'create') {
       lines.push([]);
       if (on) focus = lines.length;
-      lines.push(on ? [mark, [FIELD_LABEL.create, 'mark']] : [mark, FIELD_LABEL.create]);
+      lines.push(on ? [mark, [create, 'mark']] : [mark, create]);
     } else {
       const milestone = s.data?.milestones.find((m) => m.id === f.milestone);
       const epic = s.data?.epics.find((e) => e.id === f.parent);
       const value = {
         type: f.type,
         priority: PRIORITIES.find(([n]) => n === f.priority)![1],
-        parent: f.parent ? `${f.parent} ${epic?.title ?? ''}` : f.type === 'epic' ? 'none for an epic' : NO_PARENT_OPTION,
+        parent: f.parent ? `${f.parent} ${epic?.title ?? ''}` : NO_PARENT_OPTION,
         milestone: f.milestone ? (milestone?.title ?? f.milestone) : 'No milestone',
         repos: f.repos.length ? f.repos.map((r, n) => (n === 0 ? `${r} (primary)` : r)).join(', ') : 'none',
       }[name];
@@ -355,7 +366,7 @@ function formPage(s: State, o: Extract<Overlay, { kind: 'form' }>): Frame {
   const error = o.error ? told(o.error, s.cols, 'bad').slice(0, ERROR_ROWS) : [];
   const win = windowed(lines, focus, pageRows(s) - 1 - error.length);
   return {
-    lines: [[['New bead', 'head']], ...error, ...win.lines],
+    lines: [[[o.base ? `Edit ${o.of} ${o.base.id}` : `New ${o.of}`, 'head']], ...error, ...win.lines],
     cursor: cursor && { row: cursor.row - win.top + 1 + error.length, col: cursor.col },
   };
 }
@@ -363,14 +374,22 @@ function formPage(s: State, o: Extract<Overlay, { kind: 'form' }>): Frame {
 /** The most lines a refused form or note gives to the reason; the text typed must stay in view. */
 const ERROR_ROWS = 5;
 
+/** All of a question; a small terminal shows a part and scrolls. */
+export const confirmLines = (s: State, o: Extract<Overlay, { kind: 'confirm' }>): Line[] => [...told(o.title, s.cols, 'head'), [], ...o.lines.flatMap((l): Line[] => (l ? para(l, s.cols) : [[]]))];
+
 function overlayPage(s: State, o: Overlay): Frame {
   switch (o.kind) {
     case 'help':
       return { lines: helpLines(s).slice(o.top, o.top + pageRows(s)) };
     case 'confirm':
-      return { lines: [[[o.title, 'head']], [], ...o.lines.flatMap((l) => (l ? para(l, s.cols) : [[]]))] };
+      return { lines: confirmLines(s, o).slice(o.top ?? 0, (o.top ?? 0) + pageRows(s)) };
     case 'discard':
-      return { lines: [[['Discard what you typed?', 'head']]] };
+      return { lines: [[[o.over.kind === 'add' ? 'Leave without adding the ticked beads?' : 'Discard what you typed?', 'head']]] };
+    case 'add': {
+      const error = o.error ? told(o.error, s.cols, 'bad').slice(0, ERROR_ROWS) : [];
+      const f = pickPage(s, addPicker(o), o.ticked, { marks: false, rows: pageRows(s) - error.length });
+      return { lines: [f.lines[0]!, ...error, ...f.lines.slice(1)] };
+    }
     case 'resume':
       return pickPage(s, o.pick);
     case 'note': {
@@ -391,19 +410,22 @@ function overlayPage(s: State, o: Overlay): Frame {
 /** The keys worth a reminder where the engineer is now. */
 function hints(s: State): string {
   const o = s.over;
-  if (o?.kind === 'form') return o.pick ? (FORM_FIELDS[o.field] === 'repos' ? 'Enter tick  Esc done' : 'Enter pick  Esc back') : 'Tab next field  Ctrl+S create  Esc leave';
+  if (o?.kind === 'form') return o.pick ? (formFields(o)[o.field] === 'repos' ? 'Enter tick  Esc done' : 'Enter pick  Esc back') : `Tab next field  Ctrl+S ${o.base ? 'save' : 'create'}  Esc leave`;
+  if (o?.kind === 'add') return `Enter tick  Ctrl+S add ${o.ticked.length}  Esc leave  Tab ${o.closed ? 'open only' : 'closed too'}`;
   if (o?.kind === 'note') return 'Ctrl+S send  Esc leave';
   if (o?.kind === 'resume') return 'Enter resume  Esc back';
   if (o?.kind === 'filter') return 'Enter keep  Esc clear';
   if (o?.kind === 'help') return 'Up Down scroll  Esc back';
-  if (o?.kind === 'confirm') return `y ${o.yes}  n cancel`;
-  if (o) return `y discard${o.quit ? ' and quit' : ''}  n keep typing`;
+  if (o?.kind === 'confirm') return `y ${o.yes}  n cancel${confirmLines(s, o).length > pageRows(s) ? '  Up Down scroll' : ''}`;
+  if (o) return `y discard${o.quit ? ' and quit' : ''}  n ${o.over.kind === 'add' ? 'stay' : 'keep typing'}`;
   if (s.bead) {
     const d = s.bead.opened?.detail;
     const spec = d && approveState(d).show ? 'a approve  c request changes  ' : '';
+    if (d && isContainer(d.type)) return d.status === 'closed' ? 'Esc back  ? keys  O reopen  D delete' : 'Esc back  ? keys  e edit  A add beads  C close  D delete';
     return `Esc back  Tab next tab  ${d?.status === 'closed' ? '' : `s start  r resume  ${spec}`}? keys`;
   }
-  const more = { board: '/ filter  x closed  ', epics: 'Space fold  / filter  x closed  ', milestones: 'Space fold  ' }[s.view];
+  if (s.view !== 'board') return `Enter open  ? keys  N new  e edit  A add  t take out  C close  ${s.view === 'epics' ? 'x closed  ' : ''}q quit`;
+  const more = '/ filter  x closed  ';
   return `Enter open  Tab next view  n new  ${more}? keys  q quit`;
 }
 

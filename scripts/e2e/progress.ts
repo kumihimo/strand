@@ -174,7 +174,7 @@ async function main(): Promise<void> {
       return r.text;
     };
     const milestone = async (title: string, ids: string[]) => {
-      const m = (JSON.parse(await post('/api/milestones', { title })) as { id: string }).id;
+      const m = (JSON.parse(await post('/api/beads', { type: 'milestone', title })) as { id: string }).id;
       if (ids.length) await post('/api/milestones/assign', { ids, milestone: m });
       return m;
     };

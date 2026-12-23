@@ -3,12 +3,15 @@ import { dirname } from 'node:path';
 import type { Ctx } from '../cli/ctx.ts';
 import { repoDirFor } from '../cli/commands/work.ts';
 import { Model } from '../cockpit/model.ts';
-import { APPROVED_LINE, STALE, approveShown, changesLine, specifyProblem, typeInto } from '../cockpit/shared-actions.ts';
+import { APPROVED_LINE, STALE, afterWrite, approveShown, containerLive, changesLine, specifyProblem, typeInto } from '../cockpit/shared-actions.ts';
 import { requestChanges } from '../core/approve.ts';
 import { BdError } from '../core/bd.ts';
+import { reopenBead } from '../core/bead-actions.ts';
+import { containerQuestion } from '../core/container-rules.ts';
+import { PlanError, closeContainer, deleteContainer, placeBeads } from '../core/containers.ts';
 import { configPath, homeDir } from '../core/config.ts';
 import { BEAD_ID, createBead } from '../core/create-bead.ts';
-import { StaleEditError } from '../core/edit-bead.ts';
+import { StaleEditError, editBead } from '../core/edit-bead.ts';
 import { queueFile, readQueue } from '../core/queue-store.ts';
 import { listRepos } from '../core/repos.ts';
 import { liveSessions } from '../core/sessions.ts';
@@ -16,10 +19,12 @@ import { loadSnapshot } from '../core/snapshot.ts';
 import { PLUGIN_ROOT } from '../core/vendor.ts';
 import { HostTerminals, type CockpitTerminals } from '../host/client.ts';
 import { oneLine } from '../host/terminal-api.ts';
+import { changedText } from '../../ui/src/lib/detail.ts';
+import { takenOutText } from '../../ui/src/lib/containers.ts';
 import { localMinute } from '../../ui/src/lib/date.ts';
 import type { Data, Effect, Event, Opened } from './state.ts';
 
-type Write = Extract<Effect, { do: 'approve' | 'changes' | 'create' | 'start' }>;
+type Write = Extract<Effect, { do: 'approve' | 'changes' | 'create' | 'start' | 'edit-form' | 'edit' | 'end' | 'reopen' | 'place' }>;
 /** What the TUI needs of the desktop app's session host. It never starts one. */
 type Host = Pick<CockpitTerminals, 'list' | 'liveFor' | 'typeLine' | 'host' | 'close'>;
 
@@ -79,6 +84,23 @@ export function createSource(ctx: Ctx, host: Host = hostOf(ctx), model: Model = 
     return { args: ['work', e.id, ...more], what: `strand work ${e.id}` };
   }
 
+  /** Close or delete an epic or a milestone, or the question to ask first. */
+  async function end(ctx: Ctx, e: Extract<Write, { do: 'end' }>): Promise<Event> {
+    // A host that cannot be asked is no reason to refuse: the question names a chat that may still run.
+    const live = await containerLive(host, e.id).catch(() => ({ session: false, chat: false }));
+    const o = { token: e.token, live };
+    try {
+      const r = e.action === 'close' ? await closeContainer(ctx, e.id, o) : await deleteContainer(ctx, e.id, o);
+      const verb = e.action === 'close' ? 'Closed' : 'Deleted';
+      const warning = afterWrite(`${verb} ${e.id}`, r);
+      return { type: 'done', text: warning ?? `${verb} ${e.id}.${e.action === 'close' ? ' O reopens it.' : ''}`, warn: warning !== undefined, ...(e.action === 'delete' ? { gone: e.id } : { closed: e.id }) };
+    } catch (err) {
+      if (!(err instanceof PlanError)) throw err;
+      const q = containerQuestion(err.plan, e.token !== undefined);
+      return { type: 'ask', title: q.title, lines: [q.text, ...(q.beads.length ? ['', ...q.beads] : [])], yes: e.action, effect: { ...e, token: err.plan.token } };
+    }
+  }
+
   async function write(ctx: Ctx, e: Write): Promise<Event | HandOver> {
     switch (e.do) {
       case 'approve': {
@@ -95,6 +117,30 @@ export function createSource(ctx: Ctx, host: Host = hostOf(ctx), model: Model = 
       case 'create': {
         const b = await createBead(ctx, e.bead, repos());
         return { type: 'done', text: `Created ${b.id}.`, created: b.id };
+      }
+      case 'edit-form':
+        model.invalidate();
+        return { type: 'edit-form', detail: await model.detail(e.id) };
+      case 'edit': {
+        try {
+          const r = await editBead(ctx, e.id, e.changes, { version: e.version, known: repos() });
+          return { type: 'done', text: r.warning ?? `Saved ${e.id}: ${changedText(r.changed)}.`, warn: r.warning !== undefined };
+        } catch (err) {
+          if (!(err instanceof StaleEditError)) throw err;
+          model.invalidate();
+          return { type: 'edit-form', detail: await model.detail(e.id), stale: true };
+        }
+      }
+      case 'end':
+        return end(ctx, e);
+      case 'reopen':
+        await reopenBead(ctx, e.id);
+        return { type: 'done', text: `Reopened ${e.id}.` };
+      case 'place': {
+        const { changed } = await placeBeads(ctx, e.kind, e);
+        if (e.into !== null) return { type: 'done', text: `Added ${changed} bead${changed === 1 ? '' : 's'} to ${e.into}.` };
+        const type = (await loadSnapshot(ctx.beads)).beads.get(e.ids[0]!)?.issue_type ?? '';
+        return { type: 'done', text: takenOutText(e.kind, e.ids[0]!, type) };
       }
       case 'start':
         return start(e);

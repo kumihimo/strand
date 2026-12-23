@@ -298,8 +298,6 @@ async function main(): Promise<void> {
       await button('Cancel').click();
       await title.waitFor({ state: 'detached' });
       await go('#/board');
-      await go('#/milestones');
-      await back('New milestone', page.locator('#nm-title'), 'MVP 2');
       await go('#/settings');
       const setting = page.locator('form input[type="text"]:not(:disabled)').first();
       const old = await setting.inputValue();
@@ -320,7 +318,7 @@ async function main(): Promise<void> {
       await asked('Discard your changes?', 'Keep editing');
       await button('Discard').click();
       await page.locator('#nb-title').waitFor({ state: 'detached' });
-      return 'Close as, Relations, Request changes, Edit, New milestone, Settings and New bead';
+      return 'Close as, Relations, Request changes, Edit, Settings and New bead';
     });
 
     await check('a long form keeps its buttons in view', async () => {
@@ -428,8 +426,9 @@ async function main(): Promise<void> {
       await go('#/milestones');
       if (!(await page.getByRole('button', { name: /^Add beads/ }).count())) {
         await page.setViewportSize(WIDE);
-        await page.locator('#nm-title').fill('MVP 3');
-        await button('Create milestone').click();
+        await button('New milestone').click();
+        await page.locator('#nb-title').fill('MVP 3');
+        await button('Create').click();
         await page.getByRole('button', { name: /^Add beads/ }).first().waitFor({ timeout: 10_000 });
       }
       for (const size of [WIDE, SHORT]) {

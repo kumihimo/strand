@@ -87,17 +87,23 @@ test('AT-16 the due date reads as a date, marked overdue once passed while the m
   assert.equal(dueText({ status: 'open' }), undefined);
 });
 
-test('AT-16 the New milestone form needs a name and takes an optional real date', async () => {
-  const { newMilestoneProblems } = await import('../ui/src/lib/milestones.ts');
-  assert.deepEqual(newMilestoneProblems('MVP', ''), {});
-  assert.deepEqual(newMilestoneProblems('MVP', '2027-01-15'), {});
-  assert.deepEqual(Object.keys(newMilestoneProblems('  ', '')), ['title']);
-  assert.deepEqual(Object.keys(newMilestoneProblems('x'.repeat(61), '')), ['title']);
-  assert.deepEqual(Object.keys(newMilestoneProblems('MVP', '2027-02-30')), ['due']);
+test('New milestone needs a title and takes an optional real date; New epic needs no parent', async () => {
+  const { emptyForm, formTouched, validateNewBead } = await import('../ui/src/lib/views.ts');
+  const check = (type: string, more: object) => {
+    const v = validateNewBead({ ...emptyForm(type), ...more });
+    return 'ok' in v ? v.ok : Object.keys(v.errors);
+  };
+  assert.deepEqual(check('milestone', { title: 'MVP' }), { title: 'MVP', type: 'milestone', priority: 2 });
+  assert.deepEqual(check('milestone', { title: 'MVP', due: '2027-01-15' }), { title: 'MVP', type: 'milestone', priority: 2, due: '2027-01-15' });
+  assert.deepEqual(check('milestone', { title: '  ' }), ['title']);
+  assert.deepEqual(check('milestone', { title: 'x'.repeat(61) }), ['title']);
+  assert.deepEqual(check('milestone', { title: 'MVP', due: '2027-02-30' }), ['due']);
+  assert.deepEqual(check('epic', { title: 'Reports' }), { title: 'Reports', type: 'epic', priority: 2 });
+  assert.equal(formTouched(emptyForm('epic'), 'epic'), false);
 });
 
-test('AT-16 Add beads offers open beads not in the milestone, filtered, grouped by epic with no epic last', async () => {
-  const { addCandidates } = await import('../ui/src/lib/milestones.ts');
+test('AT-16 Add beads offers open beads not in it, filtered, grouped by epic with no epic last; closed ones when asked for', async () => {
+  const { addCandidates } = await import('../ui/src/lib/containers.ts');
   const cards = [
     card({ id: 'in', milestone: 'm-1', parent: 'e-a' }),
     card({ id: 'closed', status: 'closed', parent: 'e-a' }),
@@ -107,8 +113,22 @@ test('AT-16 Add beads offers open beads not in the milestone, filtered, grouped 
     card({ id: 'a1', parent: 'e-a', title: 'Fix the login' }),
   ];
   assert.deepEqual(
-    addCandidates(cards, 'm-1').map((g) => [g.epic, g.cards.map((c) => c.id)]),
+    addCandidates(cards, 'milestone', 'm-1').map((g) => [g.epic, g.cards.map((c) => c.id)]),
     [['e-a', ['a1']], ['e-b', ['b1', 'b2']], [undefined, ['loose']]],
   );
-  assert.deepEqual(addCandidates(cards, 'm-1', 'LOGIN').map((g) => g.cards.map((c) => c.id)), [['a1']]);
+  assert.deepEqual(addCandidates(cards, 'milestone', 'm-1', 'LOGIN').map((g) => g.cards.map((c) => c.id)), [['a1']]);
+  assert.deepEqual(addCandidates(cards, 'epic', 'e-a').map((g) => g.epic), ['e-b', undefined]);
+  assert.deepEqual(addCandidates(cards, 'epic', 'e-b', '', true).flatMap((g) => g.cards.map((c) => c.id)), ['a1', 'closed', 'in', 'loose']);
+  const ids = (...a: Parameters<typeof addCandidates>) => addCandidates(...a).flatMap((g) => g.cards.map((c) => c.id));
+  assert.deepEqual(ids(cards, 'epic', 'e-b', 'LOGIN', false, ['closed', 'gone']), ['a1', 'closed'], 'a ticked bead stays in the list');
+});
+
+test('the parents an epic can have: open epics, not itself and none under it, and the one it has', async () => {
+  const { parentOptions } = await import('../ui/src/lib/containers.ts');
+  const epic = (id: string, o: object = {}) => ({ id, title: id, priority: 2, status: 'open', total: 0, subEpics: 0, counts: { closed: 0, inProgress: 0, ready: 0, blocked: 0 }, children: [], ...o });
+  const all = [epic('top'), epic('mid', { parent: 'top' }), epic('low', { parent: 'mid' }), epic('done', { status: 'closed' }), epic('other')];
+  const ids = (...a: Parameters<typeof parentOptions>) => parentOptions(...a).map((e) => e.id);
+  assert.deepEqual(ids(all, { type: 'epic' }), ['top', 'mid', 'low', 'other']);
+  assert.deepEqual(ids(all, { id: 'mid', type: 'epic' }, 'top'), ['top', 'other']);
+  assert.deepEqual(ids(all, { id: 't-1', type: 'task' }, 'done'), ['top', 'mid', 'low', 'done', 'other']);
 });

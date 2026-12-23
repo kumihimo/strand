@@ -1,14 +1,17 @@
 // The TUI's state and what each event does to it. Pure: `update` gives the next state and the effects to run.
-import type { BeadDetail, Board, Epic, Milestone } from '../cockpit/model.ts';
+import type { BeadCard, BeadDetail, Board, Epic, Milestone } from '../cockpit/model.ts';
+import type { ContainerAction, ContainerKind } from '../core/container-rules.ts';
 import type { TerminalInfo } from '../host/terminal-api.ts';
 import { DEFAULT_VIEW, type ViewState } from '../../ui/src/lib/filter.ts';
-import { approveState, requestChangesProblem } from '../../ui/src/lib/detail.ts';
+import { FIELD_LABEL, approveState, draftChanges, draftProblems, editDraft, rebase, requestChangesProblem, staleLines, type EditChanges, type EditDraft } from '../../ui/src/lib/detail.ts';
+import { CONTAINER_FIELDS, addCandidates, isContainer, keepTicks, parentOptions, placeOf } from '../../ui/src/lib/containers.ts';
 import { dueText } from '../../ui/src/lib/milestones.ts';
 import { sessionButtons } from '../../ui/src/lib/terminal.ts';
 import { ALL_TYPES, NO_PARENT_OPTION, PRIORITIES, emptyForm, filterRepos, formTouched, toggleRepo, validateNewBead, type NewBeadErrors, type NewBeadForm, type ValidBead } from '../../ui/src/lib/views.ts';
 import { editKey, editOf, type Edit } from './edit.ts';
 import { isChar, type Key } from './keys.ts';
-import { bodyRows, detailLines, helpLines, pageRows, rowsOf, textCols } from './views.ts';
+import { cleanLine } from './text.ts';
+import { bodyRows, confirmLines, detailLines, helpLines, pageRows, rowsOf, textCols } from './views.ts';
 
 export const VIEWS = ['board', 'epics', 'milestones'] as const;
 export type View = (typeof VIEWS)[number];
@@ -31,26 +34,49 @@ export type Effect =
   | { do: 'create'; bead: ValidBead }
   /** `sure`: the engineer has said yes to a second session beside a live one. */
   | { do: 'start'; id: string; start: StartMode; sure?: boolean }
+  /** Read an epic or a milestone and open its Edit form. */
+  | { do: 'edit-form'; id: string }
+  | { do: 'edit'; id: string; version: string; changes: EditChanges }
+  /** Close or delete an epic or a milestone. `token` is the one of the question the engineer said yes to. */
+  | { do: 'end'; action: ContainerAction; id: string; token?: string }
+  | { do: 'reopen'; id: string }
+  /** Put beads in an epic or a milestone, or take one out (`into` null). `from` is where the screen had each. */
+  | { do: 'place'; kind: ContainerKind; ids: string[]; into: string | null; from: Record<string, string | null> }
   | { do: 'redraw' }
   | { do: 'suspend' }
   | { do: 'quit' };
 
 export type PickItem = { value: string; label: string };
 export type FormField = keyof NewBeadForm | 'create';
+/** What a form makes or edits. */
+export type FormOf = 'bead' | ContainerKind;
 export const FORM_FIELDS: readonly FormField[] = ['title', 'description', 'acceptance', 'type', 'priority', 'parent', 'milestone', 'repos', 'create'];
-type TextField = 'title' | 'description' | 'acceptance';
-const isText = (f: FormField): f is TextField => f === 'title' || f === 'description' || f === 'acceptance';
+export type TextField = 'title' | 'description' | 'acceptance' | 'due';
+export const isText = (f: FormField): f is TextField => f === 'title' || f === 'description' || f === 'acceptance' || f === 'due';
+
+/** The fields of a form, in order. An epic's criteria are left for its Edit form, as in the desktop app. */
+export function formFields(o: { of: FormOf; base?: BeadDetail }): readonly FormField[] {
+  if (o.of === 'bead') return FORM_FIELDS;
+  const fields = CONTAINER_FIELDS[o.of];
+  return [...(o.base && o.of === 'epic' ? [...fields.slice(0, 2), 'acceptance' as const, ...fields.slice(2)] : fields), 'create'];
+}
 
 export type Picker = { title: string; items: PickItem[]; query: string; index: number };
 export type Overlay =
   | { kind: 'help'; top: number }
-  | { kind: 'confirm'; title: string; lines: string[]; yes: string; effect: Effect; shown?: boolean }
+  | { kind: 'confirm'; title: string; lines: string[]; yes: string; effect: Effect; shown?: boolean; /** The first line shown, when they do not all fit. */ top?: number }
   | { kind: 'resume'; id: string; pick: Picker }
   | { kind: 'note'; id: string; edit: Edit; error?: string }
-  | { kind: 'form'; form: NewBeadForm; field: number; edits: Record<TextField, Edit>; errors: NewBeadErrors; error?: string; pick?: Picker }
+  /** Tick beads to put in an epic or a milestone, on the list as it was when this opened. */
+  | { kind: 'add'; to: Target; cards: BeadCard[]; closed: boolean; query: string; index: number; ticked: string[]; error?: string }
+  /** `base`: an edit, with the bead as it was read; else a new one. */
+  | { kind: 'form'; of: FormOf; base?: BeadDetail; form: NewBeadForm; field: number; edits: Record<TextField, Edit>; errors: NewBeadErrors; error?: string; pick?: Picker }
   | { kind: 'filter'; edit: Edit }
   /** Text would be lost: ask first. `quit` when it was Ctrl+C. */
   | { kind: 'discard'; over: Overlay; quit: boolean; shown?: boolean };
+
+/** The epic or milestone a command is about. */
+export type Target = { kind: ContainerKind; id: string; title: string; status: string };
 
 export type OpenBead = {
   id: string;
@@ -83,6 +109,10 @@ export type State = {
   /** Why the last refresh failed; the older data stays on screen. */
   problem?: string;
   bead?: OpenBead;
+  /** The bead just made, until its row is there to select. */
+  made?: string;
+  /** The epic just closed: on screen until the cursor moves off it, so `O` and the message are about the same one. */
+  keep?: string;
   over?: Overlay;
   message?: { kind: 'good' | 'warn' | 'bad'; text: string };
   /** A write is under way: what it is. Only moving around and quitting work meanwhile. */
@@ -98,7 +128,9 @@ export type Event =
   | { type: 'opened'; id: string; opened: Opened }
   | { type: 'open-failed'; id: string; problem: string }
   /** A write or a session ended well. `created` is a new bead's id. */
-  | { type: 'done'; text: string; warn?: boolean; created?: string }
+  | { type: 'done'; text: string; warn?: boolean; created?: string; /** A bead that no longer exists. */ gone?: string; /** An epic or a milestone just closed. */ closed?: string }
+  /** An epic or a milestone to edit, as it is now. With `stale` the form on screen is older: carry it over. */
+  | { type: 'edit-form'; detail: BeadDetail; stale?: boolean }
   | { type: 'failed'; text: string }
   | { type: 'ask'; title: string; lines: string[]; yes: string; effect: Effect }
   | { type: 'notice'; text: string }
@@ -118,7 +150,7 @@ export function initialState(cols: number, rows: number): State {
 
 type Command =
   | 'view-1' | 'view-2' | 'view-3' | 'next' | 'previous' | 'up' | 'down' | 'page-up' | 'page-down' | 'first' | 'last'
-  | 'open' | 'fold' | 'fold-all' | 'closed' | 'filter' | 'back' | 'start' | 'resume' | 'approve' | 'changes' | 'new' | 'refresh' | 'help' | 'suspend' | 'quit';
+  | 'open' | 'fold' | 'fold-all' | 'closed' | 'filter' | 'back' | 'start' | 'resume' | 'approve' | 'changes' | 'new' | 'new-container' | 'edit' | 'close' | 'reopen' | 'delete' | 'add' | 'take-out' | 'refresh' | 'help' | 'suspend' | 'quit';
 type Where = 'all' | 'list' | 'bead';
 export type Binding = { command: Command; keys: string[]; show: string; help: string; where: Where };
 
@@ -136,6 +168,12 @@ export const BINDINGS: readonly Binding[] = [
   { command: 'first', keys: ['home', 'g'], show: 'Home g', help: 'To the start', where: 'all' },
   { command: 'last', keys: ['end', 'G'], show: 'End G', help: 'To the end', where: 'all' },
   { command: 'new', keys: ['n'], show: 'n', help: 'New bead', where: 'all' },
+  { command: 'new-container', keys: ['N'], show: 'N', help: 'New epic (in Epics) or milestone (in Milestones)', where: 'all' },
+  { command: 'edit', keys: ['e'], show: 'e', help: 'Edit the epic or milestone', where: 'all' },
+  { command: 'add', keys: ['A'], show: 'A', help: 'Add beads to the epic or milestone', where: 'all' },
+  { command: 'close', keys: ['C'], show: 'C', help: 'Close the epic or milestone', where: 'all' },
+  { command: 'reopen', keys: ['O'], show: 'O', help: 'Reopen the epic or milestone', where: 'all' },
+  { command: 'delete', keys: ['D'], show: 'D', help: 'Delete the epic or milestone (asks first)', where: 'all' },
   { command: 'refresh', keys: ['R', 'ctrl-l'], show: 'R Ctrl+L', help: 'Refresh now (it refreshes every 15 s)', where: 'all' },
   { command: 'help', keys: ['?'], show: '?', help: 'These keys', where: 'all' },
   { command: 'suspend', keys: ['ctrl-z'], show: 'Ctrl+Z', help: 'Back to the shell for now (not on Windows)', where: 'all' },
@@ -145,6 +183,7 @@ export const BINDINGS: readonly Binding[] = [
   { command: 'fold-all', keys: ['z'], show: 'z', help: 'Fold or unfold all', where: 'list' },
   { command: 'closed', keys: ['x'], show: 'x', help: 'Show or hide closed beads (Board, Epics)', where: 'list' },
   { command: 'filter', keys: ['/'], show: '/', help: 'Filter by id or title (Board, Epics)', where: 'list' },
+  { command: 'take-out', keys: ['t'], show: 't', help: 'Take the bead out of its epic or milestone', where: 'list' },
   { command: 'back', keys: ['esc', 'backspace'], show: 'Esc', help: 'Back to the list, or clear the filter', where: 'all' },
   { command: 'start', keys: ['s'], show: 's', help: 'Start a Claude session: Specify from Backlog, else work', where: 'bead' },
   { command: 'resume', keys: ['r'], show: 'r', help: 'Resume a session', where: 'bead' },
@@ -168,6 +207,12 @@ export function update(s: State, e: Event): Step {
   return { ...step, state: settle(s, step.state) };
 }
 
+/** Select the epic or milestone just made, once a refresh has it: one that had begun before does not. */
+function selectMade(s: State, data: Data): Partial<State> {
+  const view = data.epics.some((x) => x.id === s.made) ? 'epics' : data.milestones.some((x) => x.id === s.made) ? 'milestones' : undefined;
+  return view && s.made ? { made: undefined, lists: { ...s.lists, [view]: { ...s.lists[view], key: s.made } } } : {};
+}
+
 function apply(s: State, e: Event): Step {
   switch (e.type) {
     case 'key':
@@ -177,7 +222,8 @@ function apply(s: State, e: Event): Step {
     case 'loading':
       return only({ ...s, loading: true });
     case 'data':
-      return only({ ...s, data: e.data, loading: false, problem: undefined });
+      // A list that was refused as old is read again. Otherwise it stays as it is, so no row moves under a key.
+      return only({ ...s, ...selectMade(s, e.data), data: e.data, loading: false, problem: undefined, over: s.over?.kind === 'add' && s.over.error ? reread(s.over, e.data.board.cards) : s.over });
     case 'data-failed':
       return only({ ...s, loading: false, problem: e.problem });
     case 'opened':
@@ -188,15 +234,19 @@ function apply(s: State, e: Event): Step {
     case 'done': {
       const next: State = { ...s, busy: undefined, over: undefined, message: { kind: e.warn ? 'warn' : 'good', text: e.text } };
       // A new bead opens, as its card does in the cockpit.
-      if (e.created) return only({ ...next, bead: { id: e.created, tab: 'story', top: 0 } }, { do: 'open', id: e.created });
+      if (e.created) return only({ ...next, bead: { id: e.created, tab: 'story', top: 0 }, made: e.created }, { do: 'open', id: e.created });
+      if (e.closed) return only({ ...next, keep: e.closed });
+      if (e.gone && s.bead?.id === e.gone) return only({ ...next, bead: undefined });
       return only(next);
     }
     case 'failed': {
       const next: State = { ...s, busy: undefined };
       // The text typed stays, with the reason beside it.
-      if (s.over?.kind === 'form' || s.over?.kind === 'note') return only({ ...next, over: { ...s.over, error: e.text } });
+      if (s.over?.kind === 'form' || s.over?.kind === 'note' || s.over?.kind === 'add') return only({ ...next, over: { ...s.over, error: e.text } });
       return only({ ...next, over: undefined, message: { kind: 'bad', text: e.text } });
     }
+    case 'edit-form':
+      return only({ ...s, busy: undefined, over: e.stale && s.over?.kind === 'form' && s.over.base ? carried(s.over, s.over.base, e.detail) : editForm(e.detail) });
     case 'ask':
       return only({ ...s, busy: undefined, over: { kind: 'confirm', title: e.title, lines: e.lines, yes: e.yes, effect: e.effect } });
     case 'painted':
@@ -266,8 +316,90 @@ function command(was: State, key: Key): Step {
     if (s.bead) return only({ ...s, bead: toTab(s.bead, turn(TABS, s.bead.tab, by)) });
     return toView(s, turn(VIEWS, s.view, by));
   }
-  if (c === 'new') return s.busy ? say(s, s.busy) : only({ ...s, over: newForm() });
+  if (c === 'new') return s.busy ? say(s, s.busy) : only({ ...s, over: newForm('bead') });
+  if (onContainer(c)) return s.busy ? say(s, s.busy) : containerCommand(s, c);
   return s.bead ? beadCommand(s, s.bead, c) : listCommand(s, c);
+}
+
+/* ---------- epics and milestones ---------- */
+
+const ON_CONTAINER = ['new-container', 'edit', 'add', 'close', 'reopen', 'delete', 'take-out'] as const;
+type ContainerCommand = (typeof ON_CONTAINER)[number];
+const onContainer = (c: Command): c is ContainerCommand => (ON_CONTAINER as readonly Command[]).includes(c);
+
+/** The epic or milestone with this id: as it is open, else from the last refresh, which has no row of one just made. */
+function targetOf(s: State, id: string | undefined): Target | undefined {
+  const d = s.bead?.id === id ? s.bead?.opened?.detail : undefined;
+  if (d && isContainer(d.type)) return { kind: d.type, id: d.id, title: d.title, status: d.status };
+  const e = s.data?.epics.find((x) => x.id === id);
+  const m = e ? undefined : s.data?.milestones.find((x) => x.id === id);
+  const x = e ?? m;
+  return x && { kind: e ? 'epic' : 'milestone', id: x.id, title: x.title, status: x.status };
+}
+
+function containerCommand(s: State, c: ContainerCommand): Step {
+  if (c === 'new-container') {
+    if (s.view === 'board') return say(s, 'Press 2 for Epics or 3 for Milestones first, then N.');
+    return only({ ...s, over: newForm(s.view === 'epics' ? 'epic' : 'milestone') });
+  }
+  const row = s.bead ? undefined : rowsOf(s).find((r) => r.key === s.lists[s.view].key);
+  // Its own row, or itself when it is open. A bead's row stands for what the bead is in only where that is meant.
+  const own = targetOf(s, s.bead?.id ?? row?.bead);
+  const around = own ?? targetOf(s, row?.folds);
+  if (c === 'take-out') {
+    const card = row?.bead !== undefined && row.folds !== undefined && row.bead !== row.folds ? row.bead : undefined;
+    const from = card && targetOf(s, row!.folds);
+    if (!card || !from) return say(s, 'Select a bead under an epic (2) or a milestone (3) to take it out.');
+    return run(s, { do: 'place', kind: from.kind, ids: [card], into: null, from: { [card]: from.id } });
+  }
+  const t = c === 'add' ? around : own;
+  if (!t && s.bead && !s.bead.opened) return say(s, READING);
+  if (!t) return say(s, `Select ${s.view === 'board' || s.bead ? 'an epic (2) or a milestone (3)' : s.view === 'epics' ? 'the epic itself' : 'the milestone itself'} to ${c === 'add' ? 'add beads to' : c} it.`);
+  // The core functions say no to a close or a reopen that is not one: they read the bead as it is now.
+  if (c === 'reopen') return run(s, { do: 'reopen', id: t.id });
+  if (t.status === 'closed' && (c === 'edit' || c === 'add')) return say(s, `${t.id} is closed. O reopens it.`);
+  if (c === 'edit') return run(s, { do: 'edit-form', id: t.id });
+  if (c === 'add') return only({ ...s, over: { kind: 'add', to: t, cards: s.data!.board.cards, closed: false, query: '', index: 0, ticked: [] } });
+  return run(s, { do: 'end', action: c === 'close' ? 'close' : 'delete', id: t.id });
+}
+
+type Add = Extract<Overlay, { kind: 'add' }>;
+
+const reread = (o: Add, cards: BeadCard[]): Add => ({ ...o, cards, ticked: keepTicks(cards, o.to.kind, o.to.id, o.ticked) });
+
+/** The beads the Add beads page lists, as a picker: those that can go in, and any that are ticked. */
+export function addPicker(o: Add): Picker {
+  const cards = addCandidates(o.cards, o.to.kind, o.to.id, '', true).flatMap((g) => g.cards);
+  const items = cards.filter((c) => o.closed || c.status !== 'closed' || o.ticked.includes(c.id)).map((c) => {
+    const at = placeOf(o.to.kind, c);
+    return { value: c.id, label: `${c.id} ${c.title}${c.status === 'closed' ? ' (closed)' : ''}${at ? ` (in ${at})` : ''}` };
+  });
+  return { title: `Add beads to ${o.to.id} ${o.to.title}`, items, query: o.query, index: o.index };
+}
+
+function addKey(s: State, o: Add, k: Key): Step {
+  const show = (over: Overlay | undefined): Step => only({ ...s, over });
+  const p = addPicker(o);
+  switch (k.name) {
+    case 'esc':
+      return show(touched(o) ? { kind: 'discard', over: o, quit: false } : undefined);
+    case 'tab':
+      return show({ ...o, closed: !o.closed, index: 0 });
+    case 'enter': {
+      const item = picked(p)[p.index];
+      if (!item) return only(s);
+      return show({ ...o, error: undefined, ticked: o.ticked.includes(item.value) ? o.ticked.filter((x) => x !== item.value) : [...o.ticked, item.value] });
+    }
+    case 'ctrl-s': {
+      if (o.ticked.length === 0) return show({ ...o, error: 'Tick a bead first, with Enter.' });
+      const from = Object.fromEntries(o.cards.filter((c) => o.ticked.includes(c.id)).map((c) => [c.id, placeOf(o.to.kind, c)]));
+      return run({ ...s, over: { ...o, error: undefined } }, { do: 'place', kind: o.to.kind, ids: o.ticked, into: o.to.id, from });
+    }
+    default: {
+      const { query, index } = pickKey(p, k);
+      return show({ ...o, query, index });
+    }
+  }
 }
 
 const MOVES: Partial<Record<Command, (page: number) => number>> = {
@@ -290,7 +422,7 @@ function listCommand(s: State, c: Command): Step {
     const by = move(Math.max(1, bodyRows(s) - 1));
     const next = keys[clamp(keys.indexOf(at.key!) + by, keys.length - 1)];
     // Above the first bead there may be a heading: going to the start shows it.
-    return only({ ...s, lists: { ...s.lists, [s.view]: { key: next, top: next === keys[0] ? 0 : at.top } } });
+    return only({ ...s, made: undefined, keep: next === at.key ? s.keep : undefined, lists: { ...s.lists, [s.view]: { key: next, top: next === keys[0] ? 0 : at.top } } });
   }
   const filters = s.view === 'board' || s.view === 'epics';
   switch (c) {
@@ -357,14 +489,38 @@ function beadCommand(s: State, b: OpenBead, c: Command): Step {
 
 /* ---------- overlays ---------- */
 
-const newForm = (): Overlay => ({ kind: 'form', form: emptyForm(), field: 0, edits: { title: editOf(), description: editOf(), acceptance: editOf() }, errors: {} });
+const editsOf = (f: Pick<NewBeadForm, TextField>): Record<TextField, Edit> => ({ title: editOf(f.title), description: editOf(f.description), acceptance: editOf(f.acceptance), due: editOf(f.due) });
+const formOf = (of: FormOf, form: NewBeadForm, more: Partial<Form> = {}): Form => ({ kind: 'form', of, form, field: 0, edits: editsOf(form), errors: {}, ...more });
+const newForm = (of: FormOf): Form => formOf(of, emptyForm(of === 'bead' ? undefined : of));
+
+/** The form's fields as an edit of `base`: those it does not show stay as they are. */
+const draftOf = (o: Form, base: BeadDetail): EditDraft => {
+  const { title, description, acceptance, priority, parent, milestone, due } = o.form;
+  return { ...editDraft(base), title, description, acceptance, priority, parent, milestone, due };
+};
+const editForm = (d: BeadDetail): Form | undefined => (isContainer(d.type) ? formOf(d.type, editDraft(d), { base: d }) : undefined);
+
+/** The form over a newer reading: fields changed elsewhere are taken, and those changed on both sides are named. */
+function carried(o: Form, base: BeadDetail, now: BeadDetail): Form {
+  const r = rebase(base, now, draftOf(o, base));
+  const lines = [...staleLines(r.taken), ...r.conflicts.map((c) => `The ${FIELD_LABEL[c.field]} was changed on both sides, to: ${String(c.theirs) || '(empty)'}.`), r.conflicts.length > 0 ? 'Ctrl+S saves yours.' : 'Ctrl+S saves.'];
+  const taken = new Set<string>(r.taken);
+  const fresh = editsOf(r.draft);
+  const edits = Object.fromEntries(Object.entries(o.edits).map(([k, e]) => [k, taken.has(k) ? fresh[k as TextField] : e])) as Record<TextField, Edit>;
+  return { ...o, base: now, form: r.draft, edits, errors: {}, error: lines.join(' ') };
+}
+
+const formChanged = (o: Form): boolean => (o.base ? Object.keys(draftChanges(o.base, draftOf(o, o.base))).length > 0 : formTouched(o.form, o.of === 'bead' ? undefined : o.of));
 
 /** Text that closing the overlay would lose. */
-const touched = (o: Overlay): boolean => (o.kind === 'note' ? o.edit.text.trim() !== '' : o.kind === 'form' && formTouched(o.form));
+const touched = (o: Overlay): boolean => (o.kind === 'note' ? o.edit.text.trim() !== '' : o.kind === 'add' ? o.ticked.length > 0 : o.kind === 'form' && formChanged(o));
 
-const BUSY: Partial<Record<Effect['do'], string>> = { approve: 'Approving', changes: 'Sending', create: 'Creating the bead', start: 'Starting the session' };
+const BUSY: Partial<Record<Effect['do'], string>> = { approve: 'Approving', changes: 'Sending', create: 'Creating it', start: 'Starting the session', 'edit-form': 'Reading it', edit: 'Saving', reopen: 'Reopening' };
 /** Start a write: the state says what runs, so it is not started twice. */
-const run = (s: State, effect: Effect): Step => only({ ...s, busy: BUSY[effect.do] }, effect);
+const run = (s: State, effect: Effect): Step => {
+  const busy = effect.do === 'end' ? (effect.action === 'close' ? 'Closing' : 'Deleting') : effect.do === 'place' ? (effect.into === null ? 'Taking it out' : 'Adding') : BUSY[effect.do];
+  return only({ ...s, busy }, effect);
+};
 
 function overlayKey(s: State, o: Overlay, k: Key): Step {
   const show = (over: Overlay | undefined): Step => only({ ...s, over });
@@ -383,10 +539,15 @@ function overlayKey(s: State, o: Overlay, k: Key): Step {
       if (by !== undefined) return show({ ...o, top: clamp(o.top + by, Math.max(0, helpLines(s).length - pageRows(s))) });
       return ['esc', '?', 'q', 'enter', 'backspace'].includes(k.name) ? show(undefined) : only(s);
     }
-    case 'confirm':
+    case 'confirm': {
+      const by = ({ up: -1, k: -1, down: 1, j: 1, pgup: -pageRows(s), pgdn: pageRows(s) } as Record<string, number>)[k.name];
+      if (by !== undefined) return show({ ...o, top: clamp((o.top ?? 0) + by, Math.max(0, confirmLines(s, o).length - pageRows(s))) });
       // Enter is no yes: it is too easy to press by habit.
       if (k.name === 'y') return run({ ...s, over: undefined }, o.effect);
       return k.name === 'n' || k.name === 'esc' ? show(undefined) : only(s);
+    }
+    case 'add':
+      return addKey(s, o, k);
     case 'resume': {
       if (k.name === 'esc') return show(undefined);
       if (k.name === 'enter') {
@@ -427,13 +588,14 @@ function pickKey(p: Picker, k: Key): Picker {
   const move: Record<string, number> = { up: -1, down: 1, pgup: -10, pgdn: 10, home: -Infinity, end: Infinity };
   if (k.name in move) return { ...p, index: clamp(p.index + move[k.name]!, last) };
   if (k.name === 'backspace') return { ...p, query: p.query.slice(0, -1), index: 0 };
+  if (k.name === 'paste') return { ...p, query: p.query + cleanLine(k.text ?? '').trim(), index: 0 };
   return isChar(k) ? { ...p, query: p.query + k.name, index: 0 } : p;
 }
 
 type Form = Extract<Overlay, { kind: 'form' }>;
 
 /** The choices of a form field, from the last refresh, as the cockpit's New bead dialog lists them. */
-function choices(s: State, form: NewBeadForm, field: FormField): Omit<Picker, 'query'> | undefined {
+function choices(s: State, form: NewBeadForm, field: FormField, base?: BeadDetail): Omit<Picker, 'query'> | undefined {
   const list = (title: string, items: PickItem[], value: string) => ({ title, items, index: Math.max(0, items.findIndex((i) => i.value === value)) });
   switch (field) {
     case 'type':
@@ -441,9 +603,9 @@ function choices(s: State, form: NewBeadForm, field: FormField): Omit<Picker, 'q
     case 'priority':
       return list('Priority', PRIORITIES.map(([n, label]) => ({ value: String(n), label })), String(form.priority));
     case 'parent':
-      return list('Parent epic', [{ value: '', label: NO_PARENT_OPTION }, ...(s.data?.epics ?? []).map((e) => ({ value: e.id, label: `${e.id} ${e.title}` }))], form.parent);
+      return list('Parent epic', [{ value: '', label: NO_PARENT_OPTION }, ...parentOptions(s.data?.epics ?? [], { id: base?.id, type: form.type }, base?.parent).map((e) => ({ value: e.id, label: `${e.id} ${e.title}` }))], form.parent);
     case 'milestone': {
-      const open = (s.data?.milestones ?? []).filter((m) => m.status !== 'closed');
+      const open = (s.data?.milestones ?? []).filter((m) => m.status !== 'closed' || m.id === base?.milestone);
       return list('Milestone', [{ value: '', label: 'No milestone' }, ...open.map((m) => ({ value: m.id, label: m.due ? `${m.title} (${dueText(m)!.text})` : m.title }))], form.milestone);
     }
     case 'repos':
@@ -455,7 +617,8 @@ function choices(s: State, form: NewBeadForm, field: FormField): Omit<Picker, 'q
 
 function formKey(s: State, o: Form, k: Key): Step {
   const show = (over: Overlay | undefined): Step => only({ ...s, over });
-  const field = FORM_FIELDS[o.field]!;
+  const fields = formFields(o);
+  const field = fields[o.field]!;
   const set = (form: Partial<NewBeadForm>, more: Partial<Form> = {}): Step =>
     show({ ...o, ...more, form: { ...o.form, ...form }, errors: { ...o.errors, [field]: undefined }, error: undefined });
   if (o.pick) {
@@ -467,19 +630,31 @@ function formKey(s: State, o: Form, k: Key): Step {
     if (field === 'repos') return set({ repos: toggleRepo(o.form.repos, item.value) });
     return set({ [field]: field === 'priority' ? Number(item.value) : item.value }, { pick: undefined });
   }
-  const to = (by: number): Step => show({ ...o, field: clamp(o.field + by, FORM_FIELDS.length - 1) });
+  const to = (by: number): Step => show({ ...o, field: clamp(o.field + by, fields.length - 1) });
   const submit = (): Step => {
+    const at = (errors: NewBeadErrors): Step => {
+      const first = fields.findIndex((f) => f !== 'create' && errors[f as keyof NewBeadErrors]);
+      // A problem of a field this form does not have is said above it.
+      return show({ ...o, errors, error: first < 0 ? Object.values(errors).find(Boolean) : undefined, field: first < 0 ? o.field : first });
+    };
+    if (o.base) {
+      const draft = draftOf(o, o.base);
+      const problems = draftProblems(o.base, draft);
+      if (Object.keys(problems).length > 0) return at(problems);
+      const changes = draftChanges(o.base, draft);
+      if (Object.keys(changes).length === 0) return show(undefined);
+      return run({ ...s, over: { ...o, errors: {}, error: undefined } }, { do: 'edit', id: o.base.id, version: o.base.version, changes });
+    }
     const v = validateNewBead(o.form);
     if ('ok' in v) return run({ ...s, over: { ...o, errors: {}, error: undefined } }, { do: 'create', bead: v.ok });
-    const first = FORM_FIELDS.findIndex((f) => f !== 'create' && v.errors[f as keyof NewBeadErrors]);
-    return show({ ...o, errors: v.errors, error: undefined, field: first < 0 ? o.field : first });
+    return at(v.errors);
   };
   if (k.name === 'esc') return show(touched(o) ? { kind: 'discard', over: o, quit: false } : undefined);
   if (k.name === 'ctrl-s') return submit();
   if (k.name === 'tab') return to(1);
   if (k.name === 'shift-tab') return to(-1);
   if (isText(field)) {
-    const multi = field !== 'title';
+    const multi = field !== 'title' && field !== 'due';
     const edit = editKey(o.edits[field], k, { multi, cols: textCols(s) });
     if (edit) {
       // Up on the first line and Down on the last leave the field.
@@ -490,7 +665,7 @@ function formKey(s: State, o: Form, k: Key): Step {
   }
   if (k.name === 'up' || k.name === 'down') return to(k.name === 'up' ? -1 : 1);
   if (field === 'create') return k.name === 'enter' ? submit() : only(s);
-  const pick = choices(s, o.form, field);
+  const pick = choices(s, o.form, field, o.base);
   if (!pick) return only(s);
   if (k.name === 'enter' || k.name === ' ' || k.name === 'right') return show({ ...o, pick: { ...pick, query: '' } });
   // Typing on a list searches it.

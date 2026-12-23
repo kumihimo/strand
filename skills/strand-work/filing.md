@@ -9,7 +9,7 @@ Capture first, spec at approval. A bead needs only a title, a type and a parent 
 - **Title.** Imperative and specific. Aim for 3 to 4 words. A title over 60 characters is refused.
   - Bad: `One order-number format across both channels: SUB + id padded to 10`
   - Good: `Unify order-number format`
-- **Parent.** Required on everything except an epic. No orphans: every bead sits under an epic, directly or through a chain of parents. If the right epic does not exist, file it first with `--type epic`.
+- **Parent.** Required on everything except an epic. No orphans: every bead sits under an epic, directly or through a chain of parents. The parent must be open, and a milestone is not one. If the right epic does not exist, file it first with `--type epic`.
 - **Description and criteria.** Optional. Write what is known now. The forms below are suggestions until approval.
 
 ## At approval

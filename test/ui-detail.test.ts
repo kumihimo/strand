@@ -397,7 +397,7 @@ test('droppedCriteria lists criteria the newer text has and mine lacks, whitespa
 
 test('conflictSentence is plural for the acceptance criteria', () => {
   assert.equal(conflictSentence('acceptance'), 'The acceptance criteria were changed on both sides.');
-  assert.equal(conflictSentence('description'), 'The description was changed on both sides.');
+  assert.equal(conflictSentence('description'), 'The story was changed on both sides.');
   assert.equal(conflictSentence('design'), 'The spec body was changed on both sides.');
 });
 
@@ -498,10 +498,10 @@ test('clampText: a long single line is cut at the character limit, never inside 
 });
 
 test('actionFactsOf reads the bead detail the way the server reads the tracker', () => {
-  const d = { status: 'open', branch: undefined, pr: undefined, relations: { ...none, children: ['c1', 'c2'], blocks: ['b1'] } };
-  assert.deepEqual(actionFactsOf(d, false), { status: 'open', hasBranch: false, hasPr: false, live: false, children: 2, dependents: 1 });
-  const worked = { status: 'closed', branch: 'kmg/x', pr: { owner: 'o', repo: 'r', number: 3 }, relations: none };
-  assert.deepEqual(actionFactsOf(worked, true), { status: 'closed', hasBranch: true, hasPr: true, live: true, children: 0, dependents: 0 });
+  const d = { type: 'epic', status: 'open', branch: undefined, pr: undefined, relations: { ...none, children: ['c1', 'c2'], blocks: ['b1'] } };
+  assert.deepEqual(actionFactsOf(d, false), { type: 'epic', status: 'open', hasBranch: false, hasPr: false, live: false, children: 2, dependents: 1 });
+  const worked = { type: 'task', status: 'closed', branch: 'kmg/x', pr: { owner: 'o', repo: 'r', number: 3 }, relations: none };
+  assert.deepEqual(actionFactsOf(worked, true), { type: 'task', status: 'closed', hasBranch: true, hasPr: true, live: true, children: 0, dependents: 0 });
 });
 
 test('linkGroups: the four kinds the Relations dialog edits, every blocker included, empty groups kept', () => {

@@ -2,12 +2,14 @@ import { cn } from 'cn';
 import { flushSync } from 'react-dom';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BeadCard } from '../../src/cockpit/model.ts';
+import type { ContainerKind } from '../../src/core/container-rules.ts';
 import type { TerminalInfo } from '../../src/host/terminal-api.ts';
 import { ApiError, getBoard, getSetup, getTerminals, type TerminalList } from './api.ts';
 import { notifyChanged, useOnChanged } from './changes.ts';
 import { AskHost, questionOpen } from './components/Ask.tsx';
 import { ChatPanel } from './components/ChatPanel.tsx';
 import { NewBead } from './components/NewBead.tsx';
+import { Notice } from './components/Notice.tsx';
 import { PaneEdge } from './components/PaneEdge.tsx';
 import { PlusIcon } from 'lucide-react';
 import { Alert, AlertAction, AlertDescription } from './components/ui/alert.tsx';
@@ -16,6 +18,7 @@ import { TooltipProvider } from './components/ui/tooltip.tsx';
 import { acceptResult } from './lib/detail.ts';
 import { liveChats, type OpenChat } from './lib/chat.ts';
 import { layoutClasses } from './lib/drawer.ts';
+import { epicHref, milestoneHref, parseRoute } from './lib/route.ts';
 import { withTerminal } from './lib/terminal.ts';
 import { useDrawers } from './useDrawers.ts';
 import { useNarrow } from './useNarrow.ts';
@@ -45,13 +48,16 @@ const POLL_MS = 15_000;
 export function App() {
   // The edit form holds unsaved changes: a route change asks first, and so does closing the window.
   const [editDirty, setEditDirty] = useState(false);
-  // The same for a form on the page (New milestone, Settings), and for New bead, which stays across pages.
+  // The same for a form on the page (the Edit form of Epics and Milestones, Settings), and for New bead, which stays across pages.
   const [pageDirty, setPageDirty] = useState(false);
   const [newDirty, setNewDirty] = useState(false);
   const route = useRoute({ bead: editDirty, page: pageDirty });
   const [error, setError] = useState<string>();
+  const [warning, setWarning] = useState<string>();
   const [toApprove, setToApprove] = useState<number>();
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<ContainerKind | 'bead'>();
+  /** The button that opened New bead, New epic or New milestone. */
+  const opener = useRef<HTMLElement | null>(null);
   const newBtn = useRef<HTMLButtonElement>(null);
   const onError = useCallback((e: unknown) => setError(e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e)), []);
 
@@ -183,27 +189,30 @@ export function App() {
 
   // True while the dialog is open; a create that resolves after the dialog closed must not navigate.
   const dialogOpen = useRef(false);
-  const open = () => {
+  const open = (what: ContainerKind | 'bead' = 'bead', from: HTMLElement | null = newBtn.current) => {
     dialogOpen.current = true;
-    setCreating(true);
+    opener.current = from;
+    setCreating(what);
   };
   const close = useCallback(() => {
     dialogOpen.current = false;
-    setCreating(false);
+    setCreating(undefined);
     // After the dialog unmounts, so focus lands on a rendered button.
-    requestAnimationFrame(() => newBtn.current?.focus());
+    requestAnimationFrame(() => opener.current?.focus());
   }, []);
   const created = useCallback(
-    (id: string) => {
+    (id: string, what: ContainerKind | 'bead') => {
       if (!dialogOpen.current) {
         notifyChanged();
         return;
       }
       dialogOpen.current = false;
       // Focus is on the button before the move: with unsaved text in the drawer it asks, and a No comes back here.
-      flushSync(() => setCreating(false));
-      newBtn.current?.focus();
-      openBead(id);
+      flushSync(() => setCreating(undefined));
+      opener.current?.focus();
+      const now = parseRoute(location.hash);
+      if (what === 'bead') openBead(id);
+      else location.hash = what === 'epic' ? epicHref(now, id) : milestoneHref(now, id);
       notifyChanged();
     },
     [],
@@ -261,7 +270,7 @@ export function App() {
           <AppMenubar menus={menu.menus} open={menu.open} onOpenChange={menu.setOpen} onAction={menu.run} selected={`theme:${theme.theme}`} />
           <span className="spacer" />
           <SessionsMenu list={terminals} failed={terminalsFailed} cards={cards} onOpen={openSession} onOpenChat={(scope, title) => openChat({ scope, title })} buttonRef={sessionsBtn} openRequest={sessionsRequest} />
-          <Button ref={newBtn} type="button" onClick={open} aria-haspopup="dialog" aria-label="+ New bead">
+          <Button ref={newBtn} type="button" onClick={() => open()} aria-haspopup="dialog" aria-label="+ New bead">
             <PlusIcon aria-hidden="true" />
             New bead
           </Button>
@@ -269,6 +278,7 @@ export function App() {
         <div className="appbody">
           <AppSidebar current={route.view} toApprove={toApprove} onPeek={setPeek} pinned={sidebarOpen} onTogglePin={togglePin} sheetToggle={sidebarSheet} chatLive={chatsLive.has('workspace')} onOpenChat={() => openChat({ kind: 'workspace', scope: 'workspace' })} />
           <div className="appcol">
+            {warning && <Notice kind="warning" className="my-0 rounded-none border-x-0 border-t-0 px-3.5" action={<Button variant="outline" size="xs" type="button" onClick={() => setWarning(undefined)}>Dismiss</Button>}>{warning}</Notice>}
             {error && (
               <Alert variant="destructive" className="rounded-none border-x-0 border-t-0 px-3.5">
                 {/* A long error scrolls in its place. The browser gives a scroller with nothing to press in it a tab stop. */}
@@ -290,8 +300,8 @@ export function App() {
                   {route.view === 'board' && (
                     <Board selected={route.beadId} onError={onError} terminals={terminals} onTerminalsChanged={refreshTerminals} onTerminalStarted={terminalStarted} onExpandForSession={expandForSession} />
                   )}
-                  {route.view === 'epics' && <EpicsView selected={route.epicId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} />}
-                  {route.view === 'milestones' && <MilestonesView selected={route.milestoneId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} onDirty={setPageDirty} />}
+                  {route.view === 'epics' && <EpicsView selected={route.epicId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} onDirty={setPageDirty} onWarning={setWarning} onNew={(from) => open('epic', from)} />}
+                  {route.view === 'milestones' && <MilestonesView selected={route.milestoneId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} onDirty={setPageDirty} onWarning={setWarning} onNew={(from) => open('milestone', from)} />}
                   {route.view === 'settings' && <SettingsView onError={onError} onDirty={setPageDirty} />}
                 </main>
                 {route.beadId && !shownDrawers.panel && <PaneEdge edge="drawer" expanded={drawers.wide} onExpanded={(wide) => wide !== drawers.wide && toggleDrawer('wide')} />}
@@ -305,8 +315,11 @@ export function App() {
                     drawers={shownDrawers}
                     onToggleDrawer={(which) => (drawerBar && which === 'panel' ? expandForSession() : toggleDrawer(which))}
                     onExpandForSession={expandForSession}
+                    liveChats={chatsLive}
                     onEditDirty={setEditDirty}
                     onChanged={notifyChanged}
+                    onWarning={setWarning}
+                    afterDelete={() => newBtn.current}
                     onError={onError}
                   />
                 )}
@@ -332,7 +345,7 @@ export function App() {
       </SidebarProvider>
       {/* Focus stays on the row that was pressed, so say what opened and how to get there. */}
       <p className="sr-only" role="status">{route.beadId ? `Bead ${route.beadId} opened${openTitle ? `: ${openTitle}` : ''}. F6 moves between the page and the bead.` : ''}</p>
-      {creating && <NewBead onClose={close} onCreated={created} onDirty={setNewDirty} />}
+      {creating && <NewBead what={creating} onClose={close} onCreated={(id) => created(id, creating)} onDirty={setNewDirty} />}
       <AskHost />
     </TooltipProvider>
     </RouteContext>

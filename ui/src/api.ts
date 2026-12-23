@@ -3,6 +3,7 @@ import type { SettingsView } from '../../src/core/settings.ts';
 import type { InstallState, SetupView } from '../../src/cockpit/setup-routes.ts';
 import type { OfferedTool } from '../../src/core/offered.ts';
 import type { LinkKind } from '../../src/core/bead-rules.ts';
+import type { ContainerAction, ContainerKind, ContainerPlan } from '../../src/core/container-rules.ts';
 import type { BeadDiff, DiffKind } from '../../src/core/diff.ts';
 import { ApiError, errorFromResponse } from './lib/errors.ts';
 import type { ChatState } from '../../src/cockpit/chat-routes.ts';
@@ -34,6 +35,26 @@ export function staleFrom(status: number, text: string): StaleBeadError | undefi
   return undefined;
 }
 
+/** A 409 from closing or deleting an epic or a milestone: `plan` is what to ask about before it is done. */
+export class AskFirstError extends ApiError {
+  plan: ContainerPlan;
+  constructor(message: string, plan: ContainerPlan) {
+    super(409, message);
+    this.name = 'AskFirstError';
+    this.plan = plan;
+  }
+}
+
+export function planFrom(status: number, text: string): AskFirstError | undefined {
+  if (status !== 409) return undefined;
+  try {
+    const b = JSON.parse(text) as { error?: unknown; plan?: ContainerPlan } | null;
+    return b?.plan && typeof b.plan === 'object' ? new AskFirstError(String(b.error), b.plan) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function call<T>(path: string, init?: { method: 'POST' | 'PUT' | 'DELETE'; body?: unknown }): Promise<T> {
   let res: Response;
   const hasBody = init?.body !== undefined;
@@ -48,7 +69,7 @@ async function call<T>(path: string, init?: { method: 'POST' | 'PUT' | 'DELETE';
     throw errorFromResponse(0, e instanceof Error ? e.message : String(e));
   }
   const text = await res.text();
-  if (!res.ok) throw staleFrom(res.status, text) ?? errorFromResponse(res.status, text);
+  if (!res.ok) throw staleFrom(res.status, text) ?? planFrom(res.status, text) ?? errorFromResponse(res.status, text);
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
@@ -65,6 +86,8 @@ export type NewBead = {
   acceptance?: string;
   /** A milestone bead's id. */
   milestone?: string;
+  /** A milestone's due date, `YYYY-MM-DD`. */
+  due?: string;
 };
 /** The repo folders under the workspace, as the server read them at `at`. */
 export type RepoList = { repos: string[]; at: string };
@@ -76,11 +99,15 @@ export const getBead = (id: string) => call<BeadDetail>(`/api/beads/${enc(id)}`)
 export const getDiff = (id: string, which: DiffKind) => call<BeadDiff>(`/api/beads/${enc(id)}/diff/${which}`);
 export const getEpics = () => call<Epic[]>('/api/epics');
 export const getMilestones = () => call<Milestone[]>('/api/milestones');
-/** Files a milestone: a title and an optional `YYYY-MM-DD` due date. */
-export const createMilestone = (body: { title: string; due?: string }) => call<{ id: string; title: string }>('/api/milestones', { method: 'POST', body });
-/** Puts the beads in the milestone, or in none when it is null. */
-export const assignMilestone = (ids: string[], milestone: string | null) =>
-  call<{ changed: number }>('/api/milestones/assign', { method: 'POST', body: { ids, milestone } });
+/**
+ * Puts the beads in the epic or milestone `into`, or in none when it is null. `from` is where the page has each bead
+ * now: one that has moved since refuses the call.
+ */
+export const placeBeads = (kind: ContainerKind, ids: string[], into: string | null, from: Record<string, string | null>) =>
+  call<{ changed: number }>(`/api/${kind}s/assign`, { method: 'POST', body: { ids, [kind]: into, from } });
+/** Closes or deletes an epic or a milestone. An AskFirstError carries what to ask; `token` is that plan's, once agreed to. */
+export const endContainer = (action: ContainerAction, id: string, token?: string) =>
+  call<{ warning?: string }>(`/api/containers/${enc(id)}/${action}`, { method: 'POST', body: token === undefined ? {} : { token } });
 export const getRepos = () => call<RepoList>('/api/repos');
 /** Reads the workspace again. */
 export const refreshRepos = () => call<RepoList>('/api/repos/refresh', { method: 'POST', body: {} });
@@ -115,6 +142,8 @@ export type BeadEditBody = { version: string } & Partial<{
   context: string[];
   /** A milestone bead's id; an empty string takes the bead out of its milestone. */
   milestone: string;
+  /** A milestone's due date; an empty string takes it away. */
+  due: string;
 }>;
 /** 200 { changed, rebaselined, warning? }. A stale `version` throws a StaleBeadError carrying the current bead; other refusals throw an ApiError. */
 export const editBead = (id: string, body: BeadEditBody) =>

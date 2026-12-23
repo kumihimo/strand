@@ -1,5 +1,6 @@
 import type { BeadCard, Epic } from '../../../src/cockpit/model.ts';
 import { CRITERION_FORM, STORY_FORM, captureProblems } from '../../../src/core/facts.ts';
+import { MILESTONE_TYPE, isDueDate } from '../../../src/core/milestones.ts';
 import { isRepoLabelName } from '../../../src/core/naming.ts';
 import type { Stage } from '../../../src/core/stage.ts';
 import type { ColumnKey } from './format.ts';
@@ -80,9 +81,13 @@ export function epicSegments(e: Pick<Epic, 'counts' | 'total'>): Segment[] {
     .map(([key, n]) => ({ key, label: SEGMENT_LABELS[key], n, pct: total ? (n / total) * 100 : 0 }));
 }
 
-/** The epic named in the route, else the first one. */
-export function selectedEpic(epics: Epic[], id: string | undefined): Epic | undefined {
-  return (id ? epics.find((e) => e.id === id) : undefined) ?? epics[0];
+/**
+ * The epic or milestone the page shows: the one named in the route, else `stay`, the one it showed last without a name
+ * (another one may sort first by now), else the first.
+ */
+export function selectedEpic<T extends { id: string }>(list: readonly T[], id: string | undefined, stay?: string): T | undefined {
+  const find = (x: string | undefined) => (x ? list.find((e) => e.id === x) : undefined);
+  return find(id) ?? find(stay) ?? list[0];
 }
 
 /* ---------- drag to Specify ---------- */
@@ -156,8 +161,8 @@ export const NO_PARENT_OPTION = '(none)';
 export const NO_REPO_NOTE = 'No repo: this bead cannot start a session until one is set.';
 
 /** `repos` is in the order they were ticked: the first is the primary repo, the rest are context folders. */
-export type NewBeadForm = { title: string; type: string; priority: number; repos: string[]; parent: string; milestone: string; description: string; acceptance: string };
-export type NewBeadErrors = Partial<Record<'title' | 'type' | 'priority' | 'repos' | 'parent' | 'description' | 'acceptance', string>>;
+export type NewBeadForm = { title: string; type: string; priority: number; repos: string[]; parent: string; milestone: string; description: string; acceptance: string; /** A milestone's due date, `YYYY-MM-DD`, or empty. */ due: string };
+export type NewBeadErrors = Partial<Record<'due' | 'title' | 'type' | 'priority' | 'repos' | 'parent' | 'description' | 'acceptance', string>>;
 export type ValidBead = {
   title: string;
   type: string;
@@ -168,13 +173,14 @@ export type ValidBead = {
   milestone?: string;
   description?: string;
   acceptance?: string;
+  due?: string;
 };
 
-export const emptyForm = (): NewBeadForm => ({ title: '', type: 'feature', priority: 2, repos: [], parent: '', milestone: '', description: '', acceptance: '' });
+export const emptyForm = (type = 'feature'): NewBeadForm => ({ title: '', type, priority: 2, repos: [], parent: '', milestone: '', description: '', acceptance: '', due: '' });
 
-/** Whether any field differs from a fresh form (a stray backdrop click must not throw input away). */
-export function formTouched(f: NewBeadForm): boolean {
-  const e = emptyForm();
+/** Whether any field differs from a fresh form for `type` (a stray backdrop click must not throw input away). */
+export function formTouched(f: NewBeadForm, type?: string): boolean {
+  const e = emptyForm(type);
   return (Object.keys(e) as (keyof NewBeadForm)[]).some((k) => JSON.stringify(f[k]) !== JSON.stringify(e[k]));
 }
 
@@ -192,8 +198,9 @@ export function validateNewBead(f: NewBeadForm): { ok: ValidBead } | { errors: N
   const title = f.title.trim();
   if (!title) errors.title = 'Title is required';
   else if (title.length > TITLE_MAX) errors.title = `Title is too long (${TITLE_MAX} characters at most)`;
-  if (!ALL_TYPES.includes(f.type)) errors.type = `Unknown type ${f.type}`;
+  if (!ALL_TYPES.includes(f.type) && f.type !== MILESTONE_TYPE) errors.type = `Unknown type ${f.type}`;
   if (!Number.isInteger(f.priority) || f.priority < 0 || f.priority > 4) errors.priority = 'Priority must be P0–P4';
+  if (f.due && !isDueDate(f.due)) errors.due = 'Pick a date, or leave it empty.';
   const bad = f.repos.find((r) => !isRepoLabelName(r));
   if (bad !== undefined) errors.repos = `Not a repo folder name: ${bad}`;
   const description = f.description.trim();
@@ -212,6 +219,7 @@ export function validateNewBead(f: NewBeadForm): { ok: ValidBead } | { errors: N
   if (acceptance) ok.acceptance = acceptance;
   if (parent) ok.parent = parent;
   if (f.milestone) ok.milestone = f.milestone;
+  if (f.due) ok.due = f.due;
   return { ok };
 }
 

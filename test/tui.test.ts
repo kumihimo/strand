@@ -260,12 +260,13 @@ class Driver {
   async effect(f: Effect): Promise<void> {
     if (f.do === 'refresh') await this.load();
     else if (f.do === 'open') await this.event({ type: 'opened', id: f.id, opened: await this.source.open(f.id) });
-    else if (f.do === 'approve' || f.do === 'changes' || f.do === 'create' || f.do === 'start') {
+    else if (f.do !== 'redraw' && f.do !== 'suspend' && f.do !== 'quit') {
       const r = await this.source.run(f);
       if ('args' in r) {
         this.started.push(r.args);
         await this.event({ type: 'done', text: 'ended' });
       } else await this.event(r);
+      await this.load();
     }
   }
   async load(): Promise<void> {
@@ -289,6 +290,12 @@ class Driver {
   }
   async text(s: string): Promise<void> {
     await this.event({ type: 'key', key: { name: 'paste', text: s } });
+  }
+  /** Select the row of an epic, a milestone or a bead under one, by its key. */
+  async on(view: '2' | '3', key: string): Promise<void> {
+    await this.keys(view, 'home');
+    for (let i = 0; i < 80 && this.s.lists[this.s.view].key !== key; i++) await this.keys('down');
+    assert.equal(this.s.lists[this.s.view].key, key);
   }
   async open(id: string): Promise<void> {
     await this.keys('1', 'home');
@@ -568,6 +575,194 @@ test('what the start checks refuse is said before the terminal is handed over', 
 
 /* ---------- keys, sizes ---------- */
 
+test('an epic, by keys: made, edited, filled, closed with its open beads named, reopened, deleted when empty', { skip }, async () => {
+  const d = await driver();
+  const bead = await ctx.beads.create({ title: 'Goes in and out', type: 'task', parent: ids.epic });
+  const row = async (id: string) => (await ctx.beads.listAll()).find((b) => b.id === id);
+  await d.keys('1', 'N');
+  assert.match(d.screen, /Press 2 for Epics or 3 for Milestones first/);
+  await d.keys('2', 'N');
+  assert.match(d.screen, /New epic/);
+  assert.doesNotMatch(d.screen, /Repos|Type  |Due date/, 'only the fields of an epic');
+  await d.text('Made in the TUI');
+  await d.keys('tab');
+  await d.text('Why it is there');
+  await d.keys('ctrl-s');
+  const id = d.s.bead!.id;
+  assert.deepEqual([(await row(id))!.title, (await row(id))!.issue_type, (await row(id))!.description, (await row(id))!.parent], ['Made in the TUI', 'epic', 'Why it is there', undefined]);
+  assert.match(d.screen, /e edit/, 'the open epic shows its keys');
+  assert.doesNotMatch(d.screen, /description/i);
+
+  await d.keys('e');
+  assert.match(d.screen, new RegExp(`Edit epic ${id}`));
+  await d.keys('end');
+  await d.text(', twice');
+  await d.keys('ctrl-s');
+  assert.equal((await row(id))!.title, 'Made in the TUI, twice');
+  assert.match(d.screen, /Saved .*title/);
+  await d.keys('esc');
+
+  await d.on('2', id);
+  await d.keys('A', 'ctrl-s');
+  assert.match(d.screen, /Tick a bead first/);
+  await d.text(bead.id);
+  await d.keys('enter');
+  assert.match(d.screen, /Ctrl\+S add 1/);
+  await d.keys('esc');
+  assert.match(d.screen, /Leave without adding/);
+  await d.keys('n', 'ctrl-s');
+  assert.match(d.screen, new RegExp(`Added 1 bead to ${id}`));
+  assert.equal((await row(bead.id))!.parent, id);
+
+  await d.keys('D');
+  assert.match(d.screen, /Has 1 child bead/);
+  await d.keys('C');
+  assert.match(d.screen, /1 bead in it is still open\. Closing it does not close or change that bead\./);
+  assert.match(d.screen, /Goes in and out/);
+  await d.keys('n');
+  assert.equal((await row(id))!.status, 'open');
+  // Another bead arrives between the question and the answer: it asks again.
+  await d.keys('C');
+  const late = await ctx.beads.create({ title: 'Came late', type: 'task', parent: id });
+  await d.keys('y');
+  assert.match(d.screen.replace(/\s+/g, ' '), /This changed since you were asked\. 2 beads in it are still open/);
+  assert.equal((await row(id))!.status, 'open');
+  await d.keys('y');
+  assert.match(d.screen, new RegExp(`Closed ${id}`));
+  assert.deepEqual([(await row(id))!.status, (await row(bead.id))!.status], ['closed', 'open']);
+  // It stays on screen and selected, with closed ones hidden, until the cursor moves.
+  assert.equal(d.s.filter.hideClosed, true);
+  assert.equal(d.s.lists.epics.key, id);
+  await d.load();
+  assert.ok(d.screen.includes(id));
+  await d.keys('e');
+  assert.match(d.screen, /is closed\. O reopens it/);
+  await d.keys('C');
+  assert.match(d.screen, /Already closed/);
+  await d.keys('O');
+  assert.equal((await row(id))!.status, 'open');
+
+  for (const b of [bead.id, late.id]) {
+    await d.on('2', `${id}/${b}`);
+    await d.keys('t');
+    assert.equal((await row(b))!.parent, undefined);
+  }
+  await d.on('2', id);
+  await d.keys('D');
+  assert.match(d.screen, /This cannot be undone/);
+  await d.keys('enter');
+  assert.ok(await row(id), 'only y deletes');
+  await d.keys('y');
+  assert.equal(await row(id), undefined);
+  assert.match(d.screen, new RegExp(`Deleted ${id}`));
+  for (const b of [bead.id, late.id]) await ctx.beads.close(b, 'test');
+});
+
+test('an epic just closed leaves the screen when the cursor moves off it', { skip }, async () => {
+  const d = await driver();
+  const made: string[] = [];
+  for (const title of ['Closes', 'Next to it']) made.push((await ctx.beads.create({ title, type: 'epic' })).id);
+  await d.load();
+  await d.keys('2');
+  const [first, second] = d.s.data!.epics.map((e) => e.id).filter((x) => made.includes(x)) as [string, string];
+  await d.on('2', first);
+  await d.keys('C');
+  assert.equal(d.s.lists.epics.key, first);
+  await d.keys('down');
+  assert.equal(d.s.lists.epics.key, second);
+  assert.ok(!d.screen.includes(first));
+  // The last row: there is no next one, so the cursor stays and so does the epic.
+  await d.keys('C', 'down');
+  assert.equal(d.s.lists.epics.key, second);
+  await d.keys('up');
+  assert.ok(!d.screen.includes(second));
+});
+
+test('Add beads drops the tick of a bead that is gone, so the rest can be added', { skip }, async () => {
+  const d = await driver();
+  const e = await ctx.beads.create({ title: 'Takes the rest', type: 'epic' });
+  const [doomed, stays] = [await ctx.beads.create({ title: 'Doomed', type: 'task', parent: ids.epic }), await ctx.beads.create({ title: 'Stays', type: 'task', parent: ids.epic })];
+  await d.load();
+  await d.on('2', e.id);
+  await d.keys('A');
+  for (const b of [doomed, stays]) {
+    await d.text(b.id);
+    await d.keys('enter');
+    for (const _ of b.id) await d.keys('backspace');
+  }
+  await ctx.beads.delete(doomed.id);
+  await d.keys('ctrl-s');
+  assert.ok(d.s.over?.kind === 'add');
+  assert.match(d.screen, new RegExp(`${doomed.id} not found`));
+  assert.deepEqual(d.s.over.ticked, [stays.id]);
+  await d.keys('ctrl-s');
+  assert.match(d.screen, /Added 1 bead/);
+  for (const b of [stays.id, e.id]) await ctx.beads.close(b, 'test');
+});
+
+test('a milestone, by keys: its due date, its beads, and a delete that takes only the milestone', { skip }, async () => {
+  const d = await driver();
+  await d.keys('3', 'N');
+  assert.match(d.screen, /New milestone/);
+  assert.doesNotMatch(d.screen, /Parent|Repos/);
+  await d.text('Second release');
+  await d.keys('tab', 'tab', 'tab');
+  await d.text('next week');
+  await d.keys('ctrl-s');
+  assert.ok(d.s.over?.kind === 'form' && d.s.over.errors.due);
+  for (let i = 0; i < 9; i++) await d.keys('backspace');
+  await d.text('2028-02-29');
+  await d.keys('ctrl-s');
+  const id = d.s.bead!.id;
+  const row = async (x: string) => (await ctx.beads.listAll()).find((b) => b.id === x);
+  assert.equal((await row(id))!.due_at?.slice(0, 10), '2028-02-29');
+  await d.keys('esc');
+  await d.on('3', id);
+  await d.keys('A');
+  await d.text(ids.bug);
+  await d.keys('enter', 'ctrl-s');
+  assert.ok((await row(ids.bug))!.labels!.includes(`milestone:${id}`));
+  await d.keys('D');
+  assert.match(d.screen, /1 bead will be in no milestone\. It is not deleted\./);
+  await d.keys('y');
+  assert.equal(await row(id), undefined);
+  assert.ok(await row(ids.bug));
+  assert.ok(!(await row(ids.bug))!.labels!.some((l) => l.startsWith('milestone:')));
+});
+
+test('an epic just made is selected, also when a refresh that began before it lands after it', { skip }, async () => {
+  const d = await driver();
+  await d.keys('2');
+  const old = await d.source.load();
+  const e = await ctx.beads.create({ title: 'Just made', type: 'epic' });
+  for (const ev of [{ type: 'done', text: 'Created', created: e.id }, { type: 'data', data: old }] as const) d.s = update(d.s, ev).state;
+  assert.notEqual(d.s.lists.epics.key, e.id);
+  await d.load();
+  assert.equal(d.s.lists.epics.key, e.id);
+  await d.keys('esc', 'home');
+  await d.load();
+  assert.notEqual(d.s.lists.epics.key, e.id, 'once: then the keys move it');
+  await ctx.beads.close(e.id, 'test');
+});
+
+test('an epic changed elsewhere while its form is open is not overwritten', { skip }, async () => {
+  const d = await driver();
+  const e = await ctx.beads.create({ title: 'Two editors', type: 'epic' });
+  await d.load();
+  await d.on('2', e.id);
+  await d.keys('e', 'end');
+  await d.text('/here');
+  await ctx.beads.update(e.id, { title: 'Two editors there', priority: 0 });
+  await d.keys('ctrl-s');
+  const said = d.screen.replace(/\s+/g, ' ');
+  assert.match(said, /The title was changed on both sides, to: Two editors there\./);
+  assert.equal((await ctx.beads.show(e.id)).title, 'Two editors there');
+  await d.keys('ctrl-s');
+  const now = await ctx.beads.show(e.id);
+  assert.deepEqual([now.title, now.priority], ['Two editors/here', 0], 'what only they changed is kept');
+  await ctx.beads.close(e.id, 'test');
+});
+
 test('every command has a key of its own, and ? lists them all at 80x24', { skip }, async () => {
   for (const where of ['list', 'bead'] as const) {
     const used = BINDINGS.filter((b) => b.where === 'all' || b.where === where).flatMap((b) => b.keys);
@@ -612,6 +807,14 @@ test('every screen fits its terminal, at any size, and the selection stays visib
       fits(`${k} at ${cols}x${rows}`);
     }
     d.s = { ...d.s, over: undefined, bead: undefined };
+    for (const v of ['2', '3']) {
+      await d.keys(v, 'home');
+      for (const k of ['N', 'tab', 'tab', 'tab', 'tab', 'end', 'esc', 'e', 'tab', 'esc', 'A', 'enter', 'esc', 'y', 'C', 'pgdn', 'n', 'D', 'n']) {
+        await d.keys(k);
+        fits(`${k} in ${v} at ${cols}x${rows}`);
+      }
+      d.s = { ...d.s, over: undefined, bead: undefined };
+    }
   }
 });
 

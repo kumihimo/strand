@@ -123,11 +123,15 @@ export function boardColumns(cards: BeadCard[], v: ViewState, queue: readonly st
   });
 }
 
+/** An epic on screen: open, or closed ones are asked for, or it is the one picked (`keep`), so that Close leaves it there with its Reopen. */
+const epicShown = (e: Epic, v: ViewState, keep?: string): boolean => !v.hideClosed || e.status !== 'closed' || asksForClosed(v) || e.id === keep;
+
 /** Children filtered and sorted. While filtering, epics with no shown child go, if the view says so. */
-export function applyEpics(epics: Epic[], v: ViewState, queue?: readonly string[]): Epic[] {
+export function applyEpics(epics: Epic[], v: ViewState, queue?: readonly string[], keep?: string): Epic[] {
   const hide = v.hideEmptyEpics && isFiltering(v);
   const out: Epic[] = [];
   for (const e of epics) {
+    if (!epicShown(e, v, keep)) continue;
     const children = applyCards(e.children, v, queue);
     if (hide && children.length === 0) continue;
     out.push({ ...e, children });
@@ -224,10 +228,10 @@ export function pruneView(v: ViewState, o: ViewOptions): ViewState {
 const strings = (x: unknown): string[] => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : []);
 
 /** What Epics shows of the epics it has now: the stored view without the filter values that are gone, and the epics in it. */
-export function shownEpics(data: Epic[], stored: ViewState, queue: readonly string[]): { options: ViewOptions; view: ViewState; epics: Epic[] } {
+export function shownEpics(data: Epic[], stored: ViewState, queue: readonly string[], keep?: string): { options: ViewOptions; view: ViewState; epics: Epic[] } {
   const options = optionsFrom(data.flatMap((e) => e.children));
   const view = pruneView(stored, options);
-  return { options, view, epics: applyEpics(data, view, queue) };
+  return { options, view, epics: applyEpics(data, view, queue, keep) };
 }
 
 /** Reads a stored view. Anything broken becomes the default, field by field; so does a sort not in `sortKeys`. */

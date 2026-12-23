@@ -1,6 +1,8 @@
 import type { Ctx } from '../cli/ctx.ts';
 import { approveSpec } from '../core/approve.ts';
 import type { ListedBead } from '../core/bd.ts';
+import { chatKey } from '../core/chats.ts';
+import type { ContainerLive } from '../core/containers.ts';
 import { StaleEditError, beadVersion } from '../core/edit-bead.ts';
 import { dialogOpen } from '../core/sessions.ts';
 import { localStage } from '../core/snapshot.ts';
@@ -44,6 +46,20 @@ export async function typeInto(ctx: Ctx, terminals: Pick<CockpitTerminals, 'type
     ctx.err(`cockpit: could not type into the terminal: ${e instanceof Error ? e.message : String(e)}`);
     return 0;
   }
+}
+
+/** The live terminals of an epic or a milestone, which closing or deleting it must not leave behind. */
+export async function containerLive(terminals: Pick<CockpitTerminals, 'liveFor'> | undefined, id: string): Promise<ContainerLive> {
+  const live = async (key: string) => (await terminals?.liveFor(key)) !== undefined;
+  return { session: await live(id), chat: await live(chatKey(id)) };
+}
+
+/** What a bead action says when something after the write did not work. The write itself has happened. */
+export function afterWrite(verb: string, r: { failed: number; unarchived?: number }): string | undefined {
+  const said: string[] = [];
+  if (r.failed > 0) said.push(`${r.failed} session binding(s) could not be cleared.`);
+  if (r.unarchived) said.push(`${r.unarchived} transcript(s) could not be archived now; strand archive tries again.`);
+  return said.length > 0 ? `${verb}. ${said.join(' ')}` : undefined;
 }
 
 /** Why the bead cannot start specifying now, if it cannot: only a bead in Backlog, and not on hold, may. */

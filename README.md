@@ -18,7 +18,8 @@ Keep development organised, make progress visible, and put human approval where 
 - **Human approval** — Review specifications and acceptance criteria before implementation begins.
 - **Evidence-based verification** — Track acceptance criteria with verification evidence.
 - **Integrated cockpit** — Manage tasks, inspect specifications and interact with live Claude Code sessions.
-- **Text UI for SSH**: See the board, approve specs and start sessions in a terminal with `strand tui`, with no display.
+- **Epics and milestones**: Make, edit, fill, close, reopen and delete them in the cockpit or in the text UI.
+- **Text UI for SSH**: See the board, approve specs, manage epics and milestones and start sessions in a terminal with `strand tui`, with no display.
 - **Manager chats**: Plan, file and manage related tasks in one Claude chat for the whole workspace, a milestone or an epic.
 - **Git integration** — Connect tasks, branches and pull requests throughout the workflow, with GitButler or with a git worktree for each task.
 - **Diff view**: Review what a task's branch changed, or the uncommitted changes, beside its spec and session.

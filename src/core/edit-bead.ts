@@ -3,12 +3,13 @@ import type { Ctx } from '../cli/ctx.ts';
 import { writeBaseline } from './approve.ts';
 import type { Bead } from './bd.ts';
 import { bindingsFor, patchBinding } from './binding.ts';
-import { BEAD_ID, repoSet, repoSetLabels } from './create-bead.ts';
+import { BEAD_ID, DUE_FORM, repoSet, repoSetLabels } from './create-bead.ts';
 import { criteriaHash } from './criteria-hash.ts';
-import { branchesOf, captureProblems, contextOf, criterionKey, mergeAcceptance, mergeCriteria, parseCriteria, planApprovedAt, repoOf, specProblems } from './facts.ts';
-import { ActionError } from './bead-rules.ts';
-import { MILESTONE_TYPE, assertMilestone, milestoneLabelEdit } from './milestones.ts';
+import { branchesOf, captureProblems, contextOf, criterionKey, isContainerType, mergeAcceptance, mergeCriteria, parseCriteria, planApprovedAt, repoOf, specProblems } from './facts.ts';
+import { ActionError, parentProblem } from './bead-rules.ts';
+import { MILESTONE_TYPE, checkMilestone, dueDateOf, isDueDate, milestoneLabelEdit, milestoneOf } from './milestones.ts';
 import { isRepoLabelName } from './naming.ts';
+import { parentFactsOf } from './snapshot.ts';
 
 export type BeadEdit = {
   title?: string;
@@ -17,7 +18,10 @@ export type BeadEdit = {
   design?: string;
   type?: string;
   priority?: number;
+  /** Empty takes the parent away, which only an epic can go without. */
   parent?: string;
+  /** A milestone's due date, `YYYY-MM-DD`; an empty string clears it. */
+  due?: string;
   /** The primary repo; an empty string clears it. Sent with `context`, it replaces the bead's repo labels. */
   repo?: string;
   context?: string[];
@@ -26,7 +30,7 @@ export type BeadEdit = {
 };
 
 /** The fields an edit can touch, in the order `changed` lists them (then `repos` and `milestone`). */
-const FIELDS = ['title', 'description', 'acceptance', 'design', 'type', 'priority', 'parent'] as const;
+const FIELDS = ['title', 'description', 'acceptance', 'design', 'type', 'priority', 'parent', 'due'] as const;
 /** The fields `specProblems` reads. */
 const SPEC_FIELDS = ['description', 'acceptance', 'type'] as const;
 
@@ -44,7 +48,7 @@ export class StaleEditError extends Error {
 
 /** The first thing wrong with the shape of the edit, or undefined. Needs no bd call. */
 export function editProblem(edit: BeadEdit): string | undefined {
-  const text = ['title', 'description', 'acceptance', 'design', 'type', 'parent', 'repo', 'milestone'] as const;
+  const text = ['title', 'description', 'acceptance', 'design', 'type', 'parent', 'due', 'repo', 'milestone'] as const;
   for (const k of text) if (edit[k] !== undefined && typeof edit[k] !== 'string') return `invalid ${k}`;
   if (edit.milestone && !BEAD_ID.test(edit.milestone)) return `invalid milestone ${edit.milestone}`;
   if (edit.context !== undefined && (!Array.isArray(edit.context) || edit.context.some((c) => typeof c !== 'string'))) return 'invalid context';
@@ -57,7 +61,8 @@ export function editProblem(edit: BeadEdit): string | undefined {
   if (edit.priority !== undefined && (!Number.isInteger(edit.priority) || edit.priority < 0 || edit.priority > 4)) {
     return `invalid priority ${String(edit.priority)}: use a whole number from 0 to 4`;
   }
-  if (edit.parent !== undefined && !BEAD_ID.test(edit.parent)) return `invalid parent ${edit.parent}`;
+  if (edit.due && !isDueDate(edit.due)) return DUE_FORM;
+  if (edit.parent && !BEAD_ID.test(edit.parent)) return `invalid parent ${edit.parent}`;
   return undefined;
 }
 
@@ -68,6 +73,8 @@ function strayLine(acceptance: string): string | undefined {
   }
   return undefined;
 }
+
+const article = (type: string): string => `${/^[aeiou]/.test(type) ? 'an' : 'a'} ${type}`;
 
 /** The bead's `repo:` and `context:` labels, sorted. */
 const repoLabelsOf = (labels: string[]): string[] => labels.filter((l) => /^(repo|context):/.test(l)).sort();
@@ -82,7 +89,7 @@ function parentOfBead(b: Bead): string | undefined {
  * would go unseen: the fingerprint of the editable fields (raw acceptance, ticks included) catches it.
  */
 export function beadVersion(b: Bead): string {
-  const fields = [b.title, b.description ?? '', b.acceptance_criteria ?? '', b.design ?? '', b.issue_type, b.priority, parentOfBead(b) ?? '', repoLabelsOf(b.labels ?? [])];
+  const fields = [b.title, b.description ?? '', b.acceptance_criteria ?? '', b.design ?? '', b.issue_type, b.priority, parentOfBead(b) ?? '', repoLabelsOf(b.labels ?? []), milestoneOf(b.labels ?? []) ?? '', dueDateOf(b.due_at) ?? ''];
   return `${b.updated_at ?? ''}:${createHash('sha256').update(JSON.stringify(fields)).digest('hex').slice(0, 12)}`;
 }
 
@@ -123,7 +130,8 @@ export async function editBead(
     design: bead.design ?? '',
     type: bead.issue_type,
     priority: bead.priority,
-    parent: parentOfBead(bead),
+    parent: parentOfBead(bead) ?? '',
+    due: dueDateOf(bead.due_at) ?? '',
   };
   const next = { ...current };
   if (edit.acceptance !== undefined) next.acceptance = merge(bead.acceptance_criteria, edit.acceptance);
@@ -131,6 +139,11 @@ export async function editBead(
 
   const shape = { title: next.title as string, type: next.type as string, parent: next.parent as string | undefined };
   const spec = { type: next.type as string, description: next.description as string, acceptance: next.acceptance as string };
+  if (isContainerType(bead.issue_type) !== isContainerType(shape.type) || (shape.type !== bead.issue_type && isContainerType(shape.type))) {
+    // Work promoted to an epic keeps its history. Anything else would leave beads in what is no epic or milestone.
+    if (isContainerType(bead.issue_type) || shape.type === MILESTONE_TYPE) throw new ActionError('invalid', `${id} is ${article(bead.issue_type)}: its type cannot change to ${shape.type}`);
+  }
+  if (next.due && shape.type !== MILESTONE_TYPE) throw new ActionError('invalid', 'only a milestone has a due date');
   // The rules judge the fields they read: an edit of the repos, the priority or the spec body is not held back
   // by an older spec.
   const fieldsChanged = FIELDS.some((k) => next[k] !== current[k]);
@@ -152,13 +165,22 @@ export async function editBead(
     labels.remove = have.filter((l) => !want.includes(l));
   }
 
+  let read: ReturnType<Ctx['beads']['listAll']> | undefined;
+  /** Every bead, read once and only for the fields that point at another bead. */
+  const rows = () => (read ??= ctx.beads.listAll());
+  if (next.parent && (next.parent !== current.parent || (shape.type !== bead.issue_type && isContainerType(shape.type)))) {
+    const wrong = parentProblem(parentFactsOf(await rows()), { id, type: shape.type }, next.parent as string);
+    if (wrong) throw new ActionError('invalid', wrong);
+  }
+
   const changed: string[] = FIELDS.filter((k) => next[k] !== current[k]);
   if (labels.add.length || labels.remove.length) changed.push('repos');
 
   // The milestone label is swapped in the same update.
   if (edit.milestone !== undefined) {
     if (edit.milestone && (next.type === MILESTONE_TYPE || bead.issue_type === MILESTONE_TYPE)) throw new ActionError('invalid', 'a milestone cannot be put in a milestone');
-    const target = edit.milestone === '' ? null : await assertMilestone(ctx.beads, edit.milestone);
+    // One it is in already may be closed.
+    const target = edit.milestone === '' ? null : edit.milestone === milestoneOf(bead.labels) ? edit.milestone : checkMilestone(await rows(), edit.milestone);
     const m = milestoneLabelEdit(bead.labels, target);
     if (m.addLabels.length || m.removeLabels.length) {
       labels.add.push(...m.addLabels);

@@ -63,7 +63,7 @@ test('deleteBead refuses a bead with a live terminal', async () => {
 
 test('deleteBead refuses a bead with children, by parent field or parent-child dependency, and keeps them all', async () => {
   const x = setup([
-    bead('t-e', { issue_type: 'epic' }),
+    bead('t-e'),
     bead('t-c1', { parent: 't-e' }),
     bead('t-c2', { dependencies: [{ issue_id: 't-c2', depends_on_id: 't-e', type: 'parent-child' }] }),
   ]);
@@ -73,6 +73,13 @@ test('deleteBead refuses a bead with children, by parent field or parent-child d
   } finally {
     x.done();
   }
+});
+
+test('deleteBead takes no epic and no milestone: those go through deleteContainer', async () => {
+  const x = setup([bead('t-e', { issue_type: 'epic' }), bead('t-m', { issue_type: 'milestone' })]);
+  for (const id of ['t-e', 't-m']) await assert.rejects(deleteBead(x.c, id, live), { code: 'refused' });
+  assert.deepEqual(x.deleted, []);
+  x.done();
 });
 
 test('deleteBead refuses a bead another bead depends on', async () => {

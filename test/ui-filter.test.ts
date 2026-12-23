@@ -189,7 +189,7 @@ test('boardColumns with the default view is every card, by priority then id', ()
 /* ---------- epics ---------- */
 
 const epic = (id: string, children: BeadCard[]): Epic => ({
-  id, title: id, priority: 1, subEpics: 0, total: children.length, counts: { closed: 0, inProgress: 0, ready: 0, blocked: 0 }, children,
+  id, title: id, priority: 1, status: 'open', subEpics: 0, total: children.length, counts: { closed: 0, inProgress: 0, ready: 0, blocked: 0 }, children,
 });
 const EPICS = [epic('e-1', [POOL[0]!, POOL[3]!]), epic('e-2', [POOL[1]!]), epic('e-3', [])];
 
@@ -444,7 +444,7 @@ test('a closed bead with a live session is not hidden, on the Board and among an
 });
 
 test('applyEpics with hideClosed drops closed children and keeps the counts', () => {
-  const e: Epic = { id: 'e-9', title: 'E', priority: 1, subEpics: 0, total: 2, children: [OPEN, CLOSED], counts: { closed: 1, inProgress: 0, ready: 0, blocked: 0 } };
+  const e: Epic = { id: 'e-9', title: 'E', priority: 1, status: 'open', subEpics: 0, total: 2, children: [OPEN, CLOSED], counts: { closed: 1, inProgress: 0, ready: 0, blocked: 0 } };
   const [out] = applyEpics([e], DEFAULT_VIEW);
   assert.deepEqual(ids(out!.children), ['o-1']);
   assert.deepEqual(out!.counts, e.counts);

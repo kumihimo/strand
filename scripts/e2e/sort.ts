@@ -150,7 +150,7 @@ async function checkTable(page: Page, name: string, table: Locator, cells = colu
 
 /**
  * Headings stay inside their cell, on one line, or two in a narrow table for the ones of two words, and the page does not scroll sideways. With `tables`, every column is in
- * view without scrolling the table, buttons included; only Blocked by, the last of the nine on Epics, may be cut.
+ * view without scrolling the table, buttons included; only Blocked by, on Epics, may be cut.
  */
 async function checkFit(page: Page, name: string, tables = true): Promise<void> {
   const bad = await page.evaluate((tables) => {
@@ -166,7 +166,7 @@ async function checkFit(page: Page, name: string, tables = true): Promise<void> 
       const [cell, b] = [th.getBoundingClientRect(), th.querySelector('button')?.getBoundingClientRect()];
       if (!cell.width) continue;
       if (cell.height > 42) out.push(`${th.textContent} is ${cell.height} px high`);
-      if (b && b.height > 26 && !(th.closest('[data-slot="table-container"]')!.clientWidth < 800 && th.textContent!.trim().includes(' '))) out.push(`${th.textContent} takes two lines`);
+      if (b && b.height > 26 && !(th.closest('[data-slot="table-container"]')!.clientWidth < 900 && th.textContent!.trim().includes(' '))) out.push(`${th.textContent} takes two lines`);
       if (b && (b.left < cell.left - 1 || b.right > cell.right + 1)) out.push(`${th.textContent} leaves its cell`);
     }
     return out;
@@ -225,7 +225,7 @@ async function main(): Promise<void> {
       if (r.status >= 300) fail(`${at} answered ${r.status}: ${r.text}`);
       return r.text;
     };
-    const milestone = (JSON.parse(await post('/api/milestones', { title: 'MVP' })) as { id: string }).id;
+    const milestone = (JSON.parse(await post('/api/beads', { type: 'milestone', title: 'MVP' })) as { id: string }).id;
     const cards = (JSON.parse((await api(page, '/api/board')).text) as { cards: { id: string; type: string; stage: string; title: string; createdAt?: string }[] }).cards;
     await post('/api/milestones/assign', { ids: cards.filter((c) => c.type !== 'epic').map((c) => c.id), milestone });
     const queue = cards.filter((c) => c.stage === 'backlog' && ['Banana split', 'apple picking'].includes(c.title)).map((c) => c.id);

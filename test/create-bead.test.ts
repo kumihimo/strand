@@ -13,6 +13,8 @@ const listed = (over: Partial<Bead> & { created_at?: string }): Bead =>
 function fake(rows: Bead[] | Error) {
   const created: unknown[] = [];
   const beads = {
+    // The parent of every bead here.
+    listAll: async () => [listed({ id: 'x-e', issue_type: 'epic', parent: undefined })],
     async list() {
       if (rows instanceof Error) throw rows;
       return rows;

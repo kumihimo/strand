@@ -132,6 +132,9 @@ const row = (id: string, extra: Partial<ListedBead> = {}): ListedBead => ({
   description: 'As a user, I want it, so that it works', ...extra,
 });
 
+/** The parent of the beads that the tests file. */
+const PARENT = { listAll: async () => [row('t-1', { issue_type: 'epic' })] };
+
 /** Beads that serves rows and records the notes and comments written. */
 function recorder(rows: ListedBead[]) {
   const notes: [string, string][] = [];
@@ -577,6 +580,8 @@ test('PUT /api/beads/:id: bd refusing the write (unknown parent) is 400 with its
   (e.beads as unknown as { update: unknown }).update = async () => {
     throw new BdError('bd update failed', 'Error: parent issue t-zzz not found\n');
   };
+  // Gone between the check and the write.
+  e.beads.listAll = async () => [row('t-1'), row('t-zzz', { issue_type: 'epic' })];
   const s = await app(env, e.beads);
   const r = await put(s, '/api/beads/t-1', { version: V, parent: 't-zzz' });
   assert.equal(r.statusCode, 400);
@@ -618,7 +623,7 @@ test('POST /api/beads passes description, acceptance and parent through, validat
   const { env } = setup();
   const made: unknown[] = [];
   const inv = { n: 0 };
-  const s = await app(env, { create: async (i) => (made.push(i), { id: 't-9', title: 'X', issue_type: 'task', priority: 1, labels: ['repo:app'] }) }, [], inv);
+  const s = await app(env, { ...PARENT, create: async (i) => (made.push(i), { id: 't-9', title: 'X', issue_type: 'task', priority: 1, labels: ['repo:app'] }) }, [], inv);
   const r = await post(s, '/api/beads', { title: 'X', type: 'task', priority: 1, repo: 'app', parent: 't-1', description: STORY, acceptance: CRITERIA });
   assert.equal(r.statusCode, 201);
   assert.deepEqual(r.json(), { id: 't-9', title: 'X', type: 'task', priority: 1, labels: ['repo:app'] });
@@ -670,7 +675,7 @@ test('POST /api/beads: an empty repo name is refused by name', async () => {
 test('POST /api/beads: a title only is enough; free-text criteria and context folders are kept', async () => {
   const { env } = setup();
   const made: unknown[] = [];
-  const s = await app(env, { create: async (i) => (made.push(i), { id: 't-9', title: 'X', issue_type: 'task', priority: 2, labels: [] }) });
+  const s = await app(env, { ...PARENT, create: async (i) => (made.push(i), { id: 't-9', title: 'X', issue_type: 'task', priority: 2, labels: [] }) });
   assert.equal((await post(s, '/api/beads', { title: 'X', type: 'task', parent: 't-1' })).statusCode, 201);
   assert.deepEqual(made[0], { title: 'X', type: 'task', priority: 2, labels: [], parent: 't-1', description: undefined, acceptance: undefined });
   const r = await post(s, '/api/beads', { title: 'X', type: 'task', parent: 't-1', acceptance: 'it is quick', repo: 'app', context: ['docs', 'app', 'docs'] });
@@ -769,13 +774,15 @@ test('repo names with a comma are 400', async () => {
 
 test('POST /api/beads: a bd failure is 400 with its first stderr line; a hung bd is 503', async () => {
   const { env } = setup();
-  const failing = new BdError('bd create failed (exit 1): Error: parent issue nope-1 not found', 'Error: parent issue nope-1 not found\nHint: x\n');
-  const s = await app(env, { create: async () => { throw failing; } } as never);
-  const r = await post(s, '/api/beads', { title: 'X', type: 'task', parent: 'nope-1', description: STORY, acceptance: CRITERIA });
+  const failing = new BdError('bd create failed (exit 1): Error: invalid title', 'Error: invalid title\nHint: x\n');
+  const s = await app(env, { ...PARENT, create: async () => { throw failing; } } as never);
+  const r = await post(s, '/api/beads', { title: 'X', type: 'task', parent: 't-1', description: STORY, acceptance: CRITERIA });
   assert.equal(r.statusCode, 400);
-  assert.deepEqual(r.json(), { error: 'Error: parent issue nope-1 not found' });
+  assert.deepEqual(r.json(), { error: 'Error: invalid title' });
+  const lost = await post(s, '/api/beads', { title: 'X', type: 'task', parent: 'nope-1' });
+  assert.deepEqual([lost.statusCode, lost.json()], [400, { error: 'bead nope-1 not found' }]);
   await s.close();
-  const hung = await app(env, { create: async () => { throw new Error('bd did not answer within 20 s'); } } as never);
+  const hung = await app(env, { ...PARENT, create: async () => { throw new Error('bd did not answer within 20 s'); } } as never);
   const h = await post(hung, '/api/beads', { title: 'X', type: 'task', parent: 't-1', description: STORY, acceptance: CRITERIA });
   assert.equal(h.statusCode, 503);
   assert.deepEqual(h.json(), { error: 'Beads unavailable: bd did not answer within 20 s' });

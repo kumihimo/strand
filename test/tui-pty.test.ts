@@ -116,6 +116,79 @@ test('a start hands the terminal to strand work and comes back when it ends', { 
   restored(t);
 });
 
+for (const [cols, rows] of [[80, 24], [40, 14]] as const) {
+  test(`epics and milestones by keys in a ${cols}x${rows} terminal: new, edit, add, take out, close, reopen, delete`, { skip }, async () => {
+    const t = await tui({ cols, rows });
+    const flat = (re: RegExp) => t.see(new RegExp(re.source.replaceAll(' ', '\\s+'), re.flags));
+    await t.see(/Backlog \d/);
+    for (const [view, kind] of [['2', 'epic'], ['3', 'milestone']] as const) {
+      const name = `Pty ${kind} ${cols}`;
+      t.type(`${view}`);
+      await t.see(kind === 'epic' ? /closed/ : /No milestones yet|Milestone/);
+      t.type('N');
+      await flat(new RegExp(`New ${kind}`));
+      t.type(`${name}\x13`);
+      await t.see(/Created[^]*e edit/);
+      t.type('e');
+      await flat(new RegExp(`Edit ${kind}`));
+      t.type('\x1b[F!\x13');
+      await t.see(/Saved/);
+      t.type('A');
+      await flat(/Add beads to/);
+      t.type(`${ids.bug}`);
+      await t.see(new RegExp(ids.bug.replace('.', '\\.')));
+      t.type('\r');
+      await flat(/add 1/);
+      t.type('\x13');
+      await flat(/Added 1 bead/);
+      t.type('C');
+      await flat(/1 bead in it is still open/);
+      t.type('n');
+      await t.see(new RegExp(`${name}!`));
+      if (kind === 'epic') {
+        t.type('D');
+        await flat(/Has 1 child bead/);
+      }
+      // The bead under it: out again.
+      t.type('\x1b');
+      await t.see(new RegExp(`^>[-+].*${name.slice(0, 8)}`, 'm'));
+      // Its count says that the row of the bead is there to move to.
+      await t.see(new RegExp(`^>[-+].*${name.slice(0, 8)}.*\\n.*0/1`, 'm'));
+      t.type('\x1b[B');
+      await t.see(new RegExp(`^> .*${ids.bug.replace('.', '\\.').slice(0, 6)}`, 'm'));
+      t.type('t');
+      await flat(kind === 'epic' ? /no epic|no parent/i : /no milestone|out of/i);
+      t.type('\x1b[H');
+      // At the top before the first step down: the third line is the first row.
+      await t.see(/^[^\n]*\n[^\n]*\n>/);
+      const on = () => /^>.*/m.exec(t.vt.text)?.[0] ?? '';
+      while (!on().includes(name.slice(0, 8))) {
+        // One row at a time, each seen before the next.
+        const before = on();
+        t.type('\x1b[B');
+        for (const until = Date.now() + 20_000; on() === before || on() === ''; ) {
+          assert.ok(Date.now() < until, `the selection did not move:\n${t.vt.text}`);
+          await wait(20);
+        }
+      }
+      t.type('\r');
+      await t.see(/Esc back/);
+      t.type('C');
+      // Nothing open in it: it closes at once.
+      await t.see(/Closed/);
+      t.type('O');
+      await t.see(/Reopened/);
+      t.type('D');
+      await flat(/This cannot be undone/);
+      t.type('y');
+      await t.see(/Deleted/);
+    }
+    t.type('q');
+    assert.equal(await t.code, 0);
+    restored(t);
+  });
+}
+
 test('a session that fails leaves its message to read first', { skip }, async () => {
   const t = await tui();
   await t.see(/Backlog \d/);

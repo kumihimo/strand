@@ -1,10 +1,11 @@
 import type { Ctx } from '../cli/ctx.ts';
 import type { Bead } from './bd.ts';
-import { ActionError, BEAD_ID } from './bead-rules.ts';
+import { ActionError, BEAD_ID, parentProblem } from './bead-rules.ts';
 import { captureProblems } from './facts.ts';
 import { sameRepoName } from './folders.ts';
-import { MILESTONE_TYPE, assertMilestone, milestoneLabel } from './milestones.ts';
+import { MILESTONE_TYPE, checkMilestone, isDueDate, milestoneLabel } from './milestones.ts';
 import { isRepoLabelName } from './naming.ts';
+import { parentFactsOf } from './snapshot.ts';
 
 export { BEAD_ID };
 const TYPE = /^[a-z][a-z0-9-]{0,31}$/;
@@ -20,6 +21,8 @@ export type NewBeadInput = {
   acceptance?: unknown;
   /** A milestone bead's id; the new bead gets its `milestone:` label. */
   milestone?: unknown;
+  /** A milestone's due date, `YYYY-MM-DD`; empty for none. */
+  due?: unknown;
 };
 
 const repoName = (v: unknown): string => {
@@ -62,6 +65,8 @@ export function repoSetLabels(s: { repo?: string; context: string[] }): string[]
   return [...(s.repo ? [`repo:${s.repo}`] : []), ...s.context.map((c) => `context:${c}`)];
 }
 
+export const DUE_FORM = 'due date must be a date written YYYY-MM-DD';
+
 /** How recent a same-title bead must be to count as the one a timed-out create already filed. */
 const TWIN_WINDOW_MS = 60_000;
 
@@ -93,7 +98,8 @@ async function recentTwin(ctx: Pick<Ctx, 'beads'>, want: { title: string; type: 
 /**
  * Validate and create a bead (shared by `strand new` and the cockpit). A title, a type and, for a non-epic, a
  * parent are enough: the description and criteria are free text here and are checked at approval.
- * `known` is the repo list the names must be in (the cockpit passes it). Throws plain Errors for bad input.
+ * A parent must be open (`parentProblem`). A milestone takes a due date, and neither a parent nor a milestone.
+ * `known` is the repo list the names must be in (the cockpit passes it). Throws an Error for bad input.
  */
 export async function createBead(
   ctx: Pick<Ctx, 'beads'>,
@@ -120,8 +126,17 @@ export async function createBead(
   const acceptance = i.acceptance as string | undefined;
   const problems = captureProblems({ title: i.title, type: i.type, parent: i.parent as string | undefined });
   if (problems.length) throw new Error(problems[0]);
-  if (i.milestone !== undefined && i.milestone !== '' && i.type === MILESTONE_TYPE) throw new ActionError('invalid', 'a milestone cannot be put in a milestone');
-  const milestone = i.milestone === undefined || i.milestone === '' ? undefined : await assertMilestone(ctx.beads, i.milestone);
+  const isMilestone = i.type === MILESTONE_TYPE;
+  const inMilestone = i.milestone !== undefined && i.milestone !== '';
+  if (inMilestone && isMilestone) throw new ActionError('invalid', 'a milestone cannot be put in a milestone');
+  const due = i.due === undefined || i.due === '' ? undefined : i.due;
+  if (due !== undefined && !isMilestone) throw new ActionError('invalid', 'only a milestone has a due date');
+  if (due !== undefined && !isDueDate(due)) throw new ActionError('invalid', DUE_FORM);
+  const parent = i.parent as string | undefined;
+  const rows = inMilestone || parent !== undefined ? await ctx.beads.listAll() : [];
+  const bad = parent !== undefined ? parentProblem(parentFactsOf(rows), { type: i.type }, parent) : undefined;
+  if (bad) throw new ActionError('invalid', bad);
+  const milestone = inMilestone ? checkMilestone(rows, i.milestone) : undefined;
   const earlier = await recentTwin(ctx, { title: i.title, type: i.type, parent: i.parent as string | undefined }, (opts.now ?? Date.now)());
   if (earlier) return earlier;
   return ctx.beads.create({
@@ -132,5 +147,6 @@ export async function createBead(
     parent: i.parent as string | undefined,
     description,
     acceptance,
+    ...(due ? { due } : {}),
   });
 }

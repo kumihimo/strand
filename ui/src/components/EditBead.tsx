@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { cn } from 'cn';
 import { ChevronRightIcon } from 'lucide-react';
 import type { BeadDetail, Epic } from '../../../src/cockpit/model.ts';
+import { hasField, isContainer, parentOptions } from '../lib/containers.ts';
 import { ApiError, StaleBeadError, approveSpec, editBead, getBead, getEpics } from '../api.ts';
 import {
   FIELD_LABEL,
@@ -70,7 +71,9 @@ function serverField(message: string): FieldKey | undefined {
   if (message.startsWith('title')) return 'title';
   if (message.startsWith('description')) return 'description';
   if (message.startsWith('needs a parent') || message.startsWith('invalid parent')) return 'parent';
-  if (message.startsWith('invalid type')) return 'type';
+  if (message.startsWith('invalid type') || / its type cannot change to /.test(message)) return 'type';
+  if (message.startsWith('due date')) return 'due';
+  if (/ cannot be its parent$| its own parent$| is not an epic$|^epic \S+ is closed$/.test(message)) return 'parent';
   if (message.startsWith('criterion') || message.startsWith('needs at least one') || /^\d+ acceptance line/.test(message)) return 'acceptance';
   if (/^(unknown repo|invalid repo name|invalid context|a bead with context folders)/.test(message) || / has a branch in /.test(message)) return 'repos';
   return undefined;
@@ -81,7 +84,7 @@ const preBox = 'my-1 max-h-[180px] overflow-auto whitespace-pre-wrap rounded-lg 
 /** Fixed height from `rows`, resizable by hand. */
 const area = 'field-sizing-fixed resize-y';
 
-const FIELD_ORDER: FieldKey[] = ['title', 'description', 'acceptance', 'type', 'parent', 'repos'];
+const FIELD_ORDER: FieldKey[] = ['title', 'description', 'acceptance', 'type', 'parent', 'due', 'repos'];
 
 const shown = (c: ConflictField['theirs'], field: DraftField): string => {
   if (field === 'priority') return PRIORITIES.find(([n]) => n === c)?.[1] ?? String(c);
@@ -297,8 +300,11 @@ export function EditBead({ d, onClose, onDirty }: P) {
     'aria-describedby': [errors[k] ? `eb-${k}-err` : '', extra ?? ''].filter(Boolean).join(' ') || undefined,
   });
 
-  const parents = epics ? [...epics] : [];
   const currentParent = base.parent;
+  const parents = parentOptions(epics ?? [], { id: base.id, type: draft.type }, currentParent);
+  // An epic stays an epic and a milestone a milestone. A field that does not apply still shows while it holds something.
+  const container = isContainer(base.type);
+  const has = (k: DraftField): boolean => hasField(base.type, k) || String(draft[k]) !== '' || String(editDraft(base)[k]) !== '';
   const hasParentOption = !currentParent || parents.some((e) => e.id === currentParent);
 
   return (
@@ -381,85 +387,104 @@ export function EditBead({ d, onClose, onDirty }: P) {
               </Field>
 
               <Field>
-                <FieldLabel htmlFor="eb-description">Description</FieldLabel>
+                <FieldLabel htmlFor="eb-description">Story</FieldLabel>
                 <Textarea
                   id="eb-description"
                   className={area}
                   value={draft.description}
                   onChange={(e) => set('description', e.target.value)}
                   rows={3}
-                  placeholder={DESCRIPTION_PLACEHOLDER}
+                  placeholder={container ? undefined : DESCRIPTION_PLACEHOLDER}
                   {...aria('description')}
                 />
                 {err('description')}
               </Field>
 
-              <Field>
-                <FieldLabel htmlFor="eb-acceptance">Acceptance criteria {approved ? '(one per line, each names its check)' : '(free text until the spec is approved)'}</FieldLabel>
-                <Textarea
-                  id="eb-acceptance"
-                  className={cn(area, 'font-mono text-xs md:text-xs')}
-                  value={draft.acceptance}
-                  onChange={(e) => set('acceptance', e.target.value)}
-                  rows={5}
-                  spellCheck={false}
-                  placeholder={ACCEPTANCE_PLACEHOLDER}
-                  {...aria('acceptance', 'eb-acceptance-note')}
-                />
-                {err('acceptance')}
-                <FieldDescription id="eb-acceptance-note">
-                  Ticks and evidence stay on a criterion whose text and check are unchanged. A changed criterion is unticked.
-                  {!approved && ' Approve spec needs every line in the form shown.'}
-                </FieldDescription>
-                {prose && <FieldDescription className="text-warning">Lines that are not criteria will be removed when you save.</FieldDescription>}
-              </Field>
+              {has('acceptance') && (
+                <Field>
+                  <FieldLabel htmlFor="eb-acceptance">Acceptance criteria {approved ? '(one per line, each names its check)' : '(free text until the spec is approved)'}</FieldLabel>
+                  <Textarea
+                    id="eb-acceptance"
+                    className={cn(area, 'font-mono text-xs md:text-xs')}
+                    value={draft.acceptance}
+                    onChange={(e) => set('acceptance', e.target.value)}
+                    rows={5}
+                    spellCheck={false}
+                    placeholder={ACCEPTANCE_PLACEHOLDER}
+                    {...aria('acceptance', 'eb-acceptance-note')}
+                  />
+                  {err('acceptance')}
+                  <FieldDescription id="eb-acceptance-note">
+                    Ticks and evidence stay on a criterion whose text and check are unchanged. A changed criterion is unticked.
+                    {!approved && ' Approve spec needs every line in the form shown.'}
+                  </FieldDescription>
+                  {prose && <FieldDescription className="text-warning">Lines that are not criteria will be removed when you save.</FieldDescription>}
+                </Field>
+              )}
 
-              <Field>
-                <FieldLabel htmlFor="eb-design">Spec body ({base.specFormat})</FieldLabel>
-                <Textarea id="eb-design" className={cn(area, 'font-mono text-xs md:text-xs')} value={draft.design} onChange={(e) => set('design', e.target.value)} rows={8} />
-              </Field>
+              {has('design') && (
+                <Field>
+                  <FieldLabel htmlFor="eb-design">Spec body ({base.specFormat})</FieldLabel>
+                  <Textarea id="eb-design" className={cn(area, 'font-mono text-xs md:text-xs')} value={draft.design} onChange={(e) => set('design', e.target.value)} rows={8} />
+                </Field>
+              )}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <Field>
-                  <FieldLabel htmlFor="eb-type">Type</FieldLabel>
-                  <NativeSelect className="w-full" id="eb-type" value={draft.type} onChange={(e) => set('type', e.target.value)} {...aria('type')}>
-                    {!ALL_TYPES.includes(draft.type) && <NativeSelectOption value={draft.type}>{draft.type}</NativeSelectOption>}
-                    {TYPE_GROUPS.map(([group, types]) => (
-                      <NativeSelectOptGroup key={group} label={group}>
-                        {types.map((t) => <NativeSelectOption key={t} value={t}>{t}</NativeSelectOption>)}
-                      </NativeSelectOptGroup>
-                    ))}
-                  </NativeSelect>
-                  {err('type')}
-                </Field>
+                {!container && (
+                  <Field>
+                    <FieldLabel htmlFor="eb-type">Type</FieldLabel>
+                    <NativeSelect className="w-full" id="eb-type" value={draft.type} onChange={(e) => set('type', e.target.value)} {...aria('type')}>
+                      {!ALL_TYPES.includes(draft.type) && <NativeSelectOption value={draft.type}>{draft.type}</NativeSelectOption>}
+                      {TYPE_GROUPS.map(([group, types]) => (
+                        <NativeSelectOptGroup key={group} label={group}>
+                          {types.map((t) => <NativeSelectOption key={t} value={t}>{t}</NativeSelectOption>)}
+                        </NativeSelectOptGroup>
+                      ))}
+                    </NativeSelect>
+                    {err('type')}
+                  </Field>
+                )}
                 <Field>
                   <FieldLabel htmlFor="eb-priority">Priority</FieldLabel>
                   <NativeSelect className="w-full" id="eb-priority" value={draft.priority} onChange={(e) => set('priority', Number(e.target.value))}>
                     {PRIORITIES.map(([n, label]) => <NativeSelectOption key={n} value={n}>{label}</NativeSelectOption>)}
                   </NativeSelect>
                 </Field>
-                <Field>
-                  <FieldLabel htmlFor="eb-parent">Parent epic {draft.type === 'epic' && '(none for an epic)'}</FieldLabel>
-                  <NativeSelect className="w-full" id="eb-parent" value={draft.parent} onChange={(e) => set('parent', e.target.value)} {...aria('parent')}>
-                    <NativeSelectOption value="">{NO_PARENT_OPTION}</NativeSelectOption>
-                    {!hasParentOption && <NativeSelectOption value={currentParent}>{currentParent}</NativeSelectOption>}
-                    {parents.map((e) => (
-                      <NativeSelectOption key={e.id} value={e.id}>{e.id} {e.title}</NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                  {err('parent')}
-                </Field>
+                {has('parent') && (
+                  <Field>
+                    <FieldLabel htmlFor="eb-parent">Parent epic {draft.type === 'epic' && '(optional)'}</FieldLabel>
+                    <NativeSelect className="w-full" id="eb-parent" value={draft.parent} onChange={(e) => set('parent', e.target.value)} {...aria('parent')}>
+                      <NativeSelectOption value="">{NO_PARENT_OPTION}</NativeSelectOption>
+                      {!hasParentOption && <NativeSelectOption value={currentParent}>{currentParent}</NativeSelectOption>}
+                      {parents.map((e) => (
+                        <NativeSelectOption key={e.id} value={e.id}>{e.id} {e.title}</NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                    {err('parent')}
+                  </Field>
+                )}
+                {has('due') && (
+                  <Field>
+                    <FieldLabel htmlFor="eb-due">Due date (optional)</FieldLabel>
+                    <Input id="eb-due" type="date" value={draft.due} onChange={(e) => set('due', e.target.value)} {...aria('due')} />
+                    {err('due')}
+                  </Field>
+                )}
               </div>
 
-              <Field>
-                <FieldLabel id="eb-repos-lbl" htmlFor="eb-repos">Repos (first ticked is the primary)</FieldLabel>
-                <RepoPicker id="eb-repos" value={draft.repos} onChange={(r) => set('repos', r)} error={errors.repos} />
-              </Field>
+              {has('repos') && (
+                <Field>
+                  <FieldLabel id="eb-repos-lbl" htmlFor="eb-repos">Repos (first ticked is the primary)</FieldLabel>
+                  <RepoPicker id="eb-repos" value={draft.repos} onChange={(r) => set('repos', r)} error={errors.repos} />
+                </Field>
+              )}
 
-              <Field>
-                <FieldLabel htmlFor="eb-milestone">Milestone</FieldLabel>
-                <MilestonePicker id="eb-milestone" value={draft.milestone} onChange={(m) => set('milestone', m)} />
-              </Field>
+              {has('milestone') && (
+                <Field>
+                  <FieldLabel htmlFor="eb-milestone">Milestone</FieldLabel>
+                  <MilestonePicker id="eb-milestone" value={draft.milestone} onChange={(m) => set('milestone', m)} />
+                </Field>
+              )}
             </FieldGroup>
           </div>
           {/* By the buttons, in view wherever the form is scrolled. */}
@@ -472,15 +497,17 @@ export function EditBead({ d, onClose, onDirty }: P) {
           </div>
           <DialogFooter className="mt-3 flex-none rounded-none">
             <Button type="button" variant="outline" disabled={busy} onClick={discard.leave}>Cancel</Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy || !approve.enabled || !!blocked}
-              aria-describedby={blocked ? 'eb-blocked' : approve.reason ? 'eb-approve-why' : undefined}
-              onClick={() => submit(true)}
-            >
-              Save and approve
-            </Button>
+            {(!container || base.stage === 'specify') && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy || !approve.enabled || !!blocked}
+                aria-describedby={blocked ? 'eb-blocked' : approve.reason ? 'eb-approve-why' : undefined}
+                onClick={() => submit(true)}
+              >
+                Save and approve
+              </Button>
+            )}
             <Button type="submit" disabled={busy || !!blocked} aria-describedby={blocked ? 'eb-blocked' : undefined}>
               {busy ? 'Saving…' : 'Save'}
             </Button>

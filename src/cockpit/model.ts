@@ -101,6 +101,8 @@ export type BeadDetail = BeadCard & {
   relations: Relations;
   /** The title of the bead's milestone, when it is in one. */
   milestoneTitle?: string;
+  /** A milestone's due date, `YYYY-MM-DD`. */
+  due?: string;
   comments: Comment[];
   artefacts: ArtefactList;
   sessions: SessionEntry[];
@@ -111,6 +113,10 @@ export type Epic = {
   id: string;
   title: string;
   priority: number;
+  status: string;
+  /** The epic it is under. */
+  parent?: string;
+  milestone?: string;
   counts: { closed: number; inProgress: number; ready: number; blocked: number };
   /** How many beads it has. A filter shortens `children`, never this. */
   total: number;
@@ -122,7 +128,7 @@ export type Epic = {
 export type { MilestoneRef };
 
 /** A milestone with its beads: a count per stage, and how many of them are done. */
-export type Milestone = MilestoneRef & { counts: Record<Stage, number>; done: number; total: number; children: BeadCard[] };
+export type Milestone = MilestoneRef & { counts: Record<Stage, number>; done: number; total: number; children: BeadCard[]; /** The epics in it. Their beads are in it only by a label of their own, so an epic is not counted. */ epics: BeadCard[] };
 
 export type Board = {
   cards: BeadCard[];
@@ -324,19 +330,21 @@ export class Model {
   async milestones(): Promise<Milestone[]> {
     const s = await this.snapshot();
     const work = [...s.cards.values()].filter((c) => !isContainerType(c.type));
+    const epics = [...s.cards.values()].filter((c) => c.type === 'epic');
     return milestoneRefs(s).map((m) => {
       const children = work.filter((c) => c.milestone === m.id);
       const counts = { backlog: 0, specify: 0, build: 0, verify: 0, review: 0, done: 0 } as Record<Stage, number>;
       for (const c of children) counts[c.stage]++;
-      return { ...m, counts, done: children.filter((c) => c.status === 'closed').length, total: children.length, children };
+      return { ...m, counts, done: children.filter((c) => c.status === 'closed').length, total: children.length, children, epics: epics.filter((c) => c.milestone === m.id) };
     });
   }
 
+  /** Every epic, closed ones too: the views hide those with the closed beads. */
   async epics(): Promise<Epic[]> {
     const s = await this.snapshot();
     const out: Epic[] = [];
     for (const b of [...s.beads.values()].sort(byPriorityThenId)) {
-      if (b.issue_type !== 'epic' || b.status === 'closed') continue;
+      if (b.issue_type !== 'epic') continue;
       const under = (s.children.get(b.id) ?? []).map((id) => s.cards.get(id)!);
       const children = under.filter((c) => !isContainerType(c.type)).sort(byPriorityThenId);
       const counts = { closed: 0, inProgress: 0, ready: 0, blocked: 0 };
@@ -346,7 +354,8 @@ export class Model {
         else if (c.status === 'blocked' || c.blockedBy.length) counts.blocked++;
         else if (c.ready) counts.ready++;
       }
-      out.push({ id: b.id, title: b.title, priority: b.priority, counts, total: children.length, subEpics: under.filter((c) => c.type === 'epic').length, children });
+      const { parent, milestone } = s.cards.get(b.id)!;
+      out.push({ id: b.id, title: b.title, priority: b.priority, status: b.status, ...(parent ? { parent } : {}), ...(milestone ? { milestone } : {}), counts, total: children.length, subEpics: under.filter((c) => c.type === 'epic').length, children });
     }
     return out;
   }
@@ -413,6 +422,8 @@ export class Model {
     if (approved) detail.planApprovedAt = approved;
     if (shown.description) detail.description = shown.description;
     if (card.milestone) detail.milestoneTitle = s.beads.get(card.milestone)!.title;
+    const due = dueDateOf(shown.due_at);
+    if (due) detail.due = due;
     if (!approved && shown.status !== 'closed') {
       const reason = approvalWip(this.workItems(s), id, this.ctx.config.wip).reason;
       if (reason) detail.wipWarning = reason;

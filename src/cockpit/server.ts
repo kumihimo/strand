@@ -16,6 +16,7 @@ import { registerTerminalRoutes } from './terminal-routes.ts';
 import { registerQueueRoutes } from './queue-routes.ts';
 import { registerSettingsRoutes } from './settings-routes.ts';
 import { registerSetupRoutes, type SetupDeps } from './setup-routes.ts';
+import { createTurns } from './turns.ts';
 import type { WorkQueue } from './queue-runner.ts';
 import { MAX_INPUT_BYTES } from '../host/terminal-api.ts';
 import type { CockpitTerminals } from '../host/client.ts';
@@ -150,17 +151,18 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
     if (!authed) return reply.code(401).type('text/plain').send(UNAUTHORIZED_PAGE);
   });
 
+  const turns = createTurns();
   if (o.model) {
     registerReadRoutes(app, o.model);
     // Read once at startup and kept in memory (POST /api/repos/refresh reads it again).
     // The tracker holds `.beads` and is a git repo, but it is not a repo a bead works in.
     const repos = o.repos ?? createRepoCache(o.ctx.config.workspaceRoot, undefined, [o.ctx.config.trackerDir].filter(Boolean));
     registerActionRoutes(app, o.model, o.ctx, repos, o.opener, o.terminals);
-    registerBeadActionRoutes(app, o.model, o.ctx, o.terminals, o.queue);
+    registerBeadActionRoutes(app, o.model, o.ctx, o.terminals, o.queue, turns);
     registerDiffRoutes(app, o.ctx);
   }
   registerTerminalRoutes(app, o.ctx, o.terminals);
-  registerChatRoutes(app, o.ctx, o.terminals);
+  registerChatRoutes(app, o.ctx, o.terminals, turns);
   registerQueueRoutes(app, o.queue);
   registerSettingsRoutes(app, o.ctx);
   registerSetupRoutes(app, o.ctx, o.setup);

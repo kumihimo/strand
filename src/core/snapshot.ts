@@ -1,5 +1,6 @@
 // One in-memory snapshot of every bead, shared by hooks, CLI and cockpit.
 import type { Beads, ListedBead } from './bd.ts';
+import type { ParentFacts } from './bead-rules.ts';
 import { allVerified, isContainerType, parseCriteria, planApprovedAt, branchesOf, prsOf } from './facts.ts';
 import { deriveStage } from './stage.ts';
 import type { Stage, StageFacts } from './stage.ts';
@@ -48,6 +49,13 @@ export function localStage(b: ListedBead): Stage {
 /** The parent epic: the `parent` field, else the `parent-child` dependency (bd list does not always set `parent`). */
 export function parentOf(b: ListedBead): string | undefined {
   return b.parent ?? b.dependencies.find((d) => d.type === 'parent-child')?.depends_on_id;
+}
+
+/** The beads as `parentProblem` looks them up. */
+export function parentFactsOf(all: Iterable<ListedBead>): (id: string) => ParentFacts | undefined {
+  const byId = new Map<string, ParentFacts>();
+  for (const b of all) byId.set(b.id, { type: b.issue_type, status: b.status, parent: parentOf(b) });
+  return (id) => byId.get(id);
 }
 
 export function isWorkItem(b: ListedBead): boolean {

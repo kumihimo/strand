@@ -203,8 +203,9 @@ const listed = (id: string, o: Partial<ListedBead> = {}): ListedBead => ({ id, t
 async function actionApp(rows: ListedBead[], o: { live?: string[]; queued?: string[] } = {}) {
   const ws = tmpDir('strand-api-act-');
   const writes: string[] = [];
+  const set = (ids: string[], o: Partial<ListedBead>) => rows.filter((b) => ids.includes(b.id)).forEach((b) => Object.assign(b, o));
   const beads = {
-    listAll: async () => rows,
+    listAll: async () => structuredClone(rows),
     delete: async (id: string) => void writes.push(`delete ${id}`),
     close: async (id: string, reason: string) => void writes.push(`close ${id} ${reason}`),
     reopen: async (id: string) => void writes.push(`reopen ${id}`),
@@ -213,8 +214,13 @@ async function actionApp(rows: ListedBead[], o: { live?: string[]; queued?: stri
     addDep: async (id: string, on: string) => void writes.push(`dep ${id} ${on}`),
     relate: async (a: string, b: string) => void writes.push(`relate ${a} ${b}`),
     removeDep: async (id: string, on: string) => void writes.push(`undep ${id} ${on}`),
-    update: async (id: string, f: { addLabels?: string[]; removeLabels?: string[] }) =>
-      void writes.push(`update ${id} -${(f.removeLabels ?? []).join(',')} +${(f.addLabels ?? []).join(',')}`),
+    list: async () => [],
+    closeContainer: async (id: string) => void (writes.push(`close ${id}`), set([id], { status: 'closed' })),
+    updateMany: async (ids: string[], f: { parent?: string; addLabels?: string[]; removeLabels?: string[] }) => {
+      writes.push(`update ${ids.join(' ')} ${f.parent === undefined ? `-${(f.removeLabels ?? []).join(',')} +${(f.addLabels ?? []).join(',')}` : `parent ${f.parent}`}`);
+      if (f.parent !== undefined) set(ids, { parent: f.parent || undefined });
+      else for (const b of rows) if (ids.includes(b.id)) b.labels = [...b.labels.filter((l) => !f.removeLabels?.includes(l)), ...(f.addLabels ?? [])];
+    },
     create: async (i: { title: string; type: string; due?: string }) => {
       writes.push(`create ${i.type} ${i.title} ${i.due ?? '-'}`);
       return { id: 't-new', title: i.title, issue_type: i.type, priority: 2, status: 'open', labels: [], dependencies: [] };
@@ -326,10 +332,10 @@ test('AT-8 POST /api/milestones/assign sets or clears the milestone of one or mo
   const x = await actionApp(rows);
   const set = await x.call('POST', '/api/milestones/assign', { ids: ['t-1', 't-2'], milestone: 't-m2' });
   assert.deepEqual([set.statusCode, set.json()], [200, { changed: 2 }]);
-  assert.deepEqual(x.writes, ['update t-1 - +milestone:t-m2', 'update t-2 -milestone:t-m1 +milestone:t-m2']);
+  assert.deepEqual(x.writes, ['update t-1 t-2 -milestone:t-m1 +milestone:t-m2']);
   const clear = await x.call('POST', '/api/milestones/assign', { ids: ['t-2'], milestone: null });
   assert.deepEqual([clear.statusCode, clear.json()], [200, { changed: 1 }]);
-  assert.equal(x.writes.at(-1), 'update t-2 -milestone:t-m1 +');
+  assert.equal(x.writes.at(-1), 'update t-2 -milestone:t-m2 +');
   const n = x.writes.length;
   for (const body of [{ ids: ['t-1'], milestone: 't-1' }, { ids: ['t-1'], milestone: '--help' }, { ids: [], milestone: 't-m1' }, { ids: ['t-1'] }, ['t-1']]) {
     const r = await x.call('POST', '/api/milestones/assign', body);
@@ -342,16 +348,60 @@ test('AT-8 POST /api/milestones/assign sets or clears the milestone of one or mo
   await x.s.close();
 });
 
-test('AT-9 POST /api/milestones creates a milestone bead with a title and an optional due date', async () => {
+test('POST /api/beads files a milestone with a title and an optional due date, and an epic', async () => {
   const x = await actionApp([]);
-  const r = await x.call('POST', '/api/milestones', { title: 'MVP', due: '2027-01-15' });
-  assert.deepEqual([r.statusCode, r.json()], [201, { id: 't-new', title: 'MVP' }]);
-  const plain = await x.call('POST', '/api/milestones', { title: 'Later' });
-  assert.equal(plain.statusCode, 201);
-  assert.deepEqual(x.writes, ['create milestone MVP 2027-01-15', 'create milestone Later -']);
-  for (const body of [{ title: '' }, { title: 'MVP', due: 'soon' }, {}]) {
-    assert.equal((await x.call('POST', '/api/milestones', body)).statusCode, 400, JSON.stringify(body));
+  const r = await x.call('POST', '/api/beads', { title: 'MVP', type: 'milestone', due: '2027-01-15' });
+  assert.equal(r.statusCode, 201);
+  assert.equal((await x.call('POST', '/api/beads', { title: 'Later', type: 'epic' })).statusCode, 201);
+  assert.deepEqual(x.writes, ['create milestone MVP 2027-01-15', 'create epic Later -']);
+  for (const more of [{ title: '' }, { due: 'soon' }, { parent: 't-1' }, { type: 'epic', parent: 't-nope' }]) {
+    assert.equal((await x.call('POST', '/api/beads', { title: 'MVP', type: 'milestone', ...more })).statusCode, 400, JSON.stringify(more));
   }
   assert.equal(x.writes.length, 2);
+  await x.s.close();
+});
+
+test('closing an epic answers 409 with what to ask, and closes with the token of that answer only', async () => {
+  const x = await actionApp([listed('t-e', { issue_type: 'epic' }), listed('t-1', { parent: 't-e' })]);
+  const ask = await x.call('POST', '/api/containers/t-e/close', {});
+  assert.deepEqual([ask.statusCode, ask.json().plan.beads], [409, [{ id: 't-1', title: 't-1' }]]);
+  for (const token of ['nope', 5]) assert.ok((await x.call('POST', '/api/containers/t-e/close', { token })).statusCode >= 400);
+  assert.deepEqual(x.writes, []);
+  const done = await x.call('POST', '/api/containers/t-e/close', { token: ask.json().plan.token });
+  assert.deepEqual([done.statusCode, done.json()], [200, { closed: true }]);
+  assert.deepEqual(x.writes, ['close t-e']);
+  await x.s.close();
+});
+
+test('an epic or a milestone goes only through its own routes, which refuse a live chat and children', async () => {
+  const rows = () => [listed('t-e', { issue_type: 'epic' }), listed('t-1', { parent: 't-e' }), listed('t-m', { issue_type: 'milestone' })];
+  const x = await actionApp(rows());
+  assert.equal((await x.call('DELETE', '/api/beads/t-e')).statusCode, 409);
+  assert.equal((await x.call('POST', '/api/beads/t-m/close', { reason: 'dupe' })).statusCode, 409);
+  const kids = await x.call('POST', '/api/containers/t-e/delete', {});
+  assert.deepEqual([kids.statusCode, kids.json().error], [409, 'Has 1 child bead. Move them to another epic or take them out first, closed ones too.']);
+  for (const id of ['--help', 't-nope']) assert.equal((await x.call('POST', `/api/containers/${id}/delete`, {})).statusCode, 404);
+  assert.equal((await x.call('POST', '/api/containers/t-1/close', {})).statusCode, 400);
+  const ask = await x.call('POST', '/api/containers/t-m/delete', {});
+  assert.equal((await x.call('POST', '/api/containers/t-m/delete', { token: ask.json().plan.token })).statusCode, 200);
+  assert.deepEqual(x.writes, ['delete t-m']);
+  await x.s.close();
+  const y = await actionApp(rows(), { live: ['chat:t-m'] });
+  for (const verb of ['close', 'delete']) assert.deepEqual((await y.call('POST', `/api/containers/t-m/${verb}`, {})).json(), { error: 'Stop its manager chat first.' });
+  assert.deepEqual(y.writes, []);
+  await y.s.close();
+});
+
+test('POST /api/epics/assign moves beads between epics and out, and not one that has moved meanwhile', async () => {
+  const x = await actionApp([listed('t-e', { issue_type: 'epic' }), listed('t-f', { issue_type: 'epic' }), listed('t-1', { parent: 't-e' }), listed('t-2')]);
+  const ok = await x.call('POST', '/api/epics/assign', { ids: ['t-1', 't-2'], epic: 't-f', from: { 't-1': 't-e', 't-2': null } });
+  assert.deepEqual([ok.statusCode, ok.json()], [200, { changed: 2 }]);
+  const stale = await x.call('POST', '/api/epics/assign', { ids: ['t-1'], epic: null, from: { 't-1': 't-e' } });
+  assert.deepEqual([stale.statusCode, stale.json()], [409, { error: 't-1 is in t-f now. Nothing was changed.' }]);
+  assert.equal((await x.call('POST', '/api/epics/assign', { ids: ['t-1'], epic: null, from: { 't-1': 't-f' } })).statusCode, 200);
+  assert.deepEqual(x.writes, ['update t-1 t-2 parent t-f', 'update t-1 parent ']);
+  for (const body of [{ ids: ['t-1'] }, { ids: ['t-1'], epic: '--help' }, { ids: ['t-1'], epic: 't-2' }, { ids: ['t-f'], epic: 't-f' }, { ids: ['t-1'], epic: 't-e', from: 5 }]) {
+    assert.equal((await x.call('POST', '/api/epics/assign', body)).statusCode, 400, JSON.stringify(body));
+  }
   await x.s.close();
 });
