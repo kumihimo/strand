@@ -19,6 +19,7 @@ import { markMade } from '../../core/presence.ts';
 import { ensureWorktree } from '../../core/worktree-git.ts';
 import type { Ctx } from '../ctx.ts';
 import { launchInteractive } from '../launch.ts';
+import { closedBead, noBead } from '../../core/bead-rules.ts';
 
 export { isWorkItem } from '../../core/snapshot.ts';
 
@@ -36,10 +37,10 @@ export function repoPath(workspaceRoot: string, bead: HasRepo): string | undefin
 /** The bead's repo folder; throws the user-facing errors when the label or folder is missing. */
 export function repoDirFor(workspaceRoot: string, bead: HasRepo): string {
   const repo = repoOf(bead);
-  if (!repo) throw new Error(`bead ${bead.id} has no repo: label`);
+  if (!repo) throw new Error(`Bead ${bead.id} has no repo. Choose one in its Edit form first.`);
   const dir = repoPath(workspaceRoot, bead);
-  if (!dir) throw new Error(`bead ${bead.id} has an invalid repo label: repo:${repo}`);
-  if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`repo folder ${dir} not found`);
+  if (!dir) throw new Error(`Bead ${bead.id} has a repo Strand cannot use: ${repo}. Choose another in its Edit form.`);
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`The repo folder ${dir} was not found. Clone it there, or choose another repo.`);
   return dir;
 }
 
@@ -75,7 +76,7 @@ function contextDirs(ctx: Pick<Ctx, 'config' | 'err'>, bead: HasRepo): string[] 
     if (existsSync(dir) && statSync(dir).isDirectory()) out.push(dir);
     else missing.push(name);
   }
-  if (missing.length) ctx.err(`warning: context folders not found, skipped: ${missing.join(', ')}`);
+  if (missing.length) ctx.err(`warning: Context folders not found, left out: ${missing.join(', ')}`);
   return out;
 }
 
@@ -89,17 +90,17 @@ function pluginDir(ctx: Pick<Ctx, 'env' | 'err' | 'pluginRoot'>): string | undef
   if (!raw) {
     const own = ctx.pluginRoot ?? PLUGIN_ROOT;
     if (existsSync(join(own, '.claude-plugin'))) return own;
-    ctx.err(`warning: ${own} has no .claude-plugin folder; the plugin is not loaded`);
+    ctx.err(`warning: ${own} has no .claude-plugin folder. The plugin is not loaded.`);
     return undefined;
   }
   // A relative path would resolve against the bead's repo folder (a cockpit terminal's cwd): never load from there.
   if (!isAbsolute(raw)) {
-    ctx.err(`warning: STRAND_PLUGIN_DIR ${raw} is not an absolute path; the plugin is not loaded`);
+    ctx.err(`warning: STRAND_PLUGIN_DIR ${raw} is not a full path. The plugin is not loaded.`);
     return undefined;
   }
   const dir = resolve(raw);
   if (existsSync(join(dir, '.claude-plugin'))) return dir;
-  ctx.err(`warning: STRAND_PLUGIN_DIR ${raw} has no .claude-plugin folder; the plugin is not loaded`);
+  ctx.err(`warning: STRAND_PLUGIN_DIR ${raw} has no .claude-plugin folder. The plugin is not loaded.`);
   return undefined;
 }
 
@@ -113,7 +114,7 @@ function messageBridge(ctx: Pick<Ctx, 'env' | 'err'>, plugin: string): string | 
   if (!ctx.env.STRAND_HOST_PIPE) return undefined;
   const bridge = join(plugin, 'src', 'host', 'mcp-bridge.ts');
   if (!existsSync(bridge)) {
-    ctx.err(`warning: ${bridge} not found; messages between sessions are off`);
+    ctx.err(`warning: ${bridge} was not found. Messages between sessions are off.`);
     return undefined;
   }
   return JSON.stringify({ mcpServers: { 'strand-messages': { type: 'stdio', command: process.execPath, args: [bridge] } } });
@@ -188,19 +189,19 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   if (!id || positionals.length > 1) {
     throw new Error('usage: strand work <bead-id> [--specify] [--resume <session-id> | --session-id <session-id>] [--format <spec-format>]');
   }
-  if (values.specify && values.resume !== undefined) throw new Error('use --specify or --resume, not both');
+  if (values.specify && values.resume !== undefined) throw new Error('Use --specify or --resume, not both.');
   // The id for a new session, given by the cockpit so it can end exactly this session later.
   const given = values['session-id'];
-  if (given !== undefined && values.resume !== undefined) throw new Error('use --session-id or --resume, not both');
-  if (given !== undefined && !SESSION_ID.test(given)) throw new Error(`invalid session id ${given}`);
+  if (given !== undefined && values.resume !== undefined) throw new Error('Use --session-id or --resume, not both.');
+  if (given !== undefined && !SESSION_ID.test(given)) throw new Error(`${given} is not a session id.`);
   if (values.format !== undefined && !FORMATS.includes(values.format as SpecFormat)) {
-    throw new Error(`unknown spec format ${values.format} (one of ${FORMATS.join(', ')})`);
+    throw new Error(`${values.format} is not a spec format. Use one of ${FORMATS.join(', ')}.`);
   }
 
   const snap = await loadSnapshot(ctx.beads);
   const bead = snap.beads.get(id);
-  if (!bead) throw new Error(`bead ${id} not found`);
-  if (bead.status === 'closed') throw new Error(`bead ${id} is closed`);
+  if (!bead) throw new Error(noBead(id));
+  if (bead.status === 'closed') throw new Error(closedBead(id));
   repoDirFor(ctx.config.workspaceRoot, bead);
   const stage = localStage(bead);
   if (stage === 'build') {
@@ -213,9 +214,9 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   const resume = values.resume;
   if (resume !== undefined) {
     const known = SESSION_ID.test(resume) && sessionsFor(tracker, id).some((s) => s.sessionId === resume);
-    if (!known) throw new Error(`session ${resume} is not a session of bead ${id}`);
+    if (!known) throw new Error(`Session ${resume} is not one of bead ${id}.`);
   }
-  if (given !== undefined && entryFor(tracker, given) !== undefined) throw new Error(`session ${given} already exists`);
+  if (given !== undefined && entryFor(tracker, given) !== undefined) throw new Error(`Session ${given} exists already. Use --resume.`);
 
   // Before the claim: a worktree that cannot be made leaves the bead and the index as they were. Specify gets one too:
   // Claude Code keeps a session's transcript under the folder it began in, so the folder may not change at Build.

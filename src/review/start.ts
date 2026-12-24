@@ -35,12 +35,12 @@ type Reviewed = Pick<Bead, 'labels' | 'issue_type' | 'status'>;
 /** The commits a review of the bead would look at, or why there is nothing to review. `head` as in `reviewRange`. */
 export async function rangeOf(ctx: Pick<Ctx, 'config'>, bead: Reviewed & { id: string }, head?: string) {
   const none = (message: string) => ({ message, others: [] });
-  if (isContainerType(bead.issue_type)) return none('Only a bead with code of its own has a review.');
-  if (bead.status === 'closed') return none('This bead is closed.');
+  if (isContainerType(bead.issue_type)) return none('Only a bead with a branch of its own can be reviewed.');
+  if (bead.status === 'closed') return none('This bead is closed. Its pull request is not reviewed any more.');
   const repo = repoOf(bead);
-  if (!repo) return none('This bead has no repo, so there is nothing to review.');
+  if (!repo) return none('This bead has no repo, so there is nothing to review. Choose one with Edit.');
   const dir = repoPath(ctx.config.workspaceRoot, bead);
-  if (!dir) return none(`The repo folder ${repo} is not in the workspace.`);
+  if (!dir) return none(`The repo folder ${repo} is not in the workspace. Clone it there.`);
   return reviewRange({ labels: bead.labels, repo, branches: branchesOf(bead.labels), dir, pr: prsOf(bead.labels).length > 0 }, head);
 }
 
@@ -88,7 +88,7 @@ export async function reviewView(ctx: Pick<Ctx, 'config'>, bead: Reviewed & { id
   if (known) view.head = known;
   if ('message' in range) view.blocked = range.message;
   const other = await beadInReview(trackerDir);
-  if (other && other !== bead.id) view.blocked ??= `A review of ${other} runs. One runs at a time.`;
+  if (other && other !== bead.id) view.blocked ??= `A review of ${other} is running. Wait until it is done, or stop it.`;
   return view;
 }
 
@@ -104,7 +104,7 @@ export type StartOptions = {
 
 /** Review a bead. Throws why it did not start, or why there is no result; the second is in the bead's review too. */
 export async function reviewBead(ctx: Ctx, id: string, o: StartOptions): Promise<ReviewResult> {
-  if (!BEAD_ID.test(id)) throw new Error(`invalid bead id: ${plainText(id, 60)}`);
+  if (!BEAD_ID.test(id)) throw new Error(`${plainText(id, 60)} is not a bead id.`);
   // Before any check, so that of two starts at once only one goes on.
   const lock = await lockReviews(ctx.config.trackerDir, id);
   try {
@@ -123,13 +123,13 @@ async function reviewLocked(ctx: Ctx, id: string, o: StartOptions, lock: ReviewL
   const repoDir = repoPath(ctx.config.workspaceRoot, bead)!;
   await checkGit(repoDir);
   const diff = await reviewDiff(repoDir, range.from, range.to, REVIEW_LIMITS);
-  if (diff.total === 0) throw new Error(`The branch ${range.branch} has no changes of its own.`);
+  if (diff.total === 0) throw new Error(`The branch ${range.branch} has no changes to review. Commit and push them first.`);
   if (diff.tooLarge) throw new Error(`The pull request is too large to review: ${diff.total} files, or more than ${REVIEW_LIMITS.lines} lines. Split it.`);
   const claude = ctx.config.claudePath ?? 'claude';
   const env = agentEnv(ctx.env);
   await checkClaude(claude, env);
   o.signal.throwIfAborted();
-  if (!lock.mine()) throw new Error('Another review started. One runs at a time.');
+  if (!lock.mine()) throw new Error('Another review started. Wait until it is done, or stop it.');
   await setTier(ctx, bead, o.tier);
 
   const run = randomUUID();
@@ -148,14 +148,14 @@ async function reviewLocked(ctx: Ctx, id: string, o: StartOptions, lock: ReviewL
   const save = () => {
     try {
       if (mine()) writeRun(trackerDir, id, { ...state, at: now() });
-      else end.abort(new Stopped('Another review took its place, or the bead is gone.'));
+      else end.abort(new Stopped('Another review took its place, or the bead was deleted.'));
     } catch {
       // As above.
     }
   };
   const beat = setInterval(save, BEAT_MS);
   const poll = setInterval(() => stopAsked(trackerDir, id, run) && end.abort(new Stopped(STOPPED)), STOP_POLL_MS);
-  const limit = setTimeout(() => end.abort(new Error(`it took longer than ${TIERS[o.tier].minutes} minutes`)), TIERS[o.tier].minutes * 60_000);
+  const limit = setTimeout(() => end.abort(new Error(`It took longer than ${TIERS[o.tier].minutes} minutes`)), TIERS[o.tier].minutes * 60_000);
   try {
     o.onStarted();
     const result = await performReview({
@@ -168,7 +168,7 @@ async function reviewLocked(ctx: Ctx, id: string, o: StartOptions, lock: ReviewL
       },
     });
     signal.throwIfAborted();
-    if (!mine()) throw new Stopped('Another review took its place, or the bead is gone.');
+    if (!mine()) throw new Stopped('Another review took its place, or the bead was deleted.');
     writeResult(trackerDir, id, result);
     return result;
   } catch (e) {

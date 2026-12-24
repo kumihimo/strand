@@ -23,7 +23,7 @@ const PREFIX = /^[A-Za-z0-9](?:[A-Za-z0-9_.]|-(?!-))*$/;
 export function normalisePrefix(p: string): string {
   const bare = typeof p === 'string' && p.endsWith('-') ? p.slice(0, -1) : p;
   if (typeof bare !== 'string' || !PREFIX.test(bare) || bare.includes('..') || bare.endsWith('-')) {
-    throw new Error(`invalid prefix: ${JSON.stringify(p)}`);
+    throw new Error(`${JSON.stringify(p)} is not a prefix.`);
   }
   return bare;
 }
@@ -62,9 +62,9 @@ function fieldChanges(file: string, fields: string[], from: string, to: string):
 export function planPrefixMigration(trackerDir: string, oldPrefix: string, newPrefix: string): PrefixPlan {
   const from = normalisePrefix(oldPrefix);
   const to = normalisePrefix(newPrefix);
-  if (from === to) throw new Error(`the old and new prefix are the same: ${from}`);
+  if (from === to) throw new Error(`The old and the new prefix are the same: ${from}.`);
   // Every rerun would rename `<from>-<from-rest>` again.
-  if (to.startsWith(`${from}-`)) throw new Error(`the new prefix ${to} starts with ${from}-, so a rerun would rename it again`);
+  if (to.startsWith(`${from}-`)) throw new Error(`The new prefix ${to} starts with ${from}-, so a second run would rename it again.`);
   const plan: PrefixPlan = { from, to, items: [], conflicts: [] };
 
   const artefacts = path.join(trackerDir, 'artefacts');

@@ -37,7 +37,7 @@ const closed = (...ids: string[]) => new Map(ids.map((id) => [id, { status: 'clo
 
 test('worktreeDir: <workspace>/wt/<bead id>, and only for an id that is one safe folder name', () => {
   assert.equal(worktreeDir('/w', 'app-1a2.3'), join('/w', 'wt', 'app-1a2.3'));
-  for (const id of ['..', '../x', 'a/b', 'a\\b', 'a..b', 'a.', '.a', '', 'c:x', 'nul', 'COM1.x', 'a b']) assert.throws(() => worktreeDir('/w', id), /cannot name/, id);
+  for (const id of ['..', '../x', 'a/b', 'a\\b', 'a..b', 'a.', '.a', '', 'c:x', 'nul', 'COM1.x', 'a b']) assert.throws(() => worktreeDir('/w', id), /cannot be a folder name/, id);
 });
 
 test('a new worktree starts at the remote default branch as it is now, with no branch, beside an unclean repo folder', async () => {
@@ -119,7 +119,7 @@ test('ensureWorktree with no remote branch to start from says so', async () => {
   git(w.repo, 'remote', 'remove', 'origin');
   const warned: string[] = [];
   await assert.rejects(ensureWorktree(w.repo, worktreeDir(w.ws, 't-1'), [], (l) => warned.push(l)), /has no origin\/main to start a worktree from/);
-  assert.match(warned.join(), /could not fetch origin/);
+  assert.match(warned.join(), /Git could not fetch origin/);
 });
 
 test('ensureWorktree learns the remote default branch when the repo does not know it', async () => {
@@ -138,7 +138,7 @@ test('offline, the worktree starts from the last fetch with a warning', async ()
   renameSync(w.origin, `${w.origin}.away`);
   const warned: string[] = [];
   assert.equal(await ensureWorktree(w.repo, worktreeDir(w.ws, 't-1'), [], (l) => warned.push(l)), true);
-  assert.match(warned.join(), /could not fetch origin, so the worktree starts from what was fetched last/);
+  assert.match(warned.join(), /Git could not fetch origin, so the worktree starts from what was fetched last/);
 });
 
 test('a post-checkout hook that fails leaves a worktree that is used, with a warning', { skip: WIN }, async () => {
@@ -544,7 +544,7 @@ test('a bead branch that the repo folder itself has checked out: the error says 
   const w = gitWorkspace();
   git(w.repo, 'switch', '-q', '-c', 'feat/x');
   const dir = worktreeDir(w.ws, 't-1');
-  await assert.rejects(ensureWorktree(w.repo, dir, ['feat/x'], never), /branch feat\/x is checked out in the repo folder .*my app.*git switch main.*try again/);
+  await assert.rejects(ensureWorktree(w.repo, dir, ['feat/x'], never), /Branch feat\/x is checked out in the repo folder .*my app.*git switch main.*try again/);
   assert.equal(existsSync(dir), false);
   git(w.repo, 'switch', '-q', 'main');
   assert.equal(await ensureWorktree(w.repo, dir, ['feat/x'], never), true);

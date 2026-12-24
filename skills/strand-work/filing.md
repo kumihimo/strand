@@ -2,25 +2,25 @@
 
 File every bead with `$STRAND new` (the full command form is in `SKILL.md`). Do not file work with bd's own `create` or `q`.
 
-Capture first, spec at approval. A bead needs only a title, a type and a parent epic to be filed. The description and the criteria are optional at creation and may be free text. The spec rules are checked at approval: **Approve spec** in the cockpit, `$STRAND approve` and `/strand:approve` refuse a spec that breaks one and list what is missing.
+Capture first, spec at approval. A bead needs only a title, a type and an epic to be filed. The story and the criteria are optional at creation and may be free text. The spec rules are checked at approval: **Approve spec** in the cockpit, `$STRAND approve` and `/strand:approve` refuse a spec that breaks one and list what is missing.
 
 ## When filing
 
 - **Title.** Imperative and specific. Aim for 3 to 4 words. A title over 60 characters is refused.
   - Bad: `One order-number format across both channels: SUB + id padded to 10`
   - Good: `Unify order-number format`
-- **Parent.** Required on everything except an epic. No orphans: every bead sits under an epic, directly or through a chain of parents. The parent must be open, and a milestone is not one. If the right epic does not exist, file it first with `--type epic`.
-- **Description and criteria.** Optional. Write what is known now. The forms below are suggestions until approval.
+- **Epic.** Required on everything except an epic or a milestone. Every bead sits in an epic, directly or through a chain of parents. It must be open, and a milestone is not one. If the right epic does not exist, file it first with `--type epic`.
+- **Story and criteria.** Optional. Write what is known now. The forms below are suggestions until approval.
 
 ## At approval
 
-- **Description.** Opens with the user story, then whatever a reader with none of this session's context needs: what was tried, what was ruled out, why. Any role follows "As": "As a buyer", "As the engineer" or a name. Needed for every type except `chore` and `epic`.
+- **Story** (`description`). Opens with `As <role>, I want ..., so that ...`, then whatever a reader with none of this session's context needs: what was tried, what was ruled out, why. Any role follows "As": "As a buyer", "As the engineer" or a name. Needed for every type except `chore` and `epic`.
   ```
   As <role>, I want <capability>, so that <benefit>.
 
   <supporting context>
   ```
-- **Acceptance criteria.** At least one, for every type except `chore`. Every non-empty line is one criterion in the form `- [ ] <text> (check: <command>)`, naming the test or command that proves it:
+- **Criteria** (`acceptance`). At least one, for every type except `chore`. Every non-empty line is one criterion in the form `- [ ] <text> (check: <command>)`, naming the test or command that proves it:
   ```
   - [ ] <criterion> (check: <test file or command>)
   - [ ] <criterion> (check: user confirms in the app)
@@ -79,4 +79,4 @@ for (const issue of data) {
 ```
 
 - bd's `query "parent=none"` returns nothing on bd 1.2.2. Filter the JSON as above.
-- bd's `lint` checks that sections exist. It does not check titles, the story line or the parent.
+- bd's `lint` checks that sections exist. It does not check titles, the story or the epic.

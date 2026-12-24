@@ -27,32 +27,32 @@ test('held items are not counted', () => {
 test('refuse mode: review at its limit is not ok', () => {
   assert.deepEqual(checkBuild({ build: 1, review: 3 }, limits, 'refuse'), {
     ok: false,
-    reason: 'Review is at its WIP limit (3/3)',
+    reason: 'Review is at its WIP limit (3/3).',
   });
 });
 
 test('refuse mode: build at its limit is not ok', () => {
   assert.deepEqual(checkBuild({ build: 3, review: 0 }, limits, 'refuse'), {
     ok: false,
-    reason: 'Build is at its WIP limit (3/3)',
+    reason: 'Build is at its WIP limit (3/3).',
   });
 });
 
 test('warn mode: ok is true and the reason is given', () => {
   assert.deepEqual(checkBuild({ build: 1, review: 3 }, limits, 'warn'), {
     ok: true,
-    reason: 'Review is at its WIP limit (3/3)',
+    reason: 'Review is at its WIP limit (3/3).',
   });
   assert.deepEqual(checkBuild({ build: 3, review: 0 }, limits, 'warn'), {
     ok: true,
-    reason: 'Build is at its WIP limit (3/3)',
+    reason: 'Build is at its WIP limit (3/3).',
   });
 });
 
 test('review is checked first and reasons carry the real numbers', () => {
   assert.deepEqual(checkBuild({ build: 9, review: 2 }, { build: 5, review: 1 }, 'refuse'), {
     ok: false,
-    reason: 'Review is at its WIP limit (2/1)',
+    reason: 'Review is at its WIP limit (2/1).',
   });
 });
 

@@ -26,11 +26,14 @@ export interface RunResult {
   stderr: string;
 }
 
+/** What to do when a tool is missing. */
+export const installHint = (tool: string): string => `Install ${tool} and make sure it is on PATH.`;
+
 export class ToolMissingError extends Error {
   tool: string;
   hint: string;
   constructor(tool: string, hint: string, message?: string) {
-    super(message ?? `${tool} not found. ${hint}`);
+    super(message ?? `${tool} was not found. ${hint}`);
     this.name = 'ToolMissingError';
     this.tool = tool;
     this.hint = hint;
@@ -40,7 +43,7 @@ export class ToolMissingError extends Error {
 /** The child printed more than `maxOutput`. */
 export class OutputLimitError extends Error {
   constructor(cmd: string, max: number) {
-    super(`${cmd} printed more than ${max} characters`);
+    super(`${cmd} printed more than ${max} characters.`);
     this.name = 'OutputLimitError';
   }
 }
@@ -88,7 +91,7 @@ function killTree(pid: number | undefined, fallback: () => void): NodeJS.Timeout
 export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     if (opts.cwd !== undefined && !(existsSync(opts.cwd) && statSync(opts.cwd).isDirectory())) {
-      reject(new Error(`working directory not found: ${opts.cwd}`));
+      reject(new Error(`The folder ${opts.cwd} was not found.`));
       return;
     }
     const child = spawn(cmd, args, {
@@ -114,7 +117,7 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
       opts.timeoutMs !== undefined
         ? setTimeout(() => {
             killTimer = killTree(child.pid, () => child.kill());
-            settle(() => reject(new Error(`${cmd} did not answer within ${opts.timeoutMs! / 1000} s`)));
+            settle(() => reject(new Error(`${cmd} did not answer within ${opts.timeoutMs! / 1000} s.`)));
           }, opts.timeoutMs)
         : undefined;
     child.stdout!.setEncoding(opts.encoding ?? 'utf8').on('data', (d: string) => {
@@ -135,7 +138,7 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
     child.on('error', (err: NodeJS.ErrnoException) => {
       settle(() => {
         if (err.code === 'ENOENT') {
-          reject(new ToolMissingError(cmd, `Install ${cmd} and make sure it is on PATH`));
+          reject(new ToolMissingError(cmd, installHint(cmd)));
         } else {
           reject(err);
         }

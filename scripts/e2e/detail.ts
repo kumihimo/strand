@@ -141,7 +141,7 @@ async function checkDiff(page: Page, resize: (width: number) => Promise<void>, o
   await drawn('src/orders.ts');
   const files = await diffFiles(page);
   const heads = files.map((f) => f.head);
-  const want = ['docs/old-export.md deleted 0 added 1 removed', 'docs/api.md → docs/orders-api.md renamed 0 added 0 removed', 'docs/pages.png added binary', 'src/orders.ts modified 7 added 3 removed'];
+  const want = ['docs/old-export.md Deleted 0 added 1 removed', 'docs/api.md → docs/orders-api.md Renamed 0 added 0 removed', 'docs/pages.png Added Binary', 'src/orders.ts Modified 7 added 3 removed'];
   const plain = (h: string) => h.replace(/[+−]\d+ ?/g, '').replace(/\s+/g, ' ');
   if (heads.map(plain).join('|') !== want.join('|')) fail(`the branch's files read ${heads.map(plain).join(' | ')}`);
   const code = files.find((f) => f.path === 'src/orders.ts')!;
@@ -158,7 +158,7 @@ async function checkDiff(page: Page, resize: (width: number) => Promise<void>, o
   // Text from the repo is text: a file that is all markup draws no element and runs nothing.
   writeFileSync(path.join(o.repo, 'evil <b>.html'), '<img src=x onerror="window.__strandE2E = 1"><script>window.__strandE2E = 1</script>\n</pre></template><img src=y onerror="window.__strandE2E = 1">\n');
   await page.getByRole('radio', { name: 'Uncommitted', exact: true }).click();
-  await beside.getByText(/Other beads worked on in this folder share them/).waitFor({ timeout: 20_000 });
+  await beside.getByText(/All beads in this folder share them/).waitFor({ timeout: 20_000 });
   await everyFile();
   await drawn('evil <b>.html');
   await page.waitForTimeout(500);
@@ -267,7 +267,7 @@ async function main(): Promise<void> {
     await tab(page, 'Criteria').click();
     if (!(await panel(page).getByRole('button', { name: 'Approve spec' }).isVisible())) fail('no Approve spec on Criteria');
     await tab(page, 'Spec').click();
-    if (!(await panel(page).getByText('Spec · gwt').isVisible())) fail('the Spec tab does not name its format');
+    if (!(await panel(page).getByText('Spec · Given, when, then').isVisible())) fail('the Spec tab does not name its format');
     await tab(page, 'Activity').click();
     if (await edit.isVisible()) fail('Edit shows on Activity');
     console.log('AT-5: tabs Story|Criteria|Spec|Activity|Artefacts|Files|Review; Edit on the first three; Approve spec on Criteria');
@@ -279,7 +279,7 @@ async function main(): Promise<void> {
       await page.locator('#eb-title').waitFor({ timeout: 10_000 });
       // The modal sheet hides the page from the accessibility tree, so the tab is found by CSS here.
       if ((await page.locator('.left [role="tab"][aria-selected="true"]').textContent()) !== t) fail(`opening Edit left ${t}`);
-      if (!(await panel(page).textContent())?.includes(t === 'Story' ? 'Why' : 'Spec · gwt')) fail(`the ${t} tab emptied behind the edit sheet`);
+      if (!(await panel(page).textContent())?.includes(t === 'Story' ? 'Why' : 'Spec · Given, when, then')) fail(`the ${t} tab emptied behind the edit sheet`);
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await page.locator('#eb-title').waitFor({ state: 'detached', timeout: 10_000 });
     }
@@ -305,7 +305,7 @@ async function main(): Promise<void> {
     const onTab = () => page.evaluate(() => (document.activeElement?.matches('[role="tab"][aria-selected="true"]') ? document.activeElement.textContent : `not the tab in use: ${document.activeElement?.outerHTML.slice(0, 80)}`));
     await tab(page, 'Criteria').click();
     await page.getByRole('button', { name: 'Request changes', exact: true }).click();
-    const note = page.getByLabel('Change request note');
+    const note = page.getByLabel('What should change');
     await note.fill('Half a thought');
     for (const [yes, want] of [[false, 'Criteria'], [true, 'Files']] as const) {
       leave = yes;
@@ -364,22 +364,22 @@ async function main(): Promise<void> {
 
     await checkDiff(page, resize, { noBranch: specify, withBranch: verify, repo: path.join(s.ws, 'orders-service') });
 
-    // AT-9: Blocked by and Blocks on a bead that is both.
+    // AT-9: Waits for and Holds up on a bead that is both.
     await openBead(page, build);
-    for (const [name, label, icon] of [['Blocked by', 'Waiting on', 'lock'], ['Blocks', 'Holds up', 'arrow-right']] as const) {
+    for (const [name, label, icon] of [['Waits for', 'Waits for', 'lock'], ['Holds up', 'Holds up', 'arrow-right']] as const) {
       const g = page.getByRole('group', { name, exact: true });
       const text = await g.textContent();
       if (!text?.startsWith(label)) fail(`${name} reads ${text}`);
       if (!(await g.locator(`svg.lucide-${icon}`).count())) fail(`${name} has no ${icon} icon`);
     }
-    const tint = await page.getByRole('group', { name: 'Blocked by', exact: true }).locator('span').first().getAttribute('class');
-    if (!tint?.includes('text-warning')) fail(`Blocked by is not tinted: ${tint}`);
+    const tint = await page.getByRole('group', { name: 'Waits for', exact: true }).locator('span').first().getAttribute('class');
+    if (!tint?.includes('text-warning')) fail(`Waits for is not tinted: ${tint}`);
     // AT-6: a spec written line by line keeps its lines.
     await tab(page, 'Spec').click();
     const breaks = await panel(page).locator('br').count();
     if (breaks < 2) fail(`the Given/When/Then spec lost its line breaks (${breaks} <br>)`);
     console.log(`AT-6: the demo's Given/When/Then spec keeps its ${breaks} line breaks`);
-    console.log('AT-9: Blocked by reads Waiting on with a lock in warning; Blocks reads Holds up with an arrow; names keep the bd terms');
+    console.log('AT-9: Waits for has a lock in warning, Holds up an arrow');
 
     // AT-3: a session's terminal fills the pane, at normal and Expand heights.
     const started = await api(page, `/api/beads/${build}/session`, { method: 'POST', body: { mode: 'work' } });

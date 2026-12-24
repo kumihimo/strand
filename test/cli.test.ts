@@ -154,14 +154,14 @@ test('work (real process) without a repo label prints one error line and exits 1
   const b = await beads.create({ title: 'No repo', type: 'task' });
   const r = await spawnCli(['work', b.id]);
   assert.equal(r.code, 1);
-  assert.equal(r.stderr, `error: bead ${b.id} has no repo: label\n`);
+  assert.equal(r.stderr, `error: Bead ${b.id} has no repo. Choose one in its Edit form first.\n`);
 });
 
 test('work with a repo label whose folder is missing exits 1', { skip }, async () => {
   const b = await beads.create({ title: 'Ghost', type: 'task', labels: ['repo:ghost-service'] });
   const r = await cli(['work', b.id]);
   assert.equal(r.code, 1);
-  assert.equal(r.err, `error: repo folder ${join(ws, 'ghost-service')} not found`);
+  assert.equal(r.err, `error: The repo folder ${join(ws, 'ghost-service')} was not found. Clone it there, or choose another repo.`);
 });
 
 test('work on a valid bead claims it, records the session and prints the claude command', { skip }, async () => {
@@ -196,7 +196,7 @@ test('work --specify starts with the first prompt, not in plan mode, and --resum
   const sid = '00000000-0000-0000-0000-000000000000';
   const r = await cli(['work', b.id, '--resume', sid]);
   assert.equal(r.code, 1);
-  assert.equal(r.err, `error: session ${sid} is not a session of bead ${b.id}`);
+  assert.equal(r.err, `error: Session ${sid} is not one of bead ${b.id}.`);
 });
 
 test('a failed claude launch ends the session and reports the missing tool once', { skip }, async () => {
@@ -206,7 +206,7 @@ test('a failed claude launch ends the session and reports the missing tool once'
   const e = { ...env, PATH: join(ws, 'config'), STRAND_DRY_RUN_CLAUDE: '' };
   const code = await runCli(['work', b.id], buildCtx(e, { out: (s) => out.push(s), err: (s) => err.push(s) }));
   assert.equal(code, 1);
-  assert.deepEqual(err, ['error: claude not found — Install claude and make sure it is on PATH']);
+  assert.deepEqual(err, ['error: claude was not found. Install claude and make sure it is on PATH.']);
   const started = (await beads.comments(b.id)).map((c) => c.text);
   const sid = /^session (\S+) started$/.exec(started.find((t) => t.endsWith(' started')) ?? '')?.[1];
   assert.ok(sid, started.join('|'));
@@ -233,7 +233,7 @@ test('keep moves a scratch file, commits only it and notes the bead', { skip }, 
 
   const missing = await cli(['keep', b.id, 'nope.html']);
   assert.equal(missing.code, 1);
-  assert.equal(missing.err, 'error: no such scratch file');
+  assert.equal(missing.err, 'error: There is no such file in the scratch folder of this bead.');
   const escape = await cli(['keep', b.id, '../x.html']);
   assert.equal(escape.code, 1);
   assert.match(escape.err, /^error: /);
@@ -244,7 +244,7 @@ test('work refuses a closed bead and never reopens it', { skip }, async () => {
   await beads.close(b.id, 'done');
   const r = await cli(['work', b.id]);
   assert.equal(r.code, 1);
-  assert.equal(r.err, `error: bead ${b.id} is closed`);
+  assert.equal(r.err, `error: Bead ${b.id} is closed. Reopen it if it has no branch, or file a new one.`);
   assert.equal((await beads.show(b.id)).status, 'closed');
 });
 
@@ -291,7 +291,7 @@ test('new accepts repo names with spaces and rejects path-like ones', { skip }, 
   for (const bad of ['.', '..', 'a/b', 'a\\b', '', 'x..y']) {
     const r = await cli(['new', 'Bad', '--type', 'chore', '--parent', epic, '--repo', bad]);
     assert.equal(r.code, 1, bad);
-    assert.equal(r.err, bad === '' ? 'error: invalid repo name: empty' : `error: invalid repo name ${bad}`);
+    assert.equal(r.err, bad === '' ? 'error: Give the name of the repo folder.' : `error: ${bad} is not the name of a repo folder.`);
   }
 });
 
@@ -304,14 +304,14 @@ test('AT-7 new --milestone labels the new bead; an id that is not a milestone is
   assert.deepEqual(JSON.parse(ok.out).labels.sort(), [`milestone:${m.id}`, 'repo:orders-service']);
   const bad = await cli(['new', 'Not in one', '--type', 'chore', '--parent', epic, '--milestone', epic]);
   assert.equal(bad.code, 1);
-  assert.equal(bad.err, `error: ${epic} is not a milestone`);
+  assert.equal(bad.err, `error: ${epic} is not a milestone. Choose a milestone.`);
 });
 
 test('work rejects a repo:. label', { skip }, async () => {
   const b = await beads.create({ title: 'Dot repo', type: 'task', labels: ['repo:.'] });
   const r = await cli(['work', b.id]);
   assert.equal(r.code, 1);
-  assert.equal(r.err, `error: bead ${b.id} has an invalid repo label: repo:.`);
+  assert.equal(r.err, `error: Bead ${b.id} has a repo Strand cannot use: .. Choose another in its Edit form.`);
 });
 
 
@@ -334,9 +334,9 @@ test('brief --json: waiting holds specify beads with criteria and review beads, 
   assert.ok(!j.ready.some((r: { id: string }) => r.id === epic), 'epics are not ready work');
   const text = await cli(['brief']);
   assert.equal(text.code, 0, text.err);
-  const heads = ['Waiting on you', 'Ready', 'Blocked', 'WIP', 'Live sessions'].map((h) => text.out.indexOf(h));
+  const heads = ['Needs you', 'Ready', 'Blocked', 'WIP', 'Live sessions'].map((h) => text.out.indexOf(h));
   assert.ok(heads.every((i, k) => i >= 0 && (k === 0 || i > heads[k - 1]!)), text.out);
-  assert.match(text.out, new RegExp(`${spec.id}  approve spec  Needs approval`));
+  assert.match(text.out, new RegExp(`${spec.id}  Approve spec  Needs approval`));
 });
 
 test('brief shows the WIP warning when a limit is reached', { skip }, async () => {
@@ -351,17 +351,17 @@ test('archive, pr without Gitea and unknown commands', { skip }, async () => {
   const b = await beads.create({ title: 'Pull me', type: 'task', labels: ['repo:orders-service', 'branch:ada/pull-me'] });
   const p = await cli(['pr', b.id, '--title', 'Pull me', '--body', 'Why']);
   assert.equal(p.code, 1);
-  assert.match(p.err, /^error: repo folder .*orders-service is on 127\.0\.0\.1, which strand cannot open PRs on yet\. Open its PR there by hand, or, if it is your Gitea, run the installer or set STRAND_GITEA_URL and a token\.$/);
+  assert.match(p.err, /^error: Strand cannot open pull requests on 127\.0\.0\.1\. Open it there by hand, or, if it is your Gitea, run the installer or set STRAND_GITEA_URL and a token\.$/);
   const u = await cli(['frobnicate']);
   assert.equal(u.code, 1);
-  assert.equal(u.err, 'error: unknown command frobnicate');
+  assert.equal(u.err, 'error: There is no command frobnicate. Run strand help for the list.');
 });
 
 test('pr needs a title and one body source', { skip }, async () => {
   const usage = 'error: usage: strand pr <bead-id> --title <title> (--body <text> | --body-file <file>) [--base <branch>]';
   assert.equal((await cli(['pr', 't-x', '--body', 'b'], { gitea: true })).err, usage);
   assert.equal((await cli(['pr', 't-x', '--title', 't'], { gitea: true })).err, usage);
-  assert.equal((await cli(['pr', 't-x', '--title', 't', '--body', 'b', '--body-file', 'f'], { gitea: true })).err, 'error: pass --body or --body-file, not both');
+  assert.equal((await cli(['pr', 't-x', '--title', 't', '--body', 'b', '--body-file', 'f'], { gitea: true })).err, 'error: Give --body or --body-file, not both.');
 });
 
 test('pr refuses a bead id in the title or body and opens nothing', { skip }, async () => {
@@ -378,7 +378,7 @@ test('pr needs the bead to have a branch label', { skip }, async () => {
   const b = await beads.create({ title: 'Branchless', type: 'task', labels: ['repo:orders-service'] });
   const r = await cli(['pr', b.id, '--title', 'Fix it', '--body', 'Why'], { gitea: true });
   assert.equal(r.code, 1);
-  assert.equal(r.err, `error: bead ${b.id} has no branch: label. Make the branch with but branch new first.`);
+  assert.equal(r.err, `error: Bead ${b.id} has no branch yet. Make one with but branch new first.`);
 });
 
 test('pr pushes, opens the PR with the given title and body, and labels the bead', { skip }, async () => {
@@ -484,7 +484,7 @@ test('pr on a Gerrit repo with no Gitea configured says to open the PR by hand',
   const b = await beads.create({ title: 'Gerrit', type: 'task', labels: ['repo:gerrit-nogitea', 'branch:ada/g'] });
   const r = await cli(['pr', b.id, '--title', 'Fix it', '--body', 'Why']);
   assert.equal(r.code, 1);
-  assert.match(r.err, /is on review\.example\.org, which strand cannot open PRs on yet\. Open its PR there by hand/);
+  assert.match(r.err, /Strand cannot open pull requests on review\.example\.org\. Open it there by hand/);
 });
 
 test('pr on the configured Gitea host with no token says Gitea is not configured', { skip }, async () => {
@@ -493,7 +493,7 @@ test('pr on the configured Gitea host with no token says Gitea is not configured
   const err: string[] = [];
   const ctx = cliCtx({ gitea: true }, out, err);
   delete ctx.gitea;
-  await assert.rejects(pr([b.id, '--title', 'T', '--body', 'B'], ctx, { push: async () => {} }), /^Error: Gitea is not configured \(run the installer or set STRAND_GITEA_URL and a token\)$/);
+  await assert.rejects(pr([b.id, '--title', 'T', '--body', 'B'], ctx, { push: async () => {} }), /^Error: Gitea is not set up\. Give its address under Settings > Git and pull requests, and its token in STRAND_GITEA_TOKEN\.$/);
 });
 
 test('pr on a repo on an unsupported host says to open the PR by hand, and pushes nothing', { skip }, async () => {
@@ -504,7 +504,7 @@ test('pr on a repo on an unsupported host says to open the PR by hand, and pushe
   const pushed: string[] = [];
   await assert.rejects(
     pr([b.id, '--title', 'Fix it', '--body', 'Why'], cliCtx({ gitea: true }, out, err), { push: async (_d, branch) => void pushed.push(branch) }),
-    /^Error: repo folder .*firmware is on review\.example\.org, which strand cannot open PRs on yet\. Open its PR there by hand\.$/,
+    /^Error: Strand cannot open pull requests on review\.example\.org\. Open it there by hand\.$/,
   );
   assert.deepEqual(pushed, []);
   assert.deepEqual(created, []);
@@ -548,7 +548,7 @@ test('audit (real process) reports a live session whose host.json pid is dead, w
   let pid = 0;
   await runWith(process.execPath, ['-e', ''], { env, onSpawn: (p) => (pid = p) });
   const { out, sessionId } = await auditWithHost(pid);
-  assert.match(out, new RegExp(`! session ${sessionId.slice(0, 8)} of bead t-gonehost ran in a session host that is gone`));
+  assert.match(out, new RegExp(`! Session ${sessionId.slice(0, 8)} of bead t-gonehost ran in a session host that is gone`));
   assert.ok(out.includes(`strand work t-gonehost --resume ${sessionId}`), out);
 });
 
@@ -570,7 +570,7 @@ test('strand cockpit is gone: an unknown command, and help does not list it', as
   const err: string[] = [];
   const ctx = { out: (l: string) => out.push(l), err: (l: string) => err.push(l) } as never;
   assert.equal(await runCli(['cockpit', '--port', '0', '--no-open'], ctx), 1);
-  assert.deepEqual(err, ['error: unknown command cockpit']);
+  assert.deepEqual(err, ['error: There is no command cockpit. Run strand help for the list.']);
   assert.equal(await runCli(['help'], ctx), 0);
   assert.match(out.join('\n'), /^\s+archive \[--json\]$/m);
   assert.doesNotMatch(out.join('\n'), /cockpit|--window|--no-open/);

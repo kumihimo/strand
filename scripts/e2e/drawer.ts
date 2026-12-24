@@ -233,7 +233,7 @@ async function checkDetails(c: Ctx): Promise<void> {
     };
     await page.getByRole('tab', { name: 'Criteria' }).click();
     await page.getByRole('button', { name: 'Request changes' }).click();
-    const note = page.getByLabel('Change request note');
+    const note = page.getByLabel('What should change');
     await note.fill('Please split it');
     await asks('closing with a note', note, 'Please split it');
     await page.getByRole('tab', { name: 'Spec', exact: true }).click();
@@ -403,7 +403,7 @@ async function checkDetails(c: Ctx): Promise<void> {
 
 /** The id of the bead: in the bar, as a pill in the details, and on the strip of folded details. */
 async function checkCopy({ app, page, build, blocked, long }: Ctx, go: (h: string, bead?: string) => Promise<void>): Promise<string> {
-  const FAILED = 'Could not copy. The id is selected: press Ctrl+C or ⌘C.';
+  const FAILED = 'Not copied. The id is selected: press Ctrl+C or ⌘C.';
   const held = () => app.evaluate(({ clipboard }) => clipboard.readText());
   const put = (text: string) => app.evaluate(({ clipboard }, t) => clipboard.writeText(t), text);
   const ids = (id: string) => drawer(page, id).getByRole('button', { name: `Copy ${id}`, exact: true });
@@ -419,7 +419,7 @@ async function checkCopy({ app, page, build, blocked, long }: Ctx, go: (h: strin
   const copies = async (what: string, id: string, press: () => Promise<void>) => {
     await put('before');
     await press();
-    await says(what, 'Copied');
+    await says(what, 'Copied.');
     // "Copied" can be the one before it.
     await until(what, 3_000, async () => ((await held()) === id ? true : undefined)).catch(async () => fail(`${what}: the clipboard holds ${JSON.stringify(await held())}, not ${id}`));
   };
@@ -452,9 +452,9 @@ async function checkCopy({ app, page, build, blocked, long }: Ctx, go: (h: strin
   const before = await places();
   await put('before');
   await bar(build).click();
-  await says('a click in the bar', 'Copied');
+  await says('a click in the bar', 'Copied.');
   await away();
-  if ((await shown()).join() !== 'Copied') fail('"Copied" goes with the pointer');
+  if ((await shown()).join() !== 'Copied.') fail('"Copied." goes with the pointer');
   if ((await places()) !== before) fail('the bar or the pills moved while it said Copied');
   await shotNow(page, 'copied');
   if ((await held()) !== build) fail(`the clipboard holds ${JSON.stringify(await held())}, not ${build}`);
@@ -475,7 +475,7 @@ async function checkCopy({ app, page, build, blocked, long }: Ctx, go: (h: strin
   });
   await copies('Enter', build, () => page.keyboard.press('Enter'));
   await copies('Space', build, () => page.keyboard.press('Space'));
-  await until('the second one said', 2_000, async () => ((await page.evaluate(() => (window as unknown as { said: string[] }).said.join())) === 'Copied,Copied' ? true : undefined)).catch(() => fail('a second copy is not said again'));
+  await until('the second one said', 2_000, async () => ((await page.evaluate(() => (window as unknown as { said: string[] }).said.join())) === 'Copied.,Copied.' ? true : undefined)).catch(() => fail('a second copy is not said again'));
   if (!(await bar(build).evaluate((e) => e === document.activeElement))) fail('a copy moved the focus');
   // Escape takes the words away and leaves the drawer.
   await page.keyboard.press('Escape');
@@ -528,7 +528,7 @@ async function checkCopy({ app, page, build, blocked, long }: Ctx, go: (h: strin
   await copies('before the next bead', build, () => bar(build).click());
   await page.evaluate((h) => void (location.hash = h), `#/board?bead=${blocked}`);
   await drawer(page, blocked).waitFor();
-  if ((await status()).length || (await shown()).includes('Copied')) fail('the next bead says Copied');
+  if ((await status()).length || (await shown()).includes('Copied.')) fail('the next bead says Copied');
   await quiet('the next bead');
 
   // A clipboard that refuses, and none at all.
@@ -717,7 +717,7 @@ async function main(): Promise<void> {
     if (!(await drawer(page, build).isVisible()) || !(await chat.isVisible())) fail('Escape closed a pane');
     // Also right after a copy.
     await page.locator('.panelbar').getByRole('button', { name: `Copy ${build}`, exact: true }).click();
-    await page.locator('.detail [role="status"]', { hasText: /^Copied$/ }).waitFor({ state: 'attached', timeout: 3_000 });
+    await page.locator('.detail [role="status"]', { hasText: /^Copied\.$/ }).waitFor({ state: 'attached', timeout: 3_000 });
     await page.locator('.pagecol .xterm textarea').focus();
     await page.keyboard.press('Escape');
     await until('Escape in the terminal after a copy', 5_000, async () => ((await screen(page)).split('KEY-1b').length === 3 ? true : undefined));

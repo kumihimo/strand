@@ -155,16 +155,16 @@ test('AT-2 --epic and --milestone start a chat for an open epic or milestone', a
 test('AT-2 any other id fails with the reason and starts nothing', async () => {
   const t = setup();
   const bad: [string[], RegExp][] = [
-    [['--epic', 'sub-zz'], /sub-zz not found/],
+    [['--epic', 'sub-zz'], /sub-zz was not found/],
     [['--epic', 'sub-e2'], /sub-e2 is closed/],
-    [['--epic', 'sub-a1'], /sub-a1 is not an epic/],
-    [['--epic', 'sub-m1'], /sub-m1 is not an epic/],
-    [['--milestone', 'sub-e1'], /sub-e1 is not a milestone/],
-    [['--epic', 'workspace'], /workspace not found/],
-    [['--epic', '../x'], /invalid/],
+    [['--epic', 'sub-a1'], /sub-a1 is not an epic\. Choose an epic\./],
+    [['--epic', 'sub-m1'], /sub-m1 is not an epic\. Choose an epic\./],
+    [['--milestone', 'sub-e1'], /sub-e1 is not a milestone\. Choose a milestone\./],
+    [['--epic', 'workspace'], /workspace was not found/],
+    [['--epic', '../x'], /is not a bead id/],
     [['--epic', 'sub-e1', '--milestone', 'sub-m1'], /not both/],
     [['--resume', S1, '--session-id', S2], /not both/],
-    [['--session-id', 'nope'], /invalid session id/],
+    [['--session-id', 'nope'], /is not a session id/],
     [['sub-e1'], /usage/],
   ];
   for (const [args, re] of bad) await assert.rejects(manage(args, t.ctx), re, args.join(' '));
@@ -187,14 +187,14 @@ test('AT-3 a session of another chat, a bead session and a released session are 
   recordManagerStart(t.tracker, { sessionId: S1, scope: 'sub-e1' });
   recordEnd(t.tracker, { sessionId: S1 });
   recordStart(t.tracker, { sessionId: S2, beadId: 'sub-e1' });
-  await assert.rejects(manage(['--resume', S1], t.ctx), /not a session of this chat/);
-  await assert.rejects(manage(['--milestone', 'sub-m1', '--resume', S1], t.ctx), /not a session of this chat/);
-  await assert.rejects(manage(['--epic', 'sub-e1', '--resume', S2], t.ctx), /not a session of this chat/);
-  await assert.rejects(manage(['--epic', 'sub-e1', '--resume', '../x'], t.ctx), /not a session of this chat/);
+  await assert.rejects(manage(['--resume', S1], t.ctx), /is not one of this chat/);
+  await assert.rejects(manage(['--milestone', 'sub-m1', '--resume', S1], t.ctx), /is not one of this chat/);
+  await assert.rejects(manage(['--epic', 'sub-e1', '--resume', S2], t.ctx), /is not one of this chat/);
+  await assert.rejects(manage(['--epic', 'sub-e1', '--resume', '../x'], t.ctx), /is not one of this chat/);
   writeEntry(t.tracker, { ...managerFor(t.tracker, S1)!, released: true });
   await assert.rejects(manage(['--epic', 'sub-e1', '--resume', S1], t.ctx), /was released/);
   assert.ok(t.raw(S1).endedAt);
-  await assert.rejects(manage(['--session-id', S1], t.ctx), /already exists/);
+  await assert.rejects(manage(['--session-id', S1], t.ctx), /exists already/);
 });
 
 test('the index keeps manager and bead sessions apart, whatever lists them', async () => {
@@ -208,8 +208,8 @@ test('the index keeps manager and bead sessions apart, whatever lists them', asy
   const since = '2020-01-01T00:00:00.000Z';
   assert.deepEqual(endTerminalSession(t.tracker, { beadId: 'sub-a1', sessionId: S1, startedAt: since }), []);
   // strand work neither resumes it nor takes its id for a new session.
-  await assert.rejects(work(['sub-a1', '--resume', S1], t.ctx), /not a session of bead/);
-  await assert.rejects(work(['sub-a1', '--session-id', S1], t.ctx), /already exists/);
+  await assert.rejects(work(['sub-a1', '--resume', S1], t.ctx), /is not one of bead/);
+  await assert.rejects(work(['sub-a1', '--session-id', S1], t.ctx), /exists already/);
   assert.equal(markNeedsYou(t.tracker, S1), true);
   recordManagerStart(t.tracker, { sessionId: S2, scope: 'sub-a1', replaces: S1 });
   const ended = endTerminalSession(t.tracker, { beadId: 'chat:sub-a1', chat: 'sub-a1', sessionId: S1, startedAt: since });

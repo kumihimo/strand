@@ -202,7 +202,7 @@ async function main(): Promise<void> {
     await page.reload();
     await column('Review').getByLabel('WIP 1 of 1, at the limit', { exact: true }).waitFor();
     // The demo's session on this bead is one the app did not start.
-    await column('Build').locator(`[data-bead-id="${build}"]`).getByRole('img', { name: 'Claude session live', exact: true }).waitFor();
+    await column('Build').locator(`[data-bead-id="${build}"]`).getByRole('img', { name: 'Session live', exact: true }).waitFor();
     // A session can outlive its bead: a closed bead with one is not hidden, and the counts are of all of them.
     const done = column('Done').locator('[data-bead-id]');
     const children = page.locator(`main tr[data-bead-id="${closed}"], main tr:has-text("${closed}")`);
@@ -219,7 +219,7 @@ async function main(): Promise<void> {
     same('the count of closed children', await epicCounts(), counts);
     await go('#/board');
     await shows('the Board', 'Board');
-    await column('Done').locator(`[data-bead-id="${closed}"]`).getByRole('img', { name: 'Claude session live', exact: true }).waitFor();
+    await column('Done').locator(`[data-bead-id="${closed}"]`).getByRole('img', { name: 'Session live', exact: true }).waitFor();
     same('the cards in Done', await done.count(), 1);
     // It is the demo's only closed bead, so nothing is hidden and the head has no "of".
     if (/\d of \d/.test(await column('Done').innerText())) fail(`Done says it hides a card: ${await column('Done').innerText()}`);
@@ -241,7 +241,7 @@ async function main(): Promise<void> {
     await go(`#/board?bead=${verify}`);
     await shows('the bead in Verify', 'Board', verify);
     await page.getByRole('button', { name: 'Start session', exact: true }).click();
-    await column('Verify').locator(`[data-bead-id="${verify}"]`).getByRole('img', { name: 'Claude session live, terminal open here' }).waitFor({ timeout: 30_000 });
+    await column('Verify').locator(`[data-bead-id="${verify}"]`).getByRole('img', { name: 'Session live, terminal open here' }).waitFor({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Sessions (1)' }).click();
     await page.getByRole('menuitem', { name: new RegExp(verify.replaceAll('.', '\\.')) }).waitFor();
     await shot(page, 'menu-sessions');

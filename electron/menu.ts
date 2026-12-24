@@ -117,7 +117,7 @@ const SEP: Item = { type: 'separator' };
 export function menuTemplate(o: { packaged: boolean; updateReady: boolean; theme?: ThemeChoice }): Item[] {
   const current = o.theme ?? 'system';
   const theme = (label: string, t: ThemeChoice): Item => ({ label, type: 'radio', checked: t === current, command: `theme:${t}` });
-  const restart: Item[] = o.updateReady ? [{ label: 'Restart to Update', command: 'restart-to-update' }] : [];
+  const restart: Item[] = o.updateReady ? [{ label: 'Restart to update', command: 'restart-to-update' }] : [];
   return [
     {
       label: 'Strand',
@@ -136,7 +136,7 @@ export function menuTemplate(o: { packaged: boolean; updateReady: boolean; theme
         { role: 'quit' },
       ],
     },
-    { label: 'File', submenu: [{ label: 'New Bead…', command: 'new-bead', accelerator: 'Cmd+N' }, SEP, { role: 'close' }] },
+    { label: 'File', submenu: [{ label: 'New bead…', command: 'new-bead', accelerator: 'Cmd+N' }, SEP, { role: 'close' }] },
     // Cmd+C, Cmd+V and Cmd+Z in text fields work only through these roles on macOS.
     { label: 'Edit', role: 'editMenu' },
     {
@@ -176,7 +176,7 @@ export function menuTemplate(o: { packaged: boolean; updateReady: boolean; theme
       role: 'help',
       submenu: [
         { label: 'Strand on GitHub', command: 'open:repo' },
-        { label: 'Report an Issue…', command: 'open:issues' },
+        { label: 'Report a problem…', command: 'open:issues' },
         SEP,
         { label: 'Licences', command: 'licences' },
       ],

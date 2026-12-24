@@ -38,7 +38,7 @@ export function SettingsView({ section = SETTINGS_SECTIONS[0].id, theme, onTheme
     tools,
     store,
     async (v) => {
-      if (!(await save({ branches: v }))) throw new Error('not saved');
+      if (!(await save({ branches: v }))) throw new Error('It was not saved.');
       refresh();
     },
     onError,
@@ -69,7 +69,7 @@ export function SettingsView({ section = SETTINGS_SECTIONS[0].id, theme, onTheme
   return (
     <section aria-label="Settings" aria-busy={!current && !unread} className="@container max-w-4xl">
       <h2 className="text-lg font-semibold">Settings</h2>
-      <p className="mb-4 text-muted-foreground">Choices save as you make them. Text saves with its Save button.</p>
+      <p className="mb-4 text-muted-foreground">Choices are saved at once, text with Save.</p>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-4 @min-[44rem]:grid-cols-[12rem_minmax(0,1fr)]">
         <nav aria-label="Sections of Settings" className="self-start @min-[44rem]:sticky @min-[44rem]:top-0">
           <SidebarMenu className="flex-row flex-wrap gap-1 @min-[44rem]:flex-col">
@@ -97,7 +97,7 @@ export function SettingsView({ section = SETTINGS_SECTIONS[0].id, theme, onTheme
           {keys.length > 0 && unread && <Notice kind="error" className="mt-0 mb-3">{unread}</Notice>}
           {keys.length > 0 && !current && !unread && <Loading />}
           {keys.length > 0 && current && <Fields key={section} keys={keys} store={store} choice={choice} onDirty={onDirty} />}
-          {section === 'notifications' && <p className="mt-3 text-muted-foreground">Notifications show the bead's id and title. All are on by default.</p>}
+          {section === 'notifications' && <p className="mt-3 text-muted-foreground">A notification shows the bead's id and title.</p>}
           {section === 'workspace' && current && <p className="mt-3 wrap-anywhere text-muted-foreground">Settings are saved in {current.path}.</p>}
         </section>
       </div>

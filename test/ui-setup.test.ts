@@ -46,7 +46,7 @@ test('AT-4 rowOf: a missing offered tool can be installed; an old one gets its u
   assert.equal(but.label, 'Missing');
   const old = rowOf(t({ name: 'claude', status: 'old', found: '0.1.0' }), v);
   assert.equal(old.install, false);
-  assert.equal(old.label, 'Too old: 0.1.0, needs 1.0.0 or newer');
+  assert.equal(old.label, 'Too old: 0.1.0. Needs 1.0.0 or newer');
   assert.equal(old.note, 'claude update');
   const git = rowOf(t({ name: 'git', status: 'missing' }), v);
   assert.equal(git.install, false);

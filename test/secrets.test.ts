@@ -97,5 +97,5 @@ test('R2 a keyring that cannot load gives no token, and storing one names the Vi
     throw new Error('vcruntime140.dll was not found');
   });
   assert.equal(getGiteaToken({}, k), undefined);
-  assert.throws(() => setGiteaToken('t', k), /keychain could not load: vcruntime140\.dll was not found[\s\S]*Microsoft Visual C\+\+ 2015-2022 x64 Redistributable/);
+  assert.throws(() => setGiteaToken('t', k), /keychain of this computer cannot be used\. vcruntime140\.dll was not found[\s\S]*Microsoft Visual C\+\+ 2015-2022 x64 Redistributable/);
 });

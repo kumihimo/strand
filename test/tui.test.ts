@@ -220,7 +220,7 @@ test('at the least size a question shows its keys and its warning, and a long fa
   assert.equal(p.over, 'confirm');
   assert.match(p.screen.split('\n').at(-1)!, /y approve {2}n cancel/);
   assert.ok(p.screen.includes('Build is at the limit'), p.screen);
-  const text = 'This bead changed since you opened it. Not approved: check the newer spec, then approve again.';
+  const text = 'This bead changed since you opened it. Not approved. Check the newer spec, then approve again.';
   for (const [cols, rows] of [[40, 12], [60, 14], [80, 24]] as const) {
     const q = new Pure(cols, rows).keys('tab').send({ type: 'failed', text });
     assert.ok(q.screen.replace(/\s+/g, ' ').includes(text), q.screen);
@@ -379,7 +379,7 @@ test('the three views show what the cockpit model has, from one bd list', { skip
   assert.match(d.screen, /Orders export v2/);
   assert.match(d.screen, /13% · 1\/8 closed/);
   await d.keys('3');
-  assert.match(d.screen, /First release {2}(due|overdue)/);
+  assert.match(d.screen, /First release {2}(Due|Overdue)/);
   await d.keys('4', '5');
   assert.equal(d.s.view, 'milestones', 'there is no fourth view');
   await d.keys('tab');
@@ -413,7 +413,7 @@ test('a refresh shows what changed and keeps the selection and its place on scre
 test('a failed refresh keeps the old data and says so', { skip }, async () => {
   const d = await driver();
   await d.event({ type: 'data-failed', problem: 'bd: no database' });
-  assert.match(d.screen, /not refreshed/);
+  assert.match(d.screen, /Not refreshed/);
   assert.match(d.screen, /bd: no database/);
   assert.match(d.screen, /Backlog \d/);
 });
@@ -424,7 +424,7 @@ test('a bead opens to its story, criteria, spec and activity', { skip }, async (
   assert.match(d.screen, /As a buyer, I want to export the orders/);
   await d.keys('tab');
   assert.match(d.screen, /\[ \] Export downloads a CSV/);
-  assert.match(d.screen, /check: npm test -- export-current/);
+  assert.match(d.screen, /Check: npm test -- export-current/);
   await d.keys('tab');
   assert.match(d.screen, /Scenario: export the current filter/);
   await d.keys('tab');
@@ -435,7 +435,7 @@ test('a bead opens to its story, criteria, spec and activity', { skip }, async (
   await d.open(ids.verify);
   await d.keys('tab');
   assert.match(d.screen, /\[x\]/);
-  assert.match(d.screen, /verified: /);
+  assert.match(d.screen, /Evidence: /);
 });
 
 test('approving shows the criteria, asks, and only y approves; the running session is told', { skip }, async () => {
@@ -483,7 +483,7 @@ test('a write that could not tell the session says both', { skip }, async () => 
   host.live.clear();
   recordEnd(ctx.config.trackerDir, { sessionId });
   assert.ok('type' in r && r.type === 'done' && r.warn, JSON.stringify(r));
-  assert.match(r.text, /^Change request sent\. .*shows a Claude Code dialog, so nothing was typed/);
+  assert.match(r.text, /^Change request sent\. .*shows a question, so it was not told/);
   assert.deepEqual(host.typed.splice(0), []);
 });
 
@@ -552,12 +552,12 @@ test('a session that runs elsewhere: the desktop app\'s is refused, another term
   host.live.add(ids.verify);
   await d.keys('s');
   host.live.clear();
-  assert.match(d.screen, /runs in the desktop app/);
+  assert.match(d.screen, /runs in the cockpit/);
   assert.equal(d.started.length, 0);
 
   await d.open(ids.build);
   await d.keys('s');
-  assert.match(d.screen, /already has a live session/);
+  assert.match(d.screen, /has a live session already/);
   await d.keys('n');
   assert.equal(d.started.length, 0);
   await d.keys('s', 'y');
@@ -569,7 +569,7 @@ test('what the start checks refuse is said before the terminal is handed over', 
   const start = (id: string, mode: 'work' | 'specify') => source.run({ do: 'start', id, start: { mode } });
   assert.match(JSON.stringify(await start(ids.verify, 'specify')), /is not in Backlog/);
   assert.match(JSON.stringify(await start(ids.blocked, 'specify')), /is on hold/);
-  assert.match(JSON.stringify(await start('--help', 'work')), /bead not found/);
+  assert.match(JSON.stringify(await start('--help', 'work')), /No bead has this id\./);
   assert.match(JSON.stringify(await start(ids.epic, 'work')), /repo/);
 });
 
@@ -615,7 +615,7 @@ test('an epic, by keys: made, edited, filled, closed with its open beads named, 
   assert.equal((await row(bead.id))!.parent, id);
 
   await d.keys('D');
-  assert.match(d.screen, /Has 1 child bead/);
+  assert.match(d.screen, /1 bead is under it/);
   await d.keys('C');
   assert.match(d.screen, /1 bead in it is still open\. Closing it does not close or change that bead\./);
   assert.match(d.screen, /Goes in and out/);
@@ -638,7 +638,7 @@ test('an epic, by keys: made, edited, filled, closed with its open beads named, 
   await d.keys('e');
   assert.match(d.screen, /is closed\. O reopens it/);
   await d.keys('C');
-  assert.match(d.screen, /Already closed/);
+  assert.match(d.screen, /It is closed already/);
   await d.keys('O');
   assert.equal((await row(id))!.status, 'open');
 
@@ -693,7 +693,7 @@ test('Add beads drops the tick of a bead that is gone, so the rest can be added'
   await ctx.beads.delete(doomed.id);
   await d.keys('ctrl-s');
   assert.ok(d.s.over?.kind === 'add');
-  assert.match(d.screen, new RegExp(`${doomed.id} not found`));
+  assert.match(d.screen, new RegExp(`${doomed.id} was not found`));
   assert.deepEqual(d.s.over.ticked, [stays.id]);
   await d.keys('ctrl-s');
   assert.match(d.screen, /Added 1 bead/);

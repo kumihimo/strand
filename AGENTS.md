@@ -12,7 +12,7 @@ Commits in this repo use the project identity `The Strand Authors <authors@stran
 
 An LLM-assisted SDLC system for one engineer, run the engineer's way (RFC 0003):
 
-- **`strand` CLI + Claude Code plugin** (done): every task is a Beads bead, captured with a title, a type and a parent epic; before its spec is approved it gets a user story and acceptance criteria that name their checks. The engineer approves the spec (plan approval, the cockpit, or `/strand:approve`); Claude ticks each criterion with `(verified: ...)` evidence; the bead closes when its PR merges. Each bead works in a git worktree of its own by default; GitButler is optional (ADRs 0043 and 0056). Branch and PR are linked to the bead by labels, and bead ids never leave the PC. Six Claude Code hooks enforce the workflow and fail open. Stage is derived from facts; WIP limits warn by default; transcripts are archived per bead.
+- **`strand` CLI + Claude Code plugin** (done): every task is a Beads bead, captured with a title, a type and an epic; before its spec is approved it gets a story and criteria that name their checks. The engineer approves the spec (plan approval, the cockpit, or `/strand:approve`); Claude ticks each criterion with `(verified: ...)` evidence; the bead closes when its PR merges. Each bead works in a git worktree of its own by default; GitButler is optional (ADRs 0043 and 0056). Branch and PR are linked to the bead by labels, and bead ids never leave the PC. Six Claude Code hooks enforce the workflow and fail open. Stage is derived from facts; WIP limits warn by default; transcripts are archived per bead.
 - **Cockpit** (done): a local web UI over the same data, in the Strand desktop app (Electron, ADR 0022), which opens on the Board: Board (six stages, sort, filter, drag to Specify, the pull request of a bead in review), Epics and Milestones (each made, edited, filled, closed, reopened and deleted from its own page, and all of it in `strand tui` too, ADR 0049), New bead, Approve spec and Request changes, open artefacts, a bead drawer under every view (detail, Criteria panel, Edit and the changed files as a tree, and beside them a Session tab with the Claude Code terminal and a Diff tab with the code, ADRs 0045 and 0054), and manager chats beside any view: a Claude session for the workspace, an epic or a milestone that works no bead (ADR 0041). One server per user (RFC 0002, ADRs 0016, 0017 and 0022).
 
 Design authority: RFC 0001 and RFC 0003, plus the ADRs.
@@ -25,15 +25,15 @@ Design authority: RFC 0001 and RFC 0003, plus the ADRs.
 
 ```
 src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tools) + pure logic
-                 (facts, stage, order, snapshot, wip, naming, spec, criteria-hash) + approve, create-bead,
+                 (facts, stage, order, snapshot, wip, naming, names (the name a person reads for a stored value), spec, criteria-hash) + approve, create-bead,
                  edit-bead, release, binding, sessions, archive, audit, migrate, migrate-prefix, repos (workspace
                  repo list), folders (folder and repo-name comparison), links (the http(s)-only external link rule),
                  worktree (where a bead's git worktree is and whether it uses one, ADR 0043; files only, for the hooks) + worktree-git
                  (makes, reads and removes it), presence (which sessions are in a worktree, which beads had one, and how a bead in progress began, ADR 0056), vendor (the bundled node, bd and git, else PATH; runTool, ADR 0031), milestones (release targets
                  beside epics: the milestone bead type and its milestone:<id> label),
                  containers (closes and deletes an epic or a milestone, and moves beads in and out of one, ADR 0049) +
-                 container-rules (what is asked first; pure, also used by the UI and the TUI),
-                 epic-colour (the colours an epic can have and its colour:<name> label, ADR 0050; pure, also used by the UI and the TUI),
+                 container-rules (what is asked first; pure, also used by the UI and the text UI),
+                 epic-colour (the colours an epic can have and its colour:<name> label, ADR 0050; pure, also used by the UI and the text UI),
                  chats (manager chats, ADR 0041: scope, members and names; pure, also used by the UI),
                  diff (the read-only git diff of the Files and Diff tabs: a branch from its merge base, or the folder's uncommitted
                  changes through a copy of the index, with size limits, ADR 0042),
@@ -43,7 +43,7 @@ src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tool
                  news (what is told of a pull request: safe check names, our link, a plain line, when it is ready; pure, ADR 0057) + news-store (its files
                  beside the session index: what waits to be told, what was news already, and which bead a session works),
                  review (the review of a bead by agents, ADR 0058: the tiers and what each runs, the strict reading of answers, merging and
-                 its words; pure, also used by the UI and the TUI) + review-store (its files beside the session index),
+                 its words; pure, also used by the UI and the text UI) + review-store (its files beside the session index),
                  notices (what is told on the desktop, and in which words: the bead's id and title only; pure, ADR 0059) + notice-store
                  (what was told before: its files in .strand/notified),
                  tracker (initBeads: bd init and custom types, shared by setup and cockpit start)
@@ -64,8 +64,8 @@ src/host/        the session host (RFC 0005): terminals + ring (node-pty session
 src/review/      a review of a bead by agents (ADR 0058), run by `strand review start` in a process of its own: folder (the commit's files for
                  the agents, no checkout), prompts (our words, and the code in a frame as data), agent (one `claude -p` with its guards
                  and its environment), run (specialists, then a check of each finding), start (tier, commits, stop, sweep), lock (one review at a time), runs (starts and
-                 ends that process for the app and the TUI)
-src/cockpit/     Fastify server, auth, routes, actions (open), read model; shared-actions.ts (what the routes and the TUI do around the core functions);
+                 ends that process for the app and the text UI)
+src/cockpit/     Fastify server, auth, routes, actions (open), read model; shared-actions.ts (what the routes and the text UI do around the core functions);
                  turns.ts (work on one bead or chat runs one at a time); app-server.ts (the server as the app runs it: tracker,
                  host client, work queue, listen and close); terminal-routes.ts (session routes, WebSocket);
                  diff-routes.ts (a bead's git diff);
@@ -132,6 +132,7 @@ npm run test:settings  # build the UI, then scripts/e2e/settings.ts: the section
 npm run test:notify  # build the UI, then scripts/e2e/notify.ts: notifications, the tray and their switches, on a stand-in desktop with a session bus of its own, in the desktop app (Linux, needs a display, dbus, and python3 with dbus and gi)
 npm run test:questions  # build the UI, then scripts/e2e/questions.ts: the page's questions, and that nothing typed is lost unasked, in the desktop app (Linux, needs a display)
 npm run test:chats  # build the UI, then scripts/e2e/chats.ts: manager chats in the desktop app (Linux, needs a display)
+npm run test:wording  # build the UI, then scripts/e2e/wording.ts: reads every page, dialog and menu of the desktop app for stored values, lower-case names and words not to use (Linux, needs a display)
 node scripts/shadcn.ts  # compare ui/src/components/ui with fresh copies from the shadcn CLI (network); `add <name>` adds one
 npm run build:ui    # ui -> dist/ui
 npm run app         # the desktop app from this checkout (electron .)
@@ -162,6 +163,7 @@ On a PC where `BEADS_DIR` is set globally, run tests as `env -u BEADS_DIR -u BEA
 
 ## How changes are made here
 
+- **Wording:** `design/wording.md` in the docs repo has the word for each thing and the rules for every text a person reads; `test/wording.test.ts` and `npm run test:wording` check it.
 - **Icons and controls:** the placement guide in the docs repo (`design/placement.md`) says where they go; `test/ui-placement.test.ts` and `npm run test:placement` check it.
 - **Docs-as-code:** a significant change starts with an RFC, and each architecturally significant decision gets a short ADR. Both live in the docs repo, whose `AGENTS.md` has the rules.
 - **Keep the README fresh and lean.** `README.md` is the product page: what Strand is, its features, screenshots and where to download it. A change that makes one of those untrue (a listed feature, a supported platform or package, a tool Strand drives, a screen in a screenshot) updates the README in the same change. It is not a manual: no install walkthroughs, getting-started steps or reference sections, and no other documentation files in this repo. Longer user and design docs belong in the docs repo.
@@ -169,4 +171,4 @@ On a PC where `BEADS_DIR` is set globally, run tests as `env -u BEADS_DIR -u BEA
 
 ## Using the system on itself
 
-The workflow of RFC 0003 applies to this repo too: a bead per task, filed with `strand new` (story, criteria with checks, parent epic); the spec format chosen per bead; the engineer approves the plan before any file edit; each criterion ticked with its evidence; a branch `<prefix>/<topic>`; the PR opened with `strand pr`; the bead closes on merge. The repo can keep its own Beads database for its backlog. Branches and commits are made as the context of the bead says: in its git worktree, the default, or with GitButler (`but branch new`, `but commit`) where the engineer chose that. This takes precedence over any personal plain-git rule. PRs on GitHub go through `gh` (ADR 0020).
+The workflow of RFC 0003 applies to this repo too: a bead per task, filed with `strand new` (story, criteria with checks, epic); the spec format chosen per bead; the engineer approves the plan before any file edit; each criterion ticked with its evidence; a branch `<prefix>/<topic>`; the PR opened with `strand pr`; the bead closes on merge. The repo can keep its own Beads database for its backlog. Branches and commits are made as the context of the bead says: in its git worktree, the default, or with GitButler (`but branch new`, `but commit`) where the engineer chose that. This takes precedence over any personal plain-git rule. PRs on GitHub go through `gh` (ADR 0020).

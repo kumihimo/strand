@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
 import type { Ctx } from '../ctx.ts';
 import { BEAD_ID } from '../../core/bead-rules.ts';
-import { REVIEW_TIERS, STOPPED, isRunTier, progressLine, reviewLines, shortSha, tierLines, tierName, tierOf, type ReviewTier } from '../../core/review.ts';
+import { REVIEW_TIERS, STOPPED, isRunTier, progressLine, reviewLines, shortSha, tierLines, tierName, tierOf, NO_REVIEW_RUNS, type ReviewTier } from '../../core/review.ts';
 import { Stopped } from '../../review/run.ts';
 import { STARTED } from '../../review/runs.ts';
 import { reviewBead, reviewView, setTier } from '../../review/start.ts';
@@ -36,13 +36,13 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
       return 0;
     }
     case 'tier': {
-      if (!(REVIEW_TIERS as readonly (string | undefined)[]).includes(word)) throw new Error(`the tier is one of ${REVIEW_TIERS.join(', ')}`);
+      if (!(REVIEW_TIERS as readonly (string | undefined)[]).includes(word)) throw new Error(`The tier is one of ${REVIEW_TIERS.join(', ')}.`);
       await setTier(ctx, await ctx.beads.show(id), word as ReviewTier);
       for (const l of [`Tier: ${tierName(word as ReviewTier)}`, ...tierLines(word as ReviewTier)]) ctx.out(l);
       return 0;
     }
     case 'stop':
-      if (!askStop(ctx.config.trackerDir, id)) throw new Error('no review of this bead runs');
+      if (!askStop(ctx.config.trackerDir, id)) throw new Error(NO_REVIEW_RUNS);
       ctx.out('Stopping the review.');
       return 0;
     case 'start':
@@ -53,16 +53,16 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
 }
 
 async function start(ctx: Ctx, id: string, values: { tier?: string; head?: string; 'with-parent'?: boolean }): Promise<number> {
-  if (ctx.env.CLAUDECODE) throw new Error('a review is started by the engineer, not from a Claude session');
+  if (ctx.env.CLAUDECODE) throw new Error('Only the engineer starts a review, not a Claude session.');
   if (values.tier === undefined) {
     // A label can come from anywhere: what runs, and what it costs, is said and then asked for by name.
     const saved = tierOf((await ctx.beads.show(id)).labels);
-    if (saved === 'none') throw new Error('this bead has no review tier: add --tier standard or --tier deep');
+    if (saved === 'none') throw new Error('This bead has no review tier. Add --tier standard or --tier deep.');
     for (const l of [`Tier: ${tierName(saved)}`, ...tierLines(saved)]) ctx.out(l);
-    throw new Error(`nothing was started. To start it, name the tier: strand review start ${id} --tier ${saved}`);
+    throw new Error(`Nothing was started. To start it, name the tier: strand review start ${id} --tier ${saved}`);
   }
   const { tier } = values;
-  if (!isRunTier(tier)) throw new Error('the tier is standard or deep');
+  if (!isRunTier(tier)) throw new Error('The tier is standard or deep.');
   const ended = new AbortController();
   const stop = (why: string) => () => ended.abort(new Stopped(why));
   const quiet = values['with-parent'] === true;

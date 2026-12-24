@@ -8,6 +8,7 @@ import { Notice } from './Notice.tsx';
 import { sessionRows, type SessionRow } from '../lib/terminal.ts';
 import { Button } from './ui/button.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu.tsx';
+import { modeName, sentence } from '../../../src/core/names.ts';
 
 type P = {
   /** Undefined until the first load, and after a failed fetch with nothing loaded. */
@@ -26,12 +27,12 @@ type P = {
 };
 
 /** "started 5 min ago" or "started just now": an ended row's age is since the start, not since the exit. */
-const startedAgo = (since: string) => (since === 'just now' ? 'started just now' : `started ${since} ago`);
+const startedAgo = (since: string) => (since === 'just now' ? 'Started just now' : `Started ${since} ago`);
 
 /**
  * The header's Sessions menu: how many sessions the session host runs, End host, the live cockpit terminals across
  * beads and a jump to one. Over an older app's session host (after an update) it says the sessions are read-only;
- * over one that does not answer it says so, and End host kills it. Radix gives it the menu
+ * over one that does not answer it says so, and End session host kills it. Radix gives it the menu
  * keys (arrows, Home, End, type-ahead), Escape and outside click, and puts focus back on the button on close.
  */
 export function SessionsMenu({ list, failed, cards, onOpen, onOpenChat, buttonRef, openRequest = 0 }: P) {
@@ -65,9 +66,9 @@ export function SessionsMenu({ list, failed, cards, onOpen, onOpenChat, buttonRe
 
   const { live, ended } = sessionRows(list?.terminals ?? [], cards, Date.now());
   const note =
-    list === undefined ? (failed ? 'Terminals are not available.' : 'Loading sessions.')
-    : !list.available ? list.reason || 'Terminals are not available.'
-    : live.length === 0 ? 'No sessions are open.'
+    list === undefined ? (failed ? 'Sessions cannot run in Strand on this computer.' : 'Loading sessions…')
+    : !list.available ? list.reason || 'Sessions cannot run in Strand on this computer.'
+    : live.length === 0 ? 'No sessions are running.'
     : undefined;
 
   const row = (r: SessionRow) => (
@@ -83,7 +84,7 @@ export function SessionsMenu({ list, failed, cards, onOpen, onOpenChat, buttonRe
       <span className="font-semibold">{r.chat === undefined ? r.beadId : chatName(r.chat)}</span>
       {r.title && <span className="max-w-full truncate">{r.title}</span>}
       <span className="text-xs text-muted-foreground">
-        {r.mode} · {r.exitCode === undefined ? r.since : `Ended (code ${r.exitCode}) · ${startedAgo(r.since)}`}
+        {modeName(r.mode)} · {r.exitCode === undefined ? r.since : `Ended (code ${r.exitCode}) · ${startedAgo(r.since)}`}
       </span>
     </DropdownMenuItem>
   );
@@ -115,8 +116,8 @@ export function SessionsMenu({ list, failed, cards, onOpen, onOpenChat, buttonRe
     const done = hung ? killHost().then((r) => r.killed) : endHost().then(() => true);
     done
       .then(
-        (ok) => (ok ? setHost({ running: false }) : setEndError('The session host could not be killed.')),
-        (e: unknown) => setEndError(`Could not end the host: ${e instanceof Error ? e.message : String(e)}`),
+        (ok) => (ok ? setHost({ running: false }) : setEndError('The session host did not end. Restart the computer to end it.')),
+        (e: unknown) => setEndError(`The session host did not end. ${sentence(e instanceof Error ? e.message : String(e))}`),
       )
       .finally(() => setEnding(false));
   };
@@ -160,7 +161,7 @@ export function SessionsMenu({ list, failed, cards, onOpen, onOpenChat, buttonRe
                 void endTheHost();
               }}
             >
-              {ending ? 'Ending the host…' : 'End host'}
+              {ending ? 'Ending the session host…' : 'End session host'}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>

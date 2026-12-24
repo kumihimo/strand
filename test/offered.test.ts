@@ -115,7 +115,7 @@ test('AT-8 a redirect off the allowed hosts stops the install before anything ru
   const s = sandbox();
   const { fetchImpl } = web({ 'https://claude.ai/install.sh': { location: 'https://evil.example/x.sh' } });
   const calls: Call[] = [];
-  await assert.rejects(installTool('claude', deps({ calls, fetch: fetchImpl, toolsDir: s.toolsDir })), /evil\.example is not an allowed host/);
+  await assert.rejects(installTool('claude', deps({ calls, fetch: fetchImpl, toolsDir: s.toolsDir })), /evil\.example is not one Strand downloads from/);
   assert.equal(calls.length, 0);
 });
 
@@ -126,7 +126,7 @@ test('AT-8 a non-HTTPS address is refused, and a lookalike host is not allowed',
     'https://claude.ai/c': { location: 'https://claude.ai.evil.example/d' },
   });
   await assert.rejects(downloadTo('https://claude.ai/a', ['claude.ai'], dest, fetchImpl), /not https/);
-  await assert.rejects(downloadTo('https://claude.ai/c', ['claude.ai'], dest, fetchImpl), /not an allowed host/);
+  await assert.rejects(downloadTo('https://claude.ai/c', ['claude.ai'], dest, fetchImpl), /is not one Strand downloads from/);
   await assert.rejects(downloadTo('http://claude.ai/x', ['claude.ai'], dest, fetchImpl), /not https/);
   assert.deepEqual(asked, ['https://claude.ai/a', 'https://claude.ai/c']);
   assert.equal(existsSync(dest), false);
@@ -219,7 +219,7 @@ test('AT-11 after install the tool is found and its absolute path returned', asy
 test('AT-11 an install that leaves no program to find fails', async () => {
   const s = sandbox();
   const { fetchImpl } = web({ 'https://gitbutler.com/install.sh': { body: 'ok' } });
-  await assert.rejects(installTool('but', deps({ calls: [], fetch: fetchImpl, toolsDir: s.toolsDir })), /cannot find but/);
+  await assert.rejects(installTool('but', deps({ calls: [], fetch: fetchImpl, toolsDir: s.toolsDir })), /cannot find GitButler/);
 });
 
 test('AT-13 the installer gets no tokens or credentials from the environment', async () => {

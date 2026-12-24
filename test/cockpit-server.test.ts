@@ -30,7 +30,7 @@ function sandboxEnv(): NodeJS.ProcessEnv {
 }
 
 const TOKEN = 'a'.repeat(64);
-const MSG = 'Open the cockpit from the Strand app';
+const MSG = 'Open the cockpit in the Strand desktop app.';
 
 async function app(uiDir?: string) {
   return createServer({ ctx: buildCtx(sandboxEnv()), token: TOKEN, uiDir, allowedHosts: 'any' });
@@ -59,7 +59,7 @@ test('/api/health requires the key', async () => {
   const s = await app();
   const none = await s.inject('/api/health');
   assert.equal(none.statusCode, 401);
-  assert.deepEqual(none.json(), { error: 'unauthorized' });
+  assert.deepEqual(none.json(), { error: 'Quit and reopen Strand.' });
   const wrong = await s.inject({ url: '/api/health', headers: { 'x-strand-key': 'b'.repeat(64) } });
   assert.equal(wrong.statusCode, 401);
   const ok = await s.inject({ url: '/api/health', headers: { 'x-strand-key': TOKEN } });
@@ -170,7 +170,7 @@ test('when bd init fails, the app server still starts and reports the error', as
   const { base, key, close } = await start({ ctx: buildCtx(env, { err: (l) => errs.push(l) }), bd });
   assert.equal((await fetch(`${base}/api/health`, { headers: { 'x-strand-key': key } })).status, 200);
   await close();
-  assert.ok(errs.some((l) => l.includes(tracker) && /bd init failed: boom/.test(l)), errs.join('\n'));
+  assert.ok(errs.some((l) => l.includes(tracker) && /Beads could not make the tracker\. Boom\./.test(l)), errs.join('\n'));
 });
 
 test('the app server never creates a tracker the config named; it says the tracker is missing', async () => {
@@ -198,7 +198,7 @@ test('a port in use says a cockpit may be running, and does not suggest a second
   const first = await start({ ctx });
   try {
     await assert.rejects(startAppServer({ ctx, token: newToken(), port: first.port }), (e: Error) => {
-      assert.equal(e.message, `port ${first.port} is in use; a cockpit may already be running`);
+      assert.equal(e.message, `Port ${first.port} is in use. Strand may be running already.`);
       return true;
     });
   } finally {
@@ -222,12 +222,12 @@ test('Host and Origin are validated against the listening port', async () => {
   assert.equal((await get({ origin: `http://localhost:${port}` })).status, 200);
   const badHost = await get({ host: 'evil.example:80' });
   assert.equal(badHost.status, 403);
-  assert.deepEqual(badHost.json(), { error: 'forbidden host' });
+  assert.deepEqual(badHost.json(), { error: 'This address is not allowed.' });
   const badPort = await get({ host: `127.0.0.1:${Number(port) + 1}` });
   assert.equal(badPort.status, 403);
   const badOrigin = await get({ origin: 'http://127.0.0.1:1' });
   assert.equal(badOrigin.status, 403);
-  assert.deepEqual(badOrigin.json(), { error: 'forbidden origin' });
+  assert.deepEqual(badOrigin.json(), { error: 'This page is not allowed.' });
   await close();
 });
 
@@ -246,7 +246,7 @@ test('a 500 is logged without the query string and replies with a generic body',
   });
   const r = await s.inject({ url: `/api/boom?key=${TOKEN}`, headers: { 'x-strand-key': TOKEN } });
   assert.equal(r.statusCode, 500);
-  assert.deepEqual(r.json(), { error: 'internal error' });
+  assert.deepEqual(r.json(), { error: 'Something went wrong in Strand. Try again, or restart Strand.' });
   assert.deepEqual(errs, ['cockpit: GET /api/boom failed: kaboom']);
   await s.close();
 });
@@ -310,7 +310,7 @@ test('framing is refused: pages, static assets, 401s and API replies carry X-Fra
 });
 
 test('UI not built: the page and the app server both say exactly how to build it', async () => {
-  const hint = `UI not built yet — run: cd "${REPO_ROOT}" && npm run build:ui`;
+  const hint = `The cockpit is not built yet. Run: cd "${REPO_ROOT}" && npm run build:ui`;
   assert.equal(uiNotBuiltHint(), hint);
   assert.ok(!REPO_ROOT.endsWith('/') && !REPO_ROOT.endsWith('\\'));
   const s = await app(join(tmpdir(), 'strand-no-such-ui-dir'));

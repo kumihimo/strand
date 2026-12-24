@@ -28,31 +28,31 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
     },
   });
   if (positionals.length > 0) throw new Error(USAGE);
-  if (values.epic !== undefined && values.milestone !== undefined) throw new Error('use --epic or --milestone, not both');
+  if (values.epic !== undefined && values.milestone !== undefined) throw new Error('Use --epic or --milestone, not both.');
   const given = values['session-id'];
   const resume = values.resume;
-  if (given !== undefined && resume !== undefined) throw new Error('use --session-id or --resume, not both');
-  if (given !== undefined && !SESSION_ID.test(given)) throw new Error(`invalid session id ${given}`);
+  if (given !== undefined && resume !== undefined) throw new Error('Use --session-id or --resume, not both.');
+  if (given !== undefined && !SESSION_ID.test(given)) throw new Error(`${given} is not a session id.`);
 
   const kind = values.epic !== undefined ? 'epic' : values.milestone !== undefined ? 'milestone' : 'workspace';
   const id = values.epic ?? values.milestone;
   let scope = WORKSPACE_SCOPE;
   let title: string | undefined;
   if (id !== undefined) {
-    if (!isScope(id)) throw new Error(`invalid bead id ${id}`);
+    if (!isScope(id)) throw new Error(`${id} is not a bead id.`);
     const snap = await loadSnapshot(ctx.beads);
     const bead = snap.beads.get(id);
-    if (bead && bead.issue_type !== kind) throw new Error(`${id} is not ${kind === 'epic' ? 'an epic' : 'a milestone'}`);
+    if (bead && bead.issue_type !== kind) throw new Error(`${id} is not ${kind === 'epic' ? 'an epic. Choose an epic.' : 'a milestone. Choose a milestone.'}`);
     ({ scope, title } = chatOf(snap, id));
   }
 
   const tracker = ctx.config.trackerDir;
   if (resume !== undefined) {
     const known = SESSION_ID.test(resume) ? managerFor(tracker, resume) : undefined;
-    if (known?.scope !== scope) throw new Error(`session ${resume} is not a session of this chat`);
-    if (known.released) throw new Error(`session ${resume} was released; start a new chat`);
+    if (known?.scope !== scope) throw new Error(`Session ${resume} is not one of this chat.`);
+    if (known.released) throw new Error(`Session ${resume} was released. Start a new chat.`);
   }
-  if (given !== undefined && entryFor(tracker, given) !== undefined) throw new Error(`session ${given} already exists`);
+  if (given !== undefined && entryFor(tracker, given) !== undefined) throw new Error(`Session ${given} exists already. Use --resume.`);
 
   const sessionId = resume ?? given ?? randomUUID();
   const host = hostIdOf(ctx.env);

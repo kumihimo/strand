@@ -47,7 +47,7 @@ async function checkItem(where: string, box: Locator, want: Want): Promise<void>
   const text = (await box.innerText()).replace(/\s+/g, ' ');
   const bars = box.getByRole('progressbar');
   if (want.percent === undefined) {
-    if (want.empty ? !text.includes(want.empty) : !/\bNo (beads|children)\b/.test(text)) fail(`${what}: does not say it has no beads: ${text}`);
+    if (want.empty ? !text.includes(want.empty) : !/\bNo beads\b/.test(text)) fail(`${what}: does not say it has no beads: ${text}`);
     if (/\d%/.test(text) || (await bars.count())) fail(`${what}: shows a percent or a bar with no beads: ${text}`);
     return;
   }
@@ -240,7 +240,7 @@ async function main(): Promise<void> {
       if ((await rows()) >= hidden) fail(`the filter ${what} does not change the rows`);
       await checkAll(`Epics, filter ${what}`, EPICS);
       await page.locator('main .elist a', { hasText: 'Nothing in it' }).click();
-      await opened.getByText('No children yet.').waitFor({ timeout: 10_000 });
+      await opened.getByText('No beads yet.').waitFor({ timeout: 10_000 });
       if (await opened.getByText('for the whole epic').count()) fail(`the filter ${what}: an empty epic speaks of its counts`);
     }
     await page.evaluate(() => localStorage.removeItem('cockpit.epics.view'));

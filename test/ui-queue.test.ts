@@ -38,7 +38,7 @@ test('dropVerdict: Backlog to Queued enqueues, Queued to Backlog dequeues, Queue
   assert.deepEqual(dropVerdict(b, 'backlog', false, true), { ok: true, action: 'dequeue' });
   assert.deepEqual(dropVerdict(b, 'specify', false, true), { ok: true, action: 'specify' });
   assert.deepEqual(dropVerdict(b, 'queued', false, true), { ok: false, reason: '' });
-  assert.deepEqual(dropVerdict(card({ stage: 'specify' }), 'queued', false), { ok: false, reason: 'Only a Backlog bead can be queued.' });
+  assert.deepEqual(dropVerdict(card({ stage: 'specify' }), 'queued', false), { ok: false, reason: 'Only a bead in Backlog can be queued.' });
   assert.deepEqual(dropVerdict(card({ held: true, status: 'blocked' }), 'queued', false), { ok: false, reason: 'This bead is on hold.' });
   // A queued card still leaves for Build only by approval.
   assert.equal(dropVerdict(b, 'build', false, true).ok, false);

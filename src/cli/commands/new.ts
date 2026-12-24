@@ -6,12 +6,12 @@ import type { Ctx } from '../ctx.ts';
 
 /** Text from the flag or from a file (resolved against the current folder), not both. */
 function textOf(name: string, inline: string | undefined, file: string | undefined): string | undefined {
-  if (inline !== undefined && file !== undefined) throw new Error(`pass --${name} or --${name}-file, not both`);
+  if (inline !== undefined && file !== undefined) throw new Error(`Give --${name} or --${name}-file, not both.`);
   if (file === undefined) return inline;
   try {
     return readFileSync(file, 'utf8').replace(/\r\n/g, '\n').trimEnd();
   } catch {
-    throw new Error(`cannot read --${name}-file ${file}`);
+    throw new Error(`The file ${file} of --${name}-file cannot be read.`);
   }
 }
 
@@ -46,7 +46,7 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   });
   const title = positionals[0];
   if (!title?.trim() || positionals.length > 1) throw new Error('usage: strand new "<title>" --type <t>');
-  if (!values.type) throw new Error('--type is required');
+  if (!values.type) throw new Error('Choose a type with --type.');
   const description = textOf('description', values.description, values['description-file']);
   const acceptance = textOf('acceptance', values.acceptance, values['acceptance-file']);
   // Default: the repo folder this is run from, when that folder sits directly in the workspace root.

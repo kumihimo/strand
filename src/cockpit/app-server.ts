@@ -184,7 +184,7 @@ export async function startAppServer(o: AppServerOptions): Promise<AppServer> {
     await close();
     // Usually a running cockpit on a fixed port: never suggest a second server on another port.
     if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') {
-      throw Object.assign(new Error(`port ${o.port} is in use; a cockpit may already be running`), { code: 'EADDRINUSE' });
+      throw Object.assign(new Error(`Port ${o.port} is in use. Strand may be running already.`), { code: 'EADDRINUSE' });
     }
     throw e;
   }

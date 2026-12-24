@@ -111,17 +111,17 @@ export function formatPlan(p: MigrationPlan, s: Snapshot, trackerDir?: string): 
   const group = (heading: string, rows: string[]) => {
     lines.push(`${heading} (${rows.length})`, ...rows.map((r) => `  ${r}`), '');
   };
-  group('repo: labels to add', p.addRepo.map((r) => `${r.id}  ${title(r.id)}  -> repo:${r.repo}`));
-  group('needs a repo: label, assign by hand', p.unassigned.map((id) => `${id}  ${title(id)}  -> (none)`));
-  group('in-review labels to remove', p.removeInReview.map((id) => `${id}  ${title(id)}  -> remove in-review`));
-  group('plan-approved to write', p.approve.map((id) => `${id}  ${title(id)}  -> plan-approved`));
-  group('in_progress, stays in Specify: approve it or claim it again', (p.staysInSpecify ?? []).map((id) => `${id}  ${title(id)}`));
+  group('Labels repo: to add', p.addRepo.map((r) => `${r.id}  ${title(r.id)}  -> repo:${r.repo}`));
+  group('Needs a label repo:, assign by hand', p.unassigned.map((id) => `${id}  ${title(id)}  -> (none)`));
+  group('Labels in-review to remove', p.removeInReview.map((id) => `${id}  ${title(id)}  -> remove in-review`));
+  group('Approvals to write (plan-approved)', p.approve.map((id) => `${id}  ${title(id)}  -> plan-approved`));
+  group('In progress, stays in Specify: approve it or claim it again', (p.staysInSpecify ?? []).map((id) => `${id}  ${title(id)}`));
   group(
-    'session bindings to import',
+    'Session bindings to import',
     p.bindings.map((b) => `${b.bead}  ${b.bead === 'none' ? 'no bead' : title(b.bead)}  -> session ${b.sessionId}`),
   );
   group(
-    'sessions to list on their bead',
+    'Sessions to list on their bead',
     (p.sessions ?? []).map((x) => `${x.beadId}  ${title(x.beadId)}  -> session ${x.sessionId}`),
   );
   for (const o of p.sharedOrigins ?? []) {

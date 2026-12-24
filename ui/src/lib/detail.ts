@@ -1,25 +1,25 @@
 import type { ArtefactFile, ArtefactList, BeadCard, BeadDetail, Relations } from '../../../src/cockpit/model.ts';
 import type { Comment } from '../../../src/core/bd.ts';
-import { CRITERION_FORM, captureProblems, criterionKey, hasEvidence, mergeCriteria, parseCriteria, specProblems } from '../../../src/core/facts.ts';
+import { NEEDS_CRITERION, TITLE_MISSING, branchKeepsRepo, captureProblems, criterionKey, criterionStart, hasEvidence, mergeCriteria, parseCriteria, problemField, specProblems } from '../../../src/core/facts.ts';
 import type { Criterion } from '../../../src/core/facts.ts';
 import type { ActionFacts, LinkKind } from '../../../src/core/bead-rules.ts';
 import type { EpicColour } from '../../../src/core/epic-colour.ts';
 import { hasField } from './containers.ts';
 import { isDueDate } from '../../../src/core/milestones.ts';
 import type { ColumnKey } from './format.ts';
-import { NEEDS_PRIMARY, NO_PRIMARY, fieldOf, lacksPrimary } from './views.ts';
+import { NEEDS_PRIMARY, NO_PRIMARY, lacksPrimary } from './views.ts';
 
 export type Column = { key: ColumnKey; label: string; sub: string; gate?: boolean; wip?: 'build' | 'review' };
 
 /** The board columns: one per stage, plus Queued. `gate` marks the column where you act (amber subtitle). */
 export const COLUMNS: Column[] = [
-  { key: 'backlog', label: 'Backlog', sub: 'triage · prioritise' },
-  { key: 'queued', label: 'Queued', sub: 'starts by itself when there is room' },
-  { key: 'specify', label: 'Specify', sub: '◆ approve spec', gate: true },
-  { key: 'build', label: 'Build', sub: 'TDD: red → green → refactor', wip: 'build' },
-  { key: 'verify', label: 'Verify', sub: 'tick criteria with evidence' },
-  { key: 'review', label: 'Review', sub: 'PR open · review and merge', wip: 'review' },
-  { key: 'done', label: 'Done', sub: 'closed · merged' },
+  { key: 'backlog', label: 'Backlog', sub: 'Triage and prioritise' },
+  { key: 'queued', label: 'Queued', sub: 'Starts when there is room' },
+  { key: 'specify', label: 'Specify', sub: '◆ Approve the spec', gate: true },
+  { key: 'build', label: 'Build', sub: 'Test first, then code', wip: 'build' },
+  { key: 'verify', label: 'Verify', sub: 'Tick criteria with evidence' },
+  { key: 'review', label: 'Review', sub: 'Review and merge the PR', wip: 'review' },
+  { key: 'done', label: 'Done', sub: 'Closed or merged' },
 ];
 
 export type ApproveState = { show: boolean; disabled: boolean; reasons: string[] };
@@ -53,8 +53,8 @@ export const NOTE_MAX = 2000;
 
 /** Why a request-changes note cannot be sent, if it cannot (the server takes 1 to 2000 characters). */
 export function requestChangesProblem(note: string): string | undefined {
-  if (note.trim() === '') return 'Write what needs to change';
-  if (note.trim().length > NOTE_MAX) return `At most ${NOTE_MAX} characters`;
+  if (note.trim() === '') return 'Write what needs to change.';
+  if (note.trim().length > NOTE_MAX) return `Use at most ${NOTE_MAX} characters.`;
   return undefined;
 }
 
@@ -124,6 +124,21 @@ export function editableAcceptance(d: Pick<BeadDetail, 'acceptance' | 'planAppro
     .trim();
 }
 
+/**
+ * The field a refused save is about, from the server's words; undefined means the form as a whole. A test runs what the
+ * server says through this.
+ */
+export function serverField(message: string): keyof EditProblems | undefined {
+  if (/^(Give it a title|The title )/.test(message)) return 'title';
+  if (/^(Write the story|The story )/.test(message)) return 'description';
+  if (/^There is no repo folder |^Give the name of the repo|^The context folders|^Choose a primary repo| is not the name of a repo folder\.$| has a branch in /.test(message)) return 'repos';
+  if (/^Choose a type|^The type of | is not a type of bead\.$/.test(message)) return 'type';
+  if (/^Write the due date|^Only a milestone has a due date/.test(message)) return 'due';
+  if (/^(Start each criterion|Add at least one criterion|Write (1 criterion|\d+ criteria) )/.test(message)) return 'acceptance';
+  if (/Choose an epic\.$|^Bead \S+ was not found\.|^(Epic|Bead) \S+ is closed\.| its own parent\.$| cannot be its parent\.$| cannot be in an epic\.$/.test(message)) return 'parent';
+  return undefined;
+}
+
 /** The primary then the context folders; a leading NO_PRIMARY when there are context folders but no primary. */
 export const reposOf = (d: Pick<BeadDetail, 'repo' | 'context'>): string[] => {
   const context = d.context ?? [];
@@ -191,15 +206,12 @@ export const editShows = (d: BeadDetail, draft: EditDraft, field: DraftField): b
  */
 export function draftProblems(d: BeadDetail, draft: EditDraft): EditProblems {
   const out: EditProblems = {};
-  const put = (p: string) => {
-    const k = fieldOf(p);
-    out[k] ??= p.startsWith('needs at least one') ? `Add at least one criterion: ${CRITERION_FORM}` : p;
-  };
+  const put = (p: string) => void (out[problemField(p)] ??= p);
   if (isApproved(d)) {
     const touched = draft.acceptance.trim() !== editableAcceptance(d);
     if (touched) {
       const stray = draft.acceptance.split(/\r?\n/).find((l) => l.trim() !== '' && parseCriteria(l).length === 0);
-      if (stray !== undefined) out.acceptance = `criterion must start "- [ ] ": ${stray.trim()}`;
+      if (stray !== undefined) out.acceptance = criterionStart(stray);
     }
     // As on the server, the spec rules run only when a field they read changed, and they judge the merged text:
     // a line that matches a stored criterion keeps its tick and evidence. An untouched field stands for the
@@ -210,16 +222,16 @@ export function draftProblems(d: BeadDetail, draft: EditDraft): EditProblems {
     }
   }
   for (const p of captureProblems({ title: draft.title.trim(), type: draft.type, parent: draft.parent })) put(p);
-  if (!draft.title.trim()) out.title = 'Title is required';
+  if (!draft.title.trim()) out.title = TITLE_MISSING;
   if (draft.due && !isDueDate(draft.due)) out.due = 'Pick a date, or leave it empty.';
-  if (d.repo && d.branch && draft.repos[0] !== d.repo) out.repos = `This bead has a branch in ${d.repo}, so its primary repo cannot change.`;
+  if (d.repo && d.branch && draft.repos[0] !== d.repo) out.repos = branchKeepsRepo(d.repo);
   else if (lacksPrimary(draft.repos) && !sameList(draft.repos, reposOf(d))) out.repos = NEEDS_PRIMARY;
   return out;
 }
 
 /** Save and approve: only in stage `specify`, and the saved spec must meet the approval rules. */
 export function saveAndApproveState(d: Pick<BeadDetail, 'stage'>, draft: EditDraft): { enabled: boolean; reason?: string } {
-  if (d.stage !== 'specify') return { enabled: false, reason: 'Only a bead in Specify can be approved' };
+  if (d.stage !== 'specify') return { enabled: false, reason: 'Only a bead in Specify can be approved.' };
   const problems = specProblems({ type: draft.type, description: draft.description.trim(), acceptance: draft.acceptance });
   if (problems.length) return { enabled: false, reason: problems.join('; ') };
   return { enabled: true };
@@ -234,11 +246,11 @@ const DRAFT_FIELDS: DraftField[] = ['title', 'description', 'acceptance', 'desig
 export const FIELD_LABEL: Record<DraftField, string> = {
   title: 'title',
   description: 'story',
-  acceptance: 'acceptance criteria',
-  design: 'spec body',
+  acceptance: 'criteria',
+  design: 'spec',
   type: 'type',
   priority: 'priority',
-  parent: 'parent epic',
+  parent: 'epic',
   repos: 'repos',
   milestone: 'milestone',
   due: 'due date',
@@ -325,7 +337,7 @@ export function droppedCriteria(mine: string, theirs: string): string[] {
 
 export function conflictSentence(field: DraftField): string {
   return field === 'acceptance'
-    ? 'The acceptance criteria were changed on both sides.'
+    ? 'The criteria were changed on both sides.'
     : `The ${FIELD_LABEL[field]} was changed on both sides.`;
 }
 
@@ -342,29 +354,28 @@ export function resolveReason(conflicts: ConflictField[]): string | undefined {
 
 export const RELATION_LIMIT = 6;
 export type RelationKind = 'parent' | 'children' | 'blockedBy' | 'blocks' | 'related' | 'discoveredFrom' | 'spawned';
-/** `name` is the bd term (the group's accessible name); `label` is the shown word, plainer where the bd term is easy to misread. */
-export type RelationGroup = { kind: RelationKind; name: string; label: string; ids: string[]; hidden: number };
+export type RelationGroup = { kind: RelationKind; label: string; ids: string[]; hidden: number };
 
 /**
- * The relation groups to show, in order: Parent, Children, Blocked by, Blocks, Related, Discovered from, Spawned.
- * Empty groups are left out. A group longer than RELATION_LIMIT shows its first ids and counts the rest, unless its
- * name is in `expanded`. Blocked by reads "Waiting on" and Blocks "Holds up", so the two are not mistaken.
+ * The relation groups to show, in order. Empty groups are left out. A group longer than RELATION_LIMIT shows its first ids
+ * and counts the rest, unless its label is in `expanded`. The two sides of a `blocks` link read "Waits for" and
+ * "Holds up", so they are not mistaken.
  */
 export function relationGroups(r: Relations, expanded: readonly string[] = []): RelationGroup[] {
-  const all: [RelationKind, string, string, string[]][] = [
-    ['parent', 'Parent', 'Parent', r.parent ? [r.parent] : []],
-    ['children', 'Children', 'Children', r.children],
-    ['blockedBy', 'Blocked by', 'Waiting on', r.blockedBy],
-    ['blocks', 'Blocks', 'Holds up', r.blocks],
-    ['related', 'Related', 'Related', r.related],
-    ['discoveredFrom', 'Discovered from', 'Discovered from', r.discoveredFrom],
-    ['spawned', 'Spawned', 'Spawned', r.spawned],
+  const all: [RelationKind, string, string[]][] = [
+    ['parent', 'Parent', r.parent ? [r.parent] : []],
+    ['children', 'Beads in it', r.children],
+    ['blockedBy', 'Waits for', r.blockedBy],
+    ['blocks', 'Holds up', r.blocks],
+    ['related', 'Related', r.related],
+    ['discoveredFrom', 'Discovered from', r.discoveredFrom],
+    ['spawned', 'Spawned', r.spawned],
   ];
   return all
-    .filter(([, , , ids]) => ids.length > 0)
-    .map(([kind, name, label, ids]) => {
-      const open = expanded.includes(name) || ids.length <= RELATION_LIMIT;
-      return { kind, name, label, ids: open ? ids : ids.slice(0, RELATION_LIMIT), hidden: open ? 0 : ids.length - RELATION_LIMIT };
+    .filter(([, , ids]) => ids.length > 0)
+    .map(([kind, label, ids]) => {
+      const open = expanded.includes(label) || ids.length <= RELATION_LIMIT;
+      return { kind, label, ids: open ? ids : ids.slice(0, RELATION_LIMIT), hidden: open ? 0 : ids.length - RELATION_LIMIT };
     });
 }
 
@@ -421,7 +432,7 @@ export function defaultPreview(a: ArtefactList): ArtefactFile | undefined {
 
 /** Text shown after an Open click. */
 export function openResultText(name: string): string {
-  return `Opened ${name}`;
+  return `Opened ${name}.`;
 }
 
 /* ---------- bead actions ---------- */
@@ -439,11 +450,11 @@ export function actionFactsOf(d: Pick<BeadDetail, 'type' | 'status' | 'branch' |
   };
 }
 
-/** The links the Relations dialog can remove, one group per kind, empty ones kept. Blocked by lists closed blockers too. */
+/** The links the Relations dialog can remove, one group per kind, empty ones kept. Waits for lists closed blockers too. */
 export function linkGroups(r: Relations): { kind: LinkKind; label: string; ids: string[] }[] {
   return [
-    { kind: 'blocks', label: 'Blocks', ids: r.blocks },
-    { kind: 'blocked-by', label: 'Blocked by', ids: r.blockers },
+    { kind: 'blocks', label: 'Holds up', ids: r.blocks },
+    { kind: 'blocked-by', label: 'Waits for', ids: r.blockers },
     { kind: 'related', label: 'Related', ids: r.related },
     { kind: 'discovered-from', label: 'Discovered from', ids: r.discoveredFrom },
   ];
@@ -451,7 +462,7 @@ export function linkGroups(r: Relations): { kind: LinkKind; label: string; ids: 
 
 /** The kinds a link can be added as (a discovered-from link is only removed). */
 export const ADD_LINK_KINDS: readonly (readonly [LinkKind, string])[] = [
-  ['blocks', 'Blocks'],
-  ['blocked-by', 'Blocked by'],
-  ['related', 'Related to'],
+  ['blocks', 'Holds up'],
+  ['blocked-by', 'Waits for'],
+  ['related', 'Related'],
 ];

@@ -1,12 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../cli/ctx.ts';
-import { DEFAULT_BRANCHES, addToolDirs, isBranchMode, loadConfig } from '../core/config.ts';
+import { DEFAULT_BRANCHES, addToolDirs, isBranchMode, loadConfig, ConfigFileError } from '../core/config.ts';
 import { SettingsError, applyLiveSettings, markWaiting, readSettings, writeSettings, type SettingsView } from '../core/settings.ts';
 import { onPath } from '../core/tools.ts';
 import { keepModes, probeOffered, type SetupDeps, type SetupInstalls } from './setup-routes.ts';
+import { sentence } from '../core/names.ts';
+
+const NO_GITBUTLER = 'GitButler is not installed. Install it under Settings > Tools first.';
 
 /** A config file the server cannot read or parse: the screen shows the reason, and nothing is written over it. */
-const isFileProblem = (e: unknown): e is Error => e instanceof Error && /^(Malformed|Cannot read) config file /.test(e.message);
+const isFileProblem = (e: unknown): e is Error => e instanceof ConfigFileError;
 
 /**
  * The Settings screen's routes (ADR 0028), behind the server's Host, Origin and key checks. PUT writes through
@@ -23,7 +26,7 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: Ctx, setup: Se
       return view(readSettings(opts));
     } catch (e) {
       if (isFileProblem(e)) return reply.code(409).send({ error: e.message });
-      if (e instanceof Error) return reply.code(409).send({ error: `The config file has a value strand cannot use: ${e.message}` });
+      if (e instanceof Error) return reply.code(409).send({ error: `Strand cannot use a value in the config file. ${sentence(e.message)}` });
       throw e;
     }
   });
@@ -39,7 +42,7 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: Ctx, setup: Se
       let patch = req.body as Record<string, unknown>;
       if (patch?.branches === 'gitbutler' && ctx.config.branches !== 'gitbutler') {
         const but = await probeOffered(ctx, setup, 'but');
-        if (but?.status === 'missing') throw new SettingsError('GitButler is not installed', { branches: 'cannot be GitButler: it is not installed' });
+        if (but?.status === 'missing') throw new SettingsError(NO_GITBUTLER, { branches: NO_GITBUTLER });
         // Its Windows installer leaves it off PATH, where only setup's probe finds it.
         const off = but?.path !== undefined && onPath('but', process.platform, ctx.env) === undefined && !ctx.config.butPath;
         if (off) patch = { butPath: but.path, ...patch };

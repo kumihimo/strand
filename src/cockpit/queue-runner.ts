@@ -5,6 +5,7 @@ import { localStage } from '../core/snapshot.ts';
 import { isHeld } from '../core/stage.ts';
 import { HostUnavailableError } from '../host/client.ts';
 import { TerminalBusyError, TerminalLimitError, oneLine, type TerminalInfo, type TerminalMode } from '../host/terminal-api.ts';
+import { noBead } from '../core/bead-rules.ts';
 
 /** How often the runner looks for room when nothing else wakes it. */
 export const TICK_MS = 15_000;
@@ -100,8 +101,8 @@ export class WorkQueue {
       const beads = await this.deps.beads();
       for (const id of ids) {
         const b = beads.get(id);
-        if (!b) throw new QueueError('not-found', `bead ${id} not found`);
-        if (!queueable(b)) throw new QueueError('not-backlog', `bead ${id} is not in Backlog`);
+        if (!b) throw new QueueError('not-found', noBead(id));
+        if (!queueable(b)) throw new QueueError('not-backlog', `Bead ${id} is not in Backlog, so it cannot be queued.`);
       }
       this.#save(enqueue(this.#ids, ids));
       return { ids: this.ids() };

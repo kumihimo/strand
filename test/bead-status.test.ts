@@ -53,9 +53,9 @@ test('closeWontDo refuses a blank or over-long reason, and writes nothing', asyn
 test('closeWontDo refuses a bead with a branch, a PR, a live terminal or already closed, and it stays as it was', async () => {
   const x = setup([bead('t-br', { labels: ['branch:kmg/x'] }), bead('t-pr', { labels: ['pr:o/r#1'] }), bead('t-cl', { status: 'closed' }), bead('t-1')]);
   try {
-    await assert.rejects(closeWontDo(x.c, 't-br', 'r', live), { code: 'refused', message: 'Has a branch.' });
-    await assert.rejects(closeWontDo(x.c, 't-pr', 'r', live), { code: 'refused', message: 'Has a PR.' });
-    await assert.rejects(closeWontDo(x.c, 't-cl', 'r', live), { code: 'refused', message: 'Already closed.' });
+    await assert.rejects(closeWontDo(x.c, 't-br', 'r', live), { code: 'refused', message: 'It has a branch. It closes when its PR merges.' });
+    await assert.rejects(closeWontDo(x.c, 't-pr', 'r', live), { code: 'refused', message: 'It has a PR. It closes when the PR merges.' });
+    await assert.rejects(closeWontDo(x.c, 't-cl', 'r', live), { code: 'refused', message: 'It is closed already.' });
     await assert.rejects(closeWontDo(x.c, 't-1', 'r', { hasLiveTerminal: true }), { code: 'refused', message: 'Stop the session first.' });
     await assert.rejects(closeWontDo(x.c, 't-nope', 'r', live), { code: 'not-found' });
     assert.deepEqual(x.writes, []);
@@ -78,8 +78,8 @@ test('reopenBead opens a branchless closed bead, in progress when its plan was a
 test('reopenBead refuses a closed bead with a branch and a bead that is not closed', async () => {
   const x = setup([bead('t-br', { status: 'closed', labels: ['branch:kmg/x'] }), bead('t-1')]);
   try {
-    await assert.rejects(reopenBead(x.c, 't-br'), { code: 'refused', message: 'Has a branch.' });
-    await assert.rejects(reopenBead(x.c, 't-1'), { code: 'refused', message: 'Not closed.' });
+    await assert.rejects(reopenBead(x.c, 't-br'), { code: 'refused', message: 'It has a branch. File a new bead for more work.' });
+    await assert.rejects(reopenBead(x.c, 't-1'), { code: 'refused', message: 'It is not closed.' });
     await assert.rejects(reopenBead(x.c, 't-nope'), { code: 'not-found' });
     assert.deepEqual(x.writes, []);
   } finally {

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSettings, saveSettings, type Settings } from './api.ts';
 import { notifyChanged } from './changes.ts';
 import { ApiError, messageOf } from './lib/errors.ts';
-import { CHOICE_NAMES, sentence } from './lib/settings.ts';
+import { CHOICE_NAMES } from './lib/settings.ts';
 import { guardWhile } from './useUnloadGuard.ts';
+import { sentence } from '../../src/core/names.ts';
 
 const without = <T,>(all: Record<string, T>, keys: readonly string[]): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([k]) => !keys.includes(k)));
 

@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { reviewLine } from '../src/cockpit/review-routes.ts';
+import { NEEDS_CRITERION } from '../src/core/facts.ts';
 import { newsLine } from '../src/core/news.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -186,7 +187,13 @@ test('filing is capture first: criteria optional at creation, the spec rules che
     assert.ok(text.includes('(check: <command>)'), name);
   }
   assert.match(read('skills/strand-work/specify.md'), /refuses? .*(spec rules|approval rules)|(spec rules|approval rules).*refus/i);
-  assert.ok(!/needs at least one acceptance criterion|no acceptance criteria yet/.test(read('commands/approve.md')));
+  // The refusals of the spec rules come from the command, so its text does not repeat them.
+  const approve = read('commands/approve.md');
+  for (const said of [NEEDS_CRITERION, 'has no criteria yet']) assert.ok(!approve.includes(said), said);
+  // Claude looks for the line that the command prints.
+  const printed = /ctx\.out\(`(Approved )\$\{id\}(\.)`\)/.exec(read('src/cli/commands/approve.ts'));
+  assert.ok(printed);
+  assert.ok(approve.includes(`\`${printed[1]}<id>${printed[2]}\``));
 });
 
 test('build.md and verify.md use only the repo Test command', () => {

@@ -8,17 +8,18 @@ import { Nothing, Notice } from './Notice.tsx';
 import { Button } from './ui/button.tsx';
 import { Card } from './ui/card.tsx';
 import { Item, ItemActions, ItemContent, ItemGroup } from './ui/item.tsx';
+import { artefactName } from '../../../src/core/names.ts';
 
 type P = { beadId: string; artefacts: ArtefactList; onError: (e: unknown) => void };
 
 function Thumb({ beadId, f }: { beadId: string; f: ArtefactFile }) {
   return (
     <div className="thumb border-b bg-muted">
-      <span className="absolute top-1.5 left-1.5 rounded bg-background/80 px-1.5 font-mono text-xs text-muted-foreground">{f.kind}</span>
+      <span className="absolute top-1.5 left-1.5 rounded bg-background/80 px-1.5 text-xs text-muted-foreground">{artefactName(f.kind)}</span>
       {previewKind(f) === 'image' ? (
         <img src={artefactUrl(beadId, f.relPath)} alt="" loading="lazy" />
       ) : (
-        <span className="font-mono text-muted-foreground">{f.name.includes('.') ? f.name.slice(f.name.lastIndexOf('.')) : f.kind}</span>
+        <span className="font-mono text-muted-foreground">{f.name.includes('.') ? f.name.slice(f.name.lastIndexOf('.')) : artefactName(f.kind)}</span>
       )}
     </div>
   );
@@ -60,7 +61,7 @@ export function Artefacts({ beadId, artefacts, onError }: P) {
       {result && <Notice>{result}</Notice>}
       {empty && (
         <Nothing page>
-          No artefacts yet. Claude saves mockups, screenshots and recordings here as it works; iterations go to <span className="font-mono">scratch/</span>.
+          No artefacts yet. Claude saves mockups, screenshots and recordings here.
         </Nothing>
       )}
       {cur && kind && (
@@ -83,16 +84,16 @@ export function Artefacts({ beadId, artefacts, onError }: P) {
       {!empty && (
         <>
           <div className="mb-2">
-            <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Kept ({artefacts.kept.length})</h4>
-            {artefacts.kept.length ? <div className="tiles">{artefacts.kept.map(tile)}</div> : <Nothing>None.</Nothing>}
+            <h4 className="mb-1.5 text-xs font-semibold text-muted-foreground">Kept ({artefacts.kept.length})</h4>
+            {artefacts.kept.length ? <div className="tiles">{artefacts.kept.map(tile)}</div> : <Nothing>None yet.</Nothing>}
           </div>
           <div className="mb-2">
-            <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Scratch · iterations ({artefacts.scratch.length})</h4>
-            {artefacts.scratch.length ? <div className="tiles">{artefacts.scratch.map(tile)}</div> : <Nothing>Empty.</Nothing>}
+            <h4 className="mb-1.5 text-xs font-semibold text-muted-foreground">Scratch ({artefacts.scratch.length})</h4>
+            {artefacts.scratch.length ? <div className="tiles">{artefacts.scratch.map(tile)}</div> : <Nothing>None yet.</Nothing>}
           </div>
           <div className="mb-2">
-            <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Sessions · archived transcripts ({artefacts.transcripts.length})</h4>
-            {artefacts.transcripts.length === 0 && <Nothing>None archived yet.</Nothing>}
+            <h4 className="mb-1.5 text-xs font-semibold text-muted-foreground">Transcripts ({artefacts.transcripts.length})</h4>
+            {artefacts.transcripts.length === 0 && <Nothing>None yet.</Nothing>}
             {artefacts.transcripts.length > 0 && (
               <ItemGroup className="gap-1!">
                 {artefacts.transcripts.map((f) => (

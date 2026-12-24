@@ -41,7 +41,7 @@ export function EpicTree({ id, title, view, onError }: { id: string; title: stri
   usePoll(reload, POLL_MS);
   useOnChanged(reload);
   const tree = useSame<Tree | undefined>(data);
-  if (failed === 'gone') return <Nothing>This epic is no longer there.</Nothing>;
+  if (failed === 'gone') return <Nothing>This epic was deleted.</Nothing>;
   if (!tree) return failed ? <Notice kind="error">{FAILED}</Notice> : <Loading>Reading the tree…</Loading>;
   return (
     <WordsOnError>

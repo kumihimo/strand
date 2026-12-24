@@ -38,7 +38,7 @@ export function MilestonePicker({ id, value, onChange }: { id: string; value: st
           </NativeSelectOption>
         ))}
       </NativeSelect>
-      {error && <FieldError>Milestones unavailable: {error}</FieldError>}
+      {error && <FieldError>The milestones could not be read. {error}</FieldError>}
     </>
   );
 }

@@ -101,9 +101,9 @@ test('releaseClaim refuses a bead that is not in Specify, and writes nothing', a
   try {
     writeBinding(x.trackerDir, 'a', { bead: 't-build' });
     for (const id of ['t-open', 't-build', 't-closed', 't-held']) {
-      await assert.rejects(releaseClaim(x.c, id, { hasLiveTerminal: false }), new RegExp(`^Error: bead ${id} is not in Specify$`));
+      await assert.rejects(releaseClaim(x.c, id, { hasLiveTerminal: false }), new RegExp(`^ActionError: Bead ${id} is not in Specify any more`));
     }
-    await assert.rejects(releaseClaim(x.c, 't-nope', { hasLiveTerminal: false }), /^Error: bead t-nope not found$/);
+    await assert.rejects(releaseClaim(x.c, 't-nope', { hasLiveTerminal: false }), /^ActionError: Bead t-nope was not found\./);
     assert.deepEqual(x.statuses, []);
     assert.equal(readBinding(x.trackerDir, 'a').bead, 't-build');
   } finally {
@@ -115,7 +115,7 @@ test('releaseClaim refuses while a live terminal exists, and writes nothing', as
   const x = setup([bead('t-1')]);
   try {
     writeBinding(x.trackerDir, 'a', { bead: 't-1' });
-    await assert.rejects(releaseClaim(x.c, 't-1', { hasLiveTerminal: true }), /^Error: bead t-1 has a live session$/);
+    await assert.rejects(releaseClaim(x.c, 't-1', { hasLiveTerminal: true }), /^ActionError: Bead t-1 has a live session\./);
     assert.deepEqual(x.statuses, []);
     assert.equal(readBinding(x.trackerDir, 'a').bead, 't-1');
   } finally {

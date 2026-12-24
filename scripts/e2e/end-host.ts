@@ -21,7 +21,7 @@ import { processesNaming } from '../../test/fixtures/processes.ts';
 import { ROOT, answerQuestions, api, fail, launchApp, quitApp, run, sandbox, until, type Launched, type Sandbox } from './sandbox.ts';
 
 const win = process.platform === 'win32';
-const WANT_PROMPT = 'End 2 sessions? Each Claude session is asked to stop, and anything still running after 10 s is killed.';
+const WANT_PROMPT = 'End 2 sessions? Each session is asked to stop. What still runs after 10 seconds is ended by force.';
 
 function alive(pid: number): boolean {
   try {
@@ -128,7 +128,7 @@ async function main(): Promise<void> {
     let prompt: string | undefined;
     answerQuestions(page, () => true, (words) => (prompt = words));
     const asked = Date.now();
-    await menu.getByRole('menuitem', { name: 'End host' }).click();
+    await menu.getByRole('menuitem', { name: 'End session host' }).click();
     await until('the End host confirm', 10_000, () => prompt);
     if (prompt !== WANT_PROMPT) fail(`the confirm reads "${prompt}", not "${WANT_PROMPT}"`);
     ok(`End host confirms: "${prompt}"`);
@@ -147,7 +147,7 @@ async function main(): Promise<void> {
 
     // End host keeps the menu open, so its outcome shows there.
     await until('the open Sessions menu to show no host', 30_000, async () =>
-      (await menu.getByText(/^Session host:/).count()) === 0 && (await menu.getByRole('menuitem', { name: 'End host' }).count()) === 0 ? true : undefined,
+      (await menu.getByText(/^Session host:/).count()) === 0 && (await menu.getByRole('menuitem', { name: 'End session host' }).count()) === 0 ? true : undefined,
     );
     // The open menu hides the rest of the page from the accessibility tree: the button is found by its class.
     await until('the header to count no session', 30_000, async () =>

@@ -400,7 +400,7 @@ test('a request the host never answers times out and is dropped', async (t) => {
   const c = await connectHost(pipe, { key: KEY }, 'control', { requestTimeoutMs: 200 });
   t.after(() => c.close());
   const began = Date.now();
-  await assert.rejects(c.request('ping'), /did not answer ping within 200 ms/);
+  await assert.rejects(c.request('ping'), /did not answer within 0\.2 s/);
   assert.ok(Date.now() - began >= 150);
   assert.equal(c.closed, false, 'a timeout does not close the connection');
 });
@@ -482,7 +482,7 @@ const STARTED = { id: randomUUID(), beadId: 'b-1', mode: 'work' as const, starte
 const START = { beadId: 'b-1', cwd: '/repo', mode: 'work' as const };
 
 test('HostTerminals.start waits for a stopping host to go, then starts the session on a new host', async (t) => {
-  const stopping = fakeClient(() => ({ id: 1, ok: false, code: 'stopping', error: 'the session host is stopping' }));
+  const stopping = fakeClient(() => ({ id: 1, ok: false, code: 'stopping', error: 'The session host is stopping. Try again in a moment.' }));
   const fresh = fakeClient(() => ({ id: 1, ok: true, terminal: STARTED }));
   let ensures = 0;
   let finds = 0;
@@ -501,7 +501,7 @@ test('HostTerminals.start waits for a stopping host to go, then starts the sessi
 });
 
 test('HostTerminals.start gives a HostUnavailableError when a stopping host does not go in time', async (t) => {
-  const stopping = fakeClient(() => ({ id: 1, ok: false, code: 'stopping', error: 'the session host is stopping' }));
+  const stopping = fakeClient(() => ({ id: 1, ok: false, code: 'stopping', error: 'The session host is stopping. Try again in a moment.' }));
   const ht = new HostTerminals({ configDir: '', root: '', env: {}, ensure: async () => stopping, find: async () => fakeClient(() => ({ id: 1, ok: true })), goneWaitMs: 300 });
   t.after(() => ht.close());
   await assert.rejects(ht.start(START), HostUnavailableError);
@@ -516,7 +516,7 @@ test('HostTerminals.start maps a host that cannot be reached or a closed connect
     configDir: '',
     root: '',
     env: {},
-    ensure: async () => fakeClient(() => new Error('the session host connection closed'), requests),
+    ensure: async () => fakeClient(() => new Error('The connection to the session host was closed.'), requests),
   });
   t.after(() => closing.close());
   await assert.rejects(closing.start(START), HostUnavailableError);

@@ -478,7 +478,7 @@ test('AT-1 a terminal that ends by a fault of its own says so; one the engineer 
   assert.equal(failed(), undefined, 'End host on Windows');
   start();
   t.killAll();
-  assert.equal(failed(), undefined, 'End host');
+  assert.equal(failed(), undefined, 'End session host');
 });
 
 test('onExited follows every exit, after onEnded, also one that comes after killAll reported the end', () => {

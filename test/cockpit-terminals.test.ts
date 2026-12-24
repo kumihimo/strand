@@ -222,7 +222,7 @@ test('POST session: a pty that fails to spawn is 503 with one line of the reason
   const s = await setup(t, { spawnError: new Error('File not found: \n  conpty.dll') });
   const r = await s.start('t-1', { mode: 'work' });
   assert.equal(r.status, 503);
-  assert.deepEqual(await r.json(), { error: 'could not start the terminal: File not found: conpty.dll' });
+  assert.deepEqual(await r.json(), { error: 'The session did not start. File not found: conpty.dll.' });
   assert.deepEqual((await (await s.api('/api/terminals')).json()).terminals, []);
 });
 
@@ -230,7 +230,7 @@ test('POST session: a bd failure while loading the bead is 503 Beads unavailable
   const s = await setup(t, { listError: new BdError('bd list failed (exit 1): database is locked', 'Error: database is locked\n') });
   const r = await s.start('t-1', { mode: 'work' });
   assert.equal(r.status, 503);
-  assert.deepEqual(await r.json(), { error: 'Beads unavailable: Error: database is locked' });
+  assert.deepEqual(await r.json(), { error: 'Beads had a problem. Try again. Error: database is locked.' });
 });
 
 test('POST session sends the bead title from the snapshot with the start, for the host to show on messages', async (t) => {
@@ -277,7 +277,7 @@ test('POST session specify: only a Backlog bead starts; any other stage is 409 a
   );
   for (const id of ['t-spec', 't-build', 't-done']) {
     const r = await s.start(id, { mode: 'specify' });
-    assert.deepEqual([r.status, await r.json()], [409, { error: `bead ${id} is not in Backlog` }], id);
+    assert.deepEqual([r.status, await r.json()], [409, { error: `Bead ${id} is not in Backlog any more. Refresh the Board.` }], id);
   }
   assert.equal(s.started.length, 1);
 });
@@ -291,7 +291,7 @@ test('POST session specify: a held Backlog bead is 409; work and resume are not 
   );
   for (const id of ['t-held', 't-deferred']) {
     const r = await s.start(id, { mode: 'specify' });
-    assert.deepEqual([r.status, await r.json()], [409, { error: `bead ${id} is on hold` }], id);
+    assert.deepEqual([r.status, await r.json()], [409, { error: `Bead ${id} is on hold, so it cannot start.` }], id);
   }
   assert.equal(s.started.length, 0);
   assert.equal((await s.start('t-spec', { mode: 'work' })).status, 201);
@@ -303,10 +303,10 @@ test('POST session: a live terminal for the bead and the limit are 409', async (
   assert.equal((await s.start('t-1', { mode: 'work' })).status, 201);
   const busy = await s.start('t-1', { mode: 'specify' });
   assert.equal(busy.status, 409);
-  assert.deepEqual(await busy.json(), { error: 'this bead already has a live terminal' });
+  assert.deepEqual(await busy.json(), { error: 'This bead has a live session already.' });
   const full = await s.start('t-2', { mode: 'work' });
   assert.equal(full.status, 409);
-  assert.deepEqual(await full.json(), { error: 'terminal limit reached (1)' });
+  assert.deepEqual(await full.json(), { error: 'The limit of sessions is reached (1). Stop one, or change it under Settings > Claude Code.' });
   assert.equal(s.started.length, 1);
 });
 
@@ -325,19 +325,19 @@ test('POST session: bad bodies are 400 and nothing starts', async (t) => {
   }
   assert.equal((await s.api('/api/beads/t-1/session', { method: 'POST' })).status, 400, 'no body');
   // An unknown key is never echoed back.
-  assert.deepEqual(await (await s.start('t-1', { mode: 'work', '<script>': 1 })).json(), { error: 'unknown field in body' });
+  assert.deepEqual(await (await s.start('t-1', { mode: 'work', '<script>': 1 })).json(), { error: 'Unknown field in the body.' });
   assert.deepEqual(s.started, []);
 });
 
 test('POST session: unknown, malformed and smuggled ids, and beads without a repo folder are 404; nothing starts', async (t) => {
   const s = await setup(t);
   const cases: [string, string][] = [
-    ['t-nope', 'bead t-nope not found'],
-    [encodeURIComponent('t-1 --resume x'), 'bead not found'],
-    [encodeURIComponent('--help'), 'bead not found'],
-    [encodeURIComponent('t-1;calc'), 'bead not found'],
-    ['t-nolabel', 'bead t-nolabel has no repo: label'],
-    ['t-gone', `repo folder ${join(s.ws, 'missing')} not found`],
+    ['t-nope', 'Bead t-nope was not found. It may be deleted, or the id is wrong.'],
+    [encodeURIComponent('t-1 --resume x'), 'No bead has this id.'],
+    [encodeURIComponent('--help'), 'No bead has this id.'],
+    [encodeURIComponent('t-1;calc'), 'No bead has this id.'],
+    ['t-nolabel', 'Bead t-nolabel has no repo. Choose one in its Edit form first.'],
+    ['t-gone', `The repo folder ${join(s.ws, 'missing')} was not found. Clone it there, or choose another repo.`],
   ];
   for (const [id, error] of cases) {
     const r = await s.start(id, { mode: 'work' });
@@ -363,10 +363,10 @@ test('no terminals: list says so, session is 503, the socket closes 1008', async
   const s = await setup(t, { unavailable: true });
   const list = await s.api('/api/terminals');
   assert.equal(list.status, 200);
-  assert.deepEqual(await list.json(), { available: false, reason: 'terminals are not available', terminals: [] });
+  assert.deepEqual(await list.json(), { available: false, reason: 'Sessions cannot run in Strand on this computer.', terminals: [] });
   const r = await s.start('t-1', { mode: 'work' });
   assert.equal(r.status, 503);
-  assert.deepEqual(await r.json(), { error: 'terminals are not available' });
+  assert.deepEqual(await r.json(), { error: 'Sessions cannot run in Strand on this computer.' });
   const c = await open(s, SID);
   assert.equal((await c.closed).code, 1008);
 });

@@ -56,7 +56,7 @@ function read(file: string): { text: string; ageMs: number } | undefined {
 export type ReviewLock = { mine: () => boolean; free: () => void };
 
 const busy = (id: string, bead?: string): Error =>
-  new Error(bead === id ? 'A review of this bead runs already.' : bead ? `A review of ${plainText(bead, 60)} runs. One runs at a time.` : 'Another review starts now. One runs at a time.');
+  new Error(bead === id ? 'A review of this bead is running already.' : bead ? `A review of ${plainText(bead, 60)} is running. Wait until it is done, or stop it.` : 'Another review is starting. Wait until it is done, or stop it.');
 
 /** Take the tracker's lock for a review of `id`, or throw which one has it. */
 export async function lockReviews(trackerDir: string, id: string): Promise<ReviewLock> {

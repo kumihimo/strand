@@ -85,7 +85,7 @@ async function pool<T>(items: readonly T[], n: number, work: (item: T, i: number
 export async function performReview(j: Job): Promise<ReviewResult> {
   const plan = TIERS[j.tier];
   const { seen, left } = reviewable(j.files);
-  if (seen.length === 0) throw new Error('no file of this pull request can be read by an agent');
+  if (seen.length === 0) throw new Error('No file of this pull request can be read by an agent.');
   const paths = seen.map((f) => f.path);
   const { lines: inFolder, partial } = await writeFolder(j.repoDir, j.head, j.folder, seen.filter((f) => f.status !== 'deleted').map((f) => f.path), j.signal);
   const lines = new Map(seen.map((f) => [f.path, inFolder.get(f.path) ?? lastLine(f)]));
@@ -163,7 +163,7 @@ export async function performReview(j: Job): Promise<ReviewResult> {
     await pool(steps.filter((s) => s.state !== 'skipped'), CAPS.atOnce, async (step) => {
       step.state = 'running';
       const prompt = specialistPrompt(step.key, plan.findings, [...(own[step.key] ?? []), ...change], mark());
-      const got = await ask(`the agent for ${SPECIALIST_NAMES[step.key].toLowerCase()}`, prompt, schema, CAPS.specialistUsd, (a) => checkFindings(a, step.key, lines, plan.findings));
+      const got = await ask(`The agent for ${SPECIALIST_NAMES[step.key].toLowerCase()}`, prompt, schema, CAPS.specialistUsd, (a) => checkFindings(a, step.key, lines, plan.findings));
       found.push(...got.findings);
       unusable += got.unusable;
       step.state = 'done';
@@ -179,7 +179,7 @@ export async function performReview(j: Job): Promise<ReviewResult> {
       const patch = seen.find((s) => s.path === group[0]!.file)!.patch ?? '';
       // The next one of a group is checked only when the one before was wrong. Each finding counts for one check in the caps.
       for (let i = 0; i < group.length; i++) {
-        if (await ask('the check of a finding', checkPrompt(group[i]!, patch, mark()), VERDICT_SCHEMA, CAPS.checkUsd, checkVerdict)) {
+        if (await ask('The check of a finding', checkPrompt(group[i]!, patch, mark()), VERDICT_SCHEMA, CAPS.checkUsd, checkVerdict)) {
           kept.push(oneOf(group.slice(i)));
           break;
         }

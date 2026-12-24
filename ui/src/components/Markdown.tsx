@@ -34,7 +34,7 @@ const COMPONENTS: Components = {
   h1: ({ children }) => <h3 className="mt-3 mb-1.5 text-base font-semibold first:mt-0">{children}</h3>,
   h2: ({ children }) => <h4 className="mt-3 mb-1.5 text-sm font-semibold first:mt-0">{children}</h4>,
   h3: ({ children }) => <h5 className="mt-2.5 mb-1 text-sm font-medium first:mt-0">{children}</h5>,
-  h4: ({ children }) => <h6 className="mt-2 mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground first:mt-0">{children}</h6>,
+  h4: ({ children }) => <h6 className="mt-2 mb-1 text-xs font-semibold text-muted-foreground first:mt-0">{children}</h6>,
   h5: ({ children }) => <h6 className="mt-2 mb-1 text-xs font-semibold first:mt-0">{children}</h6>,
   h6: ({ children }) => <h6 className="mt-2 mb-1 text-xs font-medium first:mt-0">{children}</h6>,
   p: ({ children }) => <p className="mb-2 [overflow-wrap:anywhere]">{children}</p>,

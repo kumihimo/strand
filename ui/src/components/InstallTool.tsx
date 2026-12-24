@@ -30,7 +30,7 @@ export function InstallOffer({ offer: o, tools, choose }: { offer: OfferView; to
       <div className="mt-2.5 flex items-start gap-2">
         <Checkbox id={id} className="mt-0.5" checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} />
         <Label htmlFor={id} className="leading-snug font-normal">
-          I accept the {o.title} licence and agree that Strand runs this installer.
+          I accept the licence of {o.title}, and that Strand runs this.
         </Label>
       </div>
       <Button type="button" className="mt-2.5 self-start" disabled={!agreed || tools.running} onClick={() => tools.onInstall(o.tool, choose)}>

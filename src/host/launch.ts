@@ -239,8 +239,8 @@ async function spawnHost(o: EnsureHostOptions, platform: NodeJS.Platform, waitMs
       if (packaged) pruneOtherCopies({ configDir, root: o.root, env: o.env, platform });
       return c;
     }
-    if (ended !== undefined) throw new Error(`The session host ${ended} before it answered; see ${log}`);
-    if (Date.now() >= deadline) throw new Error(`The session host did not answer within ${waitMs} ms; see ${log}`);
+    if (ended !== undefined) throw new Error(`The session host ${ended} before it answered. Its log is ${log}.`);
+    if (Date.now() >= deadline) throw new Error(`The session host did not answer within ${waitMs / 1000} s. Its log is ${log}.`);
     await sleep(POLL_MS);
   }
 }
@@ -322,7 +322,7 @@ async function launch(o: EnsureHostOptions): Promise<HostClient> {
     const c = await find();
     if (c) return c;
     if (Date.now() >= deadline) {
-      throw new Error(`Another Strand process is starting the session host, and it did not answer within ${waitMs} ms (the start lock is ${file})`);
+      throw new Error(`Another Strand process is starting the session host, and it did not answer within ${waitMs / 1000} s. Try again, or delete ${file}.`);
     }
     await sleep(POLL_MS);
   }
@@ -344,7 +344,7 @@ export async function ensureHost(o: EnsureHostOptions): Promise<HostClient> {
   if (pending) {
     await pending;
     const c = await findHost(o.configDir, o.env, o.platform);
-    if (!c) throw new Error('The session host stopped answering just after it started');
+    if (!c) throw new Error('The session host stopped just after it started. Try again.');
     return c;
   }
   const p = launch(o);

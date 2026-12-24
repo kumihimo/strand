@@ -128,7 +128,7 @@ test('AT-6 Windows and macOS always show the icon; Linux only when a panel lists
 test('AT-2 the menu of the icon opens and quits, and restarts to an update once one is ready', () => {
   const labels = (ready: boolean) => trayMenu(ready).map((i) => i?.label);
   assert.deepEqual(labels(false), ['Open Strand', undefined, 'Quit Strand']);
-  assert.deepEqual(labels(true), ['Open Strand', undefined, 'Restart to Update', 'Quit Strand']);
+  assert.deepEqual(labels(true), ['Open Strand', undefined, 'Restart to update', 'Quit Strand']);
   assert.deepEqual(trayMenu(true).flatMap((i) => i?.command ?? []), ['restart-to-update', 'quit']);
 });
 
@@ -146,7 +146,7 @@ test('AT-6 Windows shows notifications only for the id of the installed shortcut
 });
 
 test('AT-2 the first close says where the app went and how to quit, and offers it', () => {
-  assert.match(firstClose('win32').detail, /tray.*Quit.*Settings/s);
+  assert.match(firstClose('win32').detail, /quit it from its icon.*Settings/s);
   assert.match(firstClose('darwin').message, /menu bar/);
   assert.deepEqual(firstClose('linux').buttons, ['OK', 'Quit Strand']);
 });

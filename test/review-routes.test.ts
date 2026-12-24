@@ -46,6 +46,28 @@ test('AT-1 choosing a tier starts nothing; only the start route does, with the t
   assert.equal(s.started.length, 1);
 });
 
+test('two tiers picked at once leave the bead with the last one only, and a start waits for them', async () => {
+  const s = await served();
+  const order: string[] = [];
+  const update = s.ctx.beads.update;
+  // As bd does it: a write takes a while.
+  s.ctx.beads.update = async (...a) => {
+    await new Promise((r) => setTimeout(r, 30));
+    await update(...a);
+    order.push('saved');
+  };
+  s.runs.start = async (...a: unknown[]) => void (s.started.push(a), order.push('started'));
+  const [, , start] = await Promise.all([
+    s.ask('PUT', `${ID}/review/tier`, { tier: 'standard' }),
+    s.ask('PUT', `${ID}/review/tier`, { tier: 'deep' }),
+    s.ask('POST', `${ID}/review/start`, { tier: 'deep' }),
+  ]);
+  assert.equal(start.code, 200);
+  assert.deepEqual(s.started.map((a) => a.slice(0, 2)), [[ID, 'deep']]);
+  assert.deepEqual(order, ['saved', 'saved', 'started']);
+  assert.deepEqual((await s.ctx.beads.show(ID)).labels.filter((l) => l.startsWith('review:')), ['review:deep']);
+});
+
 test('AT-1 nothing else in the app, the hooks or the session host starts a review', () => {
   const root = resolve(import.meta.dirname, '..');
   const callers = ['src', 'electron'].flatMap((d) => readdirSync(join(root, d), { recursive: true, encoding: 'utf8' }).map((f) => join(d, f).split('\\').join('/')))
@@ -86,12 +108,12 @@ test('AT-6 sending a review types one line of ours into the idle session, and no
 
 test('AT-6 a session that cannot take the line gets nothing, and the engineer is told why', async () => {
   const none = await reviewed();
-  await assert.rejects(none.send(), /no session works on this bead/);
+  await assert.rejects(none.send(), /No session works on this bead/);
 
   const busy = await reviewed();
   const b = busy.t.session(ID);
   markPrompt(busy.t.trackerDir, b.sessionId, new Date(busy.t.w.now));
-  await assert.rejects(busy.send(), /Not sent: the session is at work/);
+  await assert.rejects(busy.send(), /Not sent\. The session is at work/);
   assert.deepEqual(typed(b), []);
 
   const asks = await reviewed();
@@ -99,15 +121,15 @@ test('AT-6 a session that cannot take the line gets nothing, and the engineer is
   markDialog(asks.t.trackerDir, a.sessionId, new Date(asks.t.w.now));
   a.pty.show(' ❯ 1. Yes\r\n   2. No\r\n\r\n Esc to cancel');
   asks.t.w.now += 10 * S;
-  await assert.rejects(asks.send(), /Not sent: the session/);
+  await assert.rejects(asks.send(), /Not sent\. The session/);
   assert.deepEqual(typed(a), []);
 });
 
 test('AT-6 only the review on screen is sent', async () => {
   const s = await served({ plan: { bugs: { answer: { findings: [finding()] } } } });
-  assert.match((await s.ask('POST', `${ID}/review/send`, { run: 'x' })).body.error!, /Look at the new one first/);
+  assert.match((await s.ask('POST', `${ID}/review/send`, { run: 'x' })).body.error!, /Look at that one first/);
   await s.review();
   const { run } = readResult(s.tracker, ID)!;
-  assert.match((await s.ask('POST', `${ID}/review/send`, { run: 'x' })).body.error!, /Look at the new one first/);
-  assert.match((await s.ask('POST', `${ID}/review/send`, { run })).body.error!, /no session works on this bead/);
+  assert.match((await s.ask('POST', `${ID}/review/send`, { run: 'x' })).body.error!, /Look at that one first/);
+  assert.match((await s.ask('POST', `${ID}/review/send`, { run })).body.error!, /No session works on this bead/);
 });

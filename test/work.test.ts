@@ -21,9 +21,9 @@ import { tmpDir } from './fixtures/tmp.ts';
 
 test('a missing tool prints its hint exactly once', () => {
   const hint = 'Install claude and make sure it is on PATH';
-  assert.equal(errorMessage(new ToolMissingError('claude', hint)), `claude not found — ${hint}`);
+  assert.equal(errorMessage(new ToolMissingError('claude', hint)), `claude was not found. ${hint}`);
   const old = new ToolMissingError('bd', 'Upgrade bd to 2.0.0 or newer', 'bd 1.0.0 is older than the required minimum 2.0.0');
-  assert.equal(errorMessage(old), 'bd 1.0.0 is older than the required minimum 2.0.0 — Upgrade bd to 2.0.0 or newer');
+  assert.equal(errorMessage(old), 'bd 1.0.0 is older than the required minimum 2.0.0. Upgrade bd to 2.0.0 or newer');
   assert.equal(errorMessage(new Error('plain')), 'plain');
 });
 
@@ -207,7 +207,7 @@ test('work passes each existing context folder as --add-dir, before the plan pro
     const docs = join(t.ws, 'docs');
     const lib = join(t.ws, 'lib');
     assert.deepEqual(plain.args, ['--session-id', plain.sessionId, '--model', 'opus', '--effort', 'high', '--add-dir', docs, '--add-dir', lib, ...t.plugin, '--name', 'sub-a1 title sub-a1']);
-    assert.deepEqual(t.err, ['warning: context folders not found, skipped: gone, old']);
+    assert.deepEqual(t.err, ['warning: Context folders not found, left out: gone, old']);
 
     await work(['sub-a1', '--specify', '--json'], t.ctx);
     const spec = JSON.parse(t.out.pop()!);
@@ -292,7 +292,7 @@ test('work under the session host adds the message bridge with --mcp-config, run
     rmSync(bridge);
     await work(['sub-a1', '--json'], t.ctx);
     assert.ok(!JSON.parse(t.out.pop()!).args.includes('--mcp-config'));
-    assert.deepEqual(t.err, [`warning: ${bridge} not found; messages between sessions are off`]);
+    assert.deepEqual(t.err, [`warning: ${bridge} was not found. Messages between sessions are off.`]);
 
     // No plugin loaded: no bridge either.
     t.err.length = 0;
@@ -310,7 +310,7 @@ test('work warns once and passes no flag when its own folder has no .claude-plug
   try {
     assert.equal(await work(['sub-a1', '--json'], t.ctx), 0);
     assert.ok(!JSON.parse(t.out.pop()!).args.includes('--plugin-dir'));
-    assert.deepEqual(t.err, [`warning: ${t.app} has no .claude-plugin folder; the plugin is not loaded`]);
+    assert.deepEqual(t.err, [`warning: ${t.app} has no .claude-plugin folder. The plugin is not loaded.`]);
   } finally {
     t.done();
   }
@@ -349,7 +349,7 @@ test('work warns once and carries on when STRAND_PLUGIN_DIR is missing or has no
       t.ctx.env.STRAND_PLUGIN_DIR = dir;
       assert.equal(await work(['sub-a1', '--json'], t.ctx), 0);
       assert.ok(!JSON.parse(t.out.pop()!).args.includes('--plugin-dir'), dir);
-      assert.deepEqual(t.err, [`warning: STRAND_PLUGIN_DIR ${dir} has no .claude-plugin folder; the plugin is not loaded`]);
+      assert.deepEqual(t.err, [`warning: STRAND_PLUGIN_DIR ${dir} has no .claude-plugin folder. The plugin is not loaded.`]);
     }
   } finally {
     t.done();
@@ -365,7 +365,7 @@ test('work ignores a relative STRAND_PLUGIN_DIR: it would resolve against the be
       t.ctx.env.STRAND_PLUGIN_DIR = dir;
       assert.equal(await work(['sub-a1', '--json'], t.ctx), 0);
       assert.ok(!JSON.parse(t.out.pop()!).args.includes('--plugin-dir'), dir);
-      assert.deepEqual(t.err, [`warning: STRAND_PLUGIN_DIR ${dir} is not an absolute path; the plugin is not loaded`]);
+      assert.deepEqual(t.err, [`warning: STRAND_PLUGIN_DIR ${dir} is not a full path. The plugin is not loaded.`]);
     }
   } finally {
     t.done();
@@ -464,7 +464,7 @@ test('work takes model and effort only from the config: no option or env reaches
 test('work refuses --specify with --resume', async () => {
   const t = workCtx([bead('sub-a1', { status: 'in_progress' })]);
   try {
-    await assert.rejects(work(['sub-a1', '--specify', '--resume', SID_A], t.ctx), /^Error: use --specify or --resume, not both$/);
+    await assert.rejects(work(['sub-a1', '--specify', '--resume', SID_A], t.ctx), /^Error: Use --specify or --resume, not both\.$/);
     assert.deepEqual(t.calls, []);
   } finally {
     t.done();
@@ -496,11 +496,11 @@ test('work --session-id refuses a malformed id, an id already in the index, and 
   const t = workCtx([bead('sub-a1'), bead('sub-b2')]);
   try {
     for (const bad of ['../x', '-' + 'a'.repeat(35), SID_B.toUpperCase(), `${SID_B}x`, '']) {
-      await assert.rejects(work(['sub-a1', `--session-id=${bad}`], t.ctx), new RegExp(`^Error: invalid session id`), bad);
+      await assert.rejects(work(['sub-a1', `--session-id=${bad}`], t.ctx), /^Error: .*is not a session id\./, bad);
     }
     recordStart(join(t.ws, 'tracker'), { sessionId: SID_B, beadId: 'sub-b2' });
-    await assert.rejects(work(['sub-a1', '--session-id', SID_B], t.ctx), new RegExp(`^Error: session ${SID_B} already exists$`));
-    await assert.rejects(work(['sub-a1', '--session-id', SID_A, '--resume', SID_A], t.ctx), /^Error: use --session-id or --resume, not both$/);
+    await assert.rejects(work(['sub-a1', '--session-id', SID_B], t.ctx), new RegExp(`^Error: Session ${SID_B} exists already\\.`));
+    await assert.rejects(work(['sub-a1', '--session-id', SID_A, '--resume', SID_A], t.ctx), /^Error: Use --session-id or --resume, not both\.$/);
     assert.ok(!t.calls.some((c) => c.startsWith('claim') || c.startsWith('comment')));
   } finally {
     t.done();
@@ -511,12 +511,12 @@ test('work --resume refuses a malformed id and a session of another bead, before
   const t = workCtx([bead('sub-a1'), bead('sub-b2')]);
   try {
     recordStart(join(t.ws, 'tracker'), { sessionId: SID_A, beadId: 'sub-b2' });
-    await assert.rejects(work(['sub-a1', '--resume', '../x'], t.ctx), /^Error: session \.\.\/x is not a session of bead sub-a1$/);
+    await assert.rejects(work(['sub-a1', '--resume', '../x'], t.ctx), /^Error: Session \.\.\/x is not one of bead sub-a1\.$/);
     // A leading dash passes a loose 36-character check, so it must be refused even when recorded.
     const dashed = '-' + 'a'.repeat(35);
     recordStart(join(t.ws, 'tracker'), { sessionId: dashed, beadId: 'sub-a1' });
-    await assert.rejects(work(['sub-a1', `--resume=${dashed}`], t.ctx), new RegExp(`^Error: session ${dashed} is not a session of bead sub-a1$`));
-    await assert.rejects(work(['sub-a1', '--resume', SID_A], t.ctx), new RegExp(`^Error: session ${SID_A} is not a session of bead sub-a1$`));
+    await assert.rejects(work(['sub-a1', `--resume=${dashed}`], t.ctx), new RegExp(`^Error: Session ${dashed} is not one of bead sub-a1\\.$`));
+    await assert.rejects(work(['sub-a1', '--resume', SID_A], t.ctx), new RegExp(`^Error: Session ${SID_A} is not one of bead sub-a1\\.$`));
     assert.ok(!t.calls.some((c) => c.startsWith('claim') || c.startsWith('comment')));
   } finally {
     t.done();
@@ -527,7 +527,7 @@ test('work on a build bead at a WIP limit warns in warn mode', async () => {
   const t = workCtx([bead('sub-a1', { status: 'in_progress', notes: APPROVED }), bead('sub-r1', IN_REVIEW)], { wip: { build: 3, review: 1, mode: 'warn' } });
   try {
     assert.equal(await work(['sub-a1'], t.ctx), 0);
-    assert.equal(t.out[0], 'warning: Review is at its WIP limit (1/1)');
+    assert.equal(t.out[0], 'warning: Review is at its WIP limit (1/1).');
   } finally {
     t.done();
   }
@@ -536,7 +536,7 @@ test('work on a build bead at a WIP limit warns in warn mode', async () => {
 test('work on a build bead at a WIP limit throws in refuse mode and starts nothing', async () => {
   const t = workCtx([bead('sub-a1', { status: 'in_progress', notes: APPROVED }), bead('sub-r1', IN_REVIEW)], { wip: { build: 3, review: 1, mode: 'refuse' } });
   try {
-    await assert.rejects(work(['sub-a1'], t.ctx), /^Error: Review is at its WIP limit \(1\/1\)$/);
+    await assert.rejects(work(['sub-a1'], t.ctx), /^Error: Review is at its WIP limit \(1\/1\)\.$/);
     assert.deepEqual(t.calls, ['listAll']);
   } finally {
     t.done();
@@ -546,9 +546,9 @@ test('work on a build bead at a WIP limit throws in refuse mode and starts nothi
 test('work refuses a closed, unknown or repo-less bead', async () => {
   const t = workCtx([bead('sub-c1', { status: 'closed' }), bead('sub-n1', { labels: [] })]);
   try {
-    await assert.rejects(work(['sub-c1'], t.ctx), /bead sub-c1 is closed/);
-    await assert.rejects(work(['sub-zz'], t.ctx), /bead sub-zz not found/);
-    await assert.rejects(work(['sub-n1'], t.ctx), /bead sub-n1 has no repo: label/);
+    await assert.rejects(work(['sub-c1'], t.ctx), /Bead sub-c1 is closed/);
+    await assert.rejects(work(['sub-zz'], t.ctx), /Bead sub-zz was not found/);
+    await assert.rejects(work(['sub-n1'], t.ctx), /Bead sub-n1 has no repo\. Choose one in its Edit form first\./);
     assert.deepEqual(t.calls.filter((c) => c !== 'listAll'), []);
   } finally {
     t.done();
@@ -630,7 +630,7 @@ test('a worktree that cannot be made leaves the bead unclaimed and the index emp
 test('strand worktree is refused in GitButler mode, and moves a GitButler bead over in worktree mode', async () => {
   const t = gitCtx([bead('sub-b2', { labels: ['repo:svc', 'branch:me/but'] })], 'gitbutler');
   git(join(t.ws, 'svc'), 'branch', 'me/but');
-  await assert.rejects(worktree(['sub-b2'], t.ctx), /Choose Git worktrees under Branches in Settings/);
+  await assert.rejects(worktree(['sub-b2'], t.ctx), /Choose Git worktrees under Settings > Git and pull requests first/);
   t.ctx.config.branches = 'worktree';
   assert.equal(await worktree(['sub-b2'], t.ctx), 0);
   assert.equal(t.out.at(-1), join(t.ws, 'wt', 'sub-b2'));

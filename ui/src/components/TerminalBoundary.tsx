@@ -21,7 +21,7 @@ export class TerminalBoundary extends Component<P, S> {
     if (!this.state.failed) return this.props.children;
     return (
       <>
-        <Notice kind="error" action={<Button type="button" size="xs" variant="outline" onClick={() => location.reload()}>Reload</Button>}>Could not load the terminal. Reload the page.</Notice>
+        <Notice kind="error" action={<Button type="button" size="xs" variant="outline" onClick={() => location.reload()}>Reload</Button>}>The terminal could not be loaded. Reload the page.</Notice>
         {this.props.command && <CopyCommand command={this.props.command} />}
       </>
     );

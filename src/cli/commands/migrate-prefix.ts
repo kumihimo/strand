@@ -5,11 +5,12 @@ import { applyPrefixMigration, planPrefixMigration, PrefixMigrationError } from 
 import type { PrefixPlan } from '../../core/migrate-prefix.ts';
 import { loadSnapshot } from '../../core/snapshot.ts';
 import type { Ctx } from '../ctx.ts';
+import { sentence } from '../../core/names.ts';
 
 const USAGE = 'usage: strand migrate-prefix <old> <new> [--apply] [--json]';
 
 const KINDS = [
-  ['artefacts', 'artefacts folders'],
+  ['artefacts', 'Artefacts folders'],
   ['session', 'session entries'],
   ['binding', 'bindings'],
   ['handover', 'handovers'],
@@ -63,7 +64,7 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   }
   const snapshot = await loadSnapshot(ctx.beads);
   const left = [...snapshot.ids].filter((id) => id.startsWith(`${plan.from}-`)).length;
-  const notRenamed = `bd still holds ${beadsWord(left)} named ${plan.from}-: run bd -C "${tracker}" rename-prefix ${plan.to}- first`;
+  const notRenamed = `bd still holds ${beadsWord(left)} named ${plan.from}-. Run bd -C "${tracker}" rename-prefix ${plan.to}- first.`;
 
   if (!values.apply) {
     if (values.json) {
@@ -74,7 +75,7 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
     ctx.out(`Prefix: ${plan.from}- -> ${plan.to}-`);
     for (const l of planLines(plan)) ctx.out(l);
     if (left > 0) ctx.out(notRenamed);
-    ctx.out('Dry run: nothing changed. Rerun with --apply to make these changes.');
+    ctx.out('Dry run. Nothing was changed. Rerun with --apply to make these changes.');
     return 0;
   }
 
@@ -99,7 +100,7 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
     ctx.out(`Prefix: ${plan.from}- -> ${plan.to}-`);
     for (const l of planLines(plan)) ctx.out(l);
     ctx.out(`Applied ${applied} of ${plan.items.length}.`);
-    if (failure) ctx.out(`Stopped: ${failure}. Rerun strand migrate-prefix ${plan.from} ${plan.to} --apply to finish.`);
+    if (failure) ctx.out(`Stopped. ${sentence(failure)} Rerun strand migrate-prefix ${plan.from} ${plan.to} --apply to finish.`);
     if (plan.conflicts.length > 0) ctx.out('Move or merge each conflicting folder or file by hand, then rerun.');
     if (moved && existsSync(path.join(tracker, '.git'))) {
       ctx.out(`Commit the renamed artefacts folders in the tracker: git -C "${tracker}" add -A artefacts, then git -C "${tracker}" commit.`);

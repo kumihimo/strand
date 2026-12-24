@@ -243,10 +243,10 @@ test('what is not in the picture is said in words', () => {
 test('AT-7 the name of a bead says what the picture shows', () => {
   const v = visibleTree(tree('a b !x', 'a>b x>b b~x'), DEFAULT_VIEW);
   const name = (id: string, pale = false) => beadName(v.nodes.find((n) => n.card.id === id)!, v, pale);
-  assert.equal(name('b'), 'b Title of b, task, Backlog. Waits for a, x. Related to x. Under e.');
-  assert.equal(name('x', true), 'x Title of x, task, Backlog, outside the epic. Holds up b. Related to b. Does not match the filters.');
-  assert.equal(name('e'), 'e Title of e, epic, open.');
-  assert.equal(beadName(v.nodes[1]!, v, false, true), 'a Title of a, task, Backlog. Holds up b. Under e. In a cycle.');
+  assert.equal(name('b'), 'b Title of b, Task, Backlog. Waits for a, x. Related to x. Under e.');
+  assert.equal(name('x', true), 'x Title of x, Task, Backlog, Outside the epic. Holds up b. Related to b. Does not match the filters.');
+  assert.equal(name('e'), 'e Title of e, Epic, Open.');
+  assert.equal(beadName(v.nodes[1]!, v, false, true), 'a Title of a, Task, Backlog. Holds up b. Under e. In a cycle.');
   const sub = (all: number, rest: number) => underText({ under: { all, rest } });
   assert.deepEqual([sub(3, 3), sub(3, 1), sub(3, 0), sub(0, 0)], ['3 under it', '1 more under it', undefined, '0 under it']);
 });

@@ -31,7 +31,7 @@ test('resumeOptions keeps the order and marks a session with no end', () => {
 test('releaseQuestion says so when a session looks live elsewhere', () => {
   const s = { endedAt: '2026-12-07T11:00:00.000Z' };
   assert.doesNotMatch(releaseQuestion([s]).text, /outside the cockpit/);
-  assert.match(releaseQuestion([s, {}]).text, /still be running outside the cockpit/);
+  assert.match(releaseQuestion([s, {}]).text, /may still run outside the cockpit/);
 });
 
 test('sessionRows: a chat row carries its scope, and its epic\'s title when a card has it', () => {

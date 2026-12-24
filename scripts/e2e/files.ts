@@ -179,13 +179,13 @@ async function main(): Promise<void> {
     await item(page, 'item2.ts').waitFor({ timeout: 20_000 });
     const long = `${'a-long-name-'.repeat(12)}.md`;
     const want = [
-      '1 __proto__ [open]', '2 constructor.ts, added, 3 added, 0 removed',
-      '1 data [open]', '2 huge.ts, added, too large, 4000 added, 0 removed',
-      '1 docs [open]', '2 with space [open]', '3 "quoted" שלום.md, added, 1 added, 0 removed', `2 ${long}, added, 1 added, 0 removed`,
-      '1 lib [open]', '2 inner.ts, added, 5 added, 0 removed',
-      '1 src [open]', '2 core [open]', '3 gone.ts, deleted, 0 added, 12 removed', '3 new-name.ts, renamed from src/core/old-name.ts, 0 added, 0 removed',
-      '2 ui [open]', '3 item2.ts, added, 80 added, 0 removed', '3 item10.ts, modified, 40 added, 40 removed', '3 logo.png, added, binary',
-      '1 lib, deleted, 0 added, 1 removed',
+      '1 __proto__ [open]', '2 constructor.ts, Added, 3 added, 0 removed',
+      '1 data [open]', '2 huge.ts, Added, Too large, 4000 added, 0 removed',
+      '1 docs [open]', '2 with space [open]', '3 "quoted" שלום.md, Added, 1 added, 0 removed', `2 ${long}, Added, 1 added, 0 removed`,
+      '1 lib [open]', '2 inner.ts, Added, 5 added, 0 removed',
+      '1 src [open]', '2 core [open]', '3 gone.ts, Deleted, 0 added, 12 removed', '3 new-name.ts, Renamed from src/core/old-name.ts, 0 added, 0 removed',
+      '2 ui [open]', '3 item2.ts, Added, 80 added, 0 removed', '3 item10.ts, Modified, 40 added, 40 removed', '3 logo.png, Added, Binary',
+      '1 lib, Deleted, 0 added, 1 removed',
     ];
     const got = await rows(page);
     if (got.join('\n') !== want.join('\n')) fail(`the tree reads\n${got.join('\n')}`);
@@ -193,7 +193,7 @@ async function main(): Promise<void> {
     if (await page.locator('[data-diff-file]').count()) fail('the Diff tab was drawn before it was asked for');
     await shot(page, 'tree');
     await item(page, 'src').click();
-    if ((await rows(page)).slice(-2).join('|') !== '1 src [folded]|1 lib, deleted, 0 added, 1 removed') fail(`folding src gives ${(await rows(page)).slice(-2).join('|')}`);
+    if ((await rows(page)).slice(-2).join('|') !== '1 src [folded]|1 lib, Deleted, 0 added, 1 removed') fail(`folding src gives ${(await rows(page)).slice(-2).join('|')}`);
     await item(page, 'src').click();
     if ((await rows(page)).join() !== want.join()) fail('unfolding src does not bring its rows back');
     console.log(`AT-3, AT-4, AT-8: ${want.length} rows with status and counts, folders open, one folds and unfolds, no code; read once: ${reads.length === 1}`);
@@ -202,7 +202,7 @@ async function main(): Promise<void> {
     const focus = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent);
     if ((await tree(page).locator('[tabindex="0"]').count()) !== 1) fail('the tree has more than one tab stop');
     await item(page, 'src').focus();
-    const walk: [string, string][] = [['ArrowRight', 'core'], ['ArrowDown', 'gone.ts'], ['ArrowLeft', 'core'], ['End', 'lib, deleted'], ['Home', '__proto__'], ['s', 'src'], ['ArrowUp', 'inner.ts']];
+    const walk: [string, string][] = [['ArrowRight', 'core'], ['ArrowDown', 'gone.ts'], ['ArrowLeft', 'core'], ['End', 'lib, Deleted'], ['Home', '__proto__'], ['s', 'src'], ['ArrowUp', 'inner.ts']];
     for (const [key, to] of walk) {
       await page.keyboard.press(key);
       if (!(await focus())?.startsWith(to)) fail(`${key} goes to ${await focus()}, not ${to}`);
@@ -275,7 +275,7 @@ async function main(): Promise<void> {
     await page.locator('[data-diff-file="src/orders.ts"]').waitFor({ timeout: 20_000 });
     if ((await files(page)).length !== 4 || (await openFiles(page)).length || (await codes(page))) fail(`the diff starts with ${(await openFiles(page)).join() || 'code'} open`);
     const heads = (await page.locator('[data-diff-file] h4').evaluateAll((all) => all.map((h) => h.parentElement!.innerText.replace(/\s+/g, ' ').trim()))).join('|');
-    if (!heads.includes('src/orders.ts modified +7 7 added −3 3 removed') || !heads.includes('docs/pages.png added binary')) fail(`the closed files read ${heads}`);
+    if (!heads.includes('src/orders.ts Modified +7 7 added −3 3 removed') || !heads.includes('docs/pages.png Added Binary')) fail(`the closed files read ${heads}`);
     await button(page, 'Expand all').click();
     await drawn(page, 'src/orders.ts');
     if ((await openFiles(page)).length !== 2) fail(`Expand all opens ${(await openFiles(page)).join()}`);
@@ -461,7 +461,7 @@ async function main(): Promise<void> {
     await openBead(page, kinds);
     await openBead(page, build);
     await tab(page, 'Diff').click();
-    if (!(await tab(page, 'Session').getByText('needs you').isVisible())) fail('the Session tab does not say that Claude waits');
+    if (!(await tab(page, 'Session').getByText('Needs you').isVisible())) fail('the Session tab does not say that Claude waits');
     await shot(page, 'needs-you');
     await page.unroute(`**/api/beads/${build}`);
     await openBead(page, kinds);

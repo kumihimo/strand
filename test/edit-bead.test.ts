@@ -116,7 +116,7 @@ test('a closed bead throws and writes nothing', async () => {
   const f = fake(row({ status: 'closed' }));
   const x = ctxFor(f);
   try {
-    await assert.rejects(editBead(x.c, 't-1', { title: 'New' }, { version: f.ver() }), /^Error: bead t-1 is closed$/);
+    await assert.rejects(editBead(x.c, 't-1', { title: 'New' }, { version: f.ver() }), /^ActionError: Bead t-1 is closed\./);
     assert.deepEqual(f.writes(), []);
   } finally {
     x.done();
@@ -129,11 +129,11 @@ test('after approval a spec problem in the result throws the first message and w
   const f = fake(row({ notes: APPROVED }));
   const x = ctxFor(f);
   try {
-    await assert.rejects(editBead(x.c, 't-1', { title: 'x'.repeat(61) }, { version: f.ver() }), /^Error: title is over 60 characters$/);
-    await assert.rejects(editBead(x.c, 't-1', { description: 'just a note' }, { version: f.ver() }), /^Error: description must open/);
-    await assert.rejects(editBead(x.c, 't-1', { acceptance: '- [ ] no check here' }, { version: f.ver() }), /^Error: 1 acceptance line is not in the form/);
-    await assert.rejects(editBead(x.c, 't-1', { acceptance: '' }, { version: f.ver() }), /^Error: needs at least one acceptance criterion$/);
-    await assert.rejects(editBead(x.c, 't-1', { acceptance: 'It should be fast' }, { version: f.ver() }), /^Error: criterion must start "- \[ \] ": It should be fast$/);
+    await assert.rejects(editBead(x.c, 't-1', { title: 'x'.repeat(61) }, { version: f.ver() }), /^ActionError: The title is over 60 characters\./);
+    await assert.rejects(editBead(x.c, 't-1', { description: 'just a note' }, { version: f.ver() }), /^ActionError: Write the story in this form/);
+    await assert.rejects(editBead(x.c, 't-1', { acceptance: '- [ ] no check here' }, { version: f.ver() }), /^ActionError: Write 1 criterion in this form/);
+    await assert.rejects(editBead(x.c, 't-1', { acceptance: '' }, { version: f.ver() }), /^ActionError: Add at least one criterion: - \[ \] <text> \(check: <command>\)$/);
+    await assert.rejects(editBead(x.c, 't-1', { acceptance: 'It should be fast' }, { version: f.ver() }), /^ActionError: Start each criterion with "- \[ \] "\. This line does not: It should be fast$/);
     assert.deepEqual(f.writes(), []);
   } finally {
     x.done();
@@ -144,7 +144,7 @@ test('before approval only the title and parent rules apply, and the acceptance 
   const f = fake(row({ description: '' }));
   const x = ctxFor(f);
   try {
-    await assert.rejects(editBead(x.c, 't-1', { title: 'x'.repeat(61) }, { version: f.ver() }), /^Error: title is over 60 characters$/);
+    await assert.rejects(editBead(x.c, 't-1', { title: 'x'.repeat(61) }, { version: f.ver() }), /^ActionError: The title is over 60 characters\./);
     const typed = 'Notes first\n- [ ] One (check: a)\n- [ ] no check yet\nit should be fast';
     const r = await editBead(x.c, 't-1', { description: 'just a note', acceptance: typed }, { version: f.ver() });
     assert.deepEqual(r.changed, ['description', 'acceptance']);
@@ -181,10 +181,10 @@ test('repos: an unknown name, context without a primary, and a primary change wi
   const x = ctxFor(f);
   const known = ['app', 'docs', 'lib'];
   try {
-    await assert.rejects(editBead(x.c, 't-1', { repo: 'app', context: ['nope'] }, { version: f.ver(), known }), /^Error: unknown repo nope$/);
-    await assert.rejects(editBead(x.c, 't-1', { repo: '', context: ['docs'] }, { version: f.ver(), known }), /^Error: a bead with context folders needs a primary repo$/);
-    await assert.rejects(editBead(x.c, 't-1', { repo: 'lib' }, { version: f.ver(), known }), /^Error: bead t-1 has a branch in app$/);
-    await assert.rejects(editBead(x.c, 't-1', { repo: '../x' }, { version: f.ver(), known }), /^Error: invalid repo name \.\.\/x$/);
+    await assert.rejects(editBead(x.c, 't-1', { repo: 'app', context: ['nope'] }, { version: f.ver(), known }), /^ActionError: There is no repo folder nope in the workspace\./);
+    await assert.rejects(editBead(x.c, 't-1', { repo: '', context: ['docs'] }, { version: f.ver(), known }), /^ActionError: Choose a primary repo too\. A bead with context folders needs one\.$/);
+    await assert.rejects(editBead(x.c, 't-1', { repo: 'lib' }, { version: f.ver(), known }), /^ActionError: This bead has a branch in app, so its primary repo cannot change\.$/);
+    await assert.rejects(editBead(x.c, 't-1', { repo: '../x' }, { version: f.ver(), known }), /^ActionError: \.\.\/x is not the name of a repo folder\.$/);
     assert.deepEqual(f.writes(), []);
     // Context folders may change after approval and with a branch.
     const r = await editBead(x.c, 't-1', { context: ['docs'] }, { version: f.ver(), known });
@@ -200,7 +200,7 @@ test('repos: a bead whose folders have gone can change its context and its prima
   const x = ctxFor(f);
   const known = ['app', 'docs'];
   try {
-    await assert.rejects(editBead(x.c, 't-1', { context: ['old', 'nope'] }, { version: f.ver(), known }), /^Error: unknown repo nope$/);
+    await assert.rejects(editBead(x.c, 't-1', { context: ['old', 'nope'] }, { version: f.ver(), known }), /^ActionError: There is no repo folder nope in the workspace\./);
     const ctx = await editBead(x.c, 't-1', { context: ['old', 'docs'] }, { version: f.ver(), known });
     assert.deepEqual(ctx.changed, ['repos']);
     const moved = await editBead(x.c, 't-1', { repo: 'app', context: ['docs'] }, { version: f.ver(), known });
@@ -220,7 +220,7 @@ test('repos: an approved bead whose spec breaks a rule can still change only its
     // The spec rules judge the spec fields only: a title edit is not held back by an older description.
     const t = await editBead(x.c, 't-1', { title: 'Other' }, { version: f.ver() });
     assert.deepEqual(t.changed, ['title']);
-    await assert.rejects(editBead(x.c, 't-1', { description: 'still no story' }, { version: f.ver() }), /^Error: description must open/);
+    await assert.rejects(editBead(x.c, 't-1', { description: 'still no story' }, { version: f.ver() }), /^ActionError: Write the story in this form/);
   } finally {
     x.done();
   }
@@ -264,10 +264,10 @@ test('bad field values are refused before any write', async () => {
   const f = fake(row());
   const x = ctxFor(f);
   try {
-    await assert.rejects(editBead(x.c, 't-1', { priority: 9 }, { version: f.ver() }), /^Error: invalid priority/);
-    await assert.rejects(editBead(x.c, 't-1', { type: '-t' }, { version: f.ver() }), /^Error: invalid type/);
-    await assert.rejects(editBead(x.c, 't-1', { parent: '--x' }, { version: f.ver() }), /^Error: invalid parent/);
-    await assert.rejects(editBead(x.c, 't-1', { title: '  ' }, { version: f.ver() }), /^Error: title is required/);
+    await assert.rejects(editBead(x.c, 't-1', { priority: 9 }, { version: f.ver() }), /^ActionError: The priority is a number from 0 to 4/);
+    await assert.rejects(editBead(x.c, 't-1', { type: '-t' }, { version: f.ver() }), /^ActionError: -t is not a type of bead\./);
+    await assert.rejects(editBead(x.c, 't-1', { parent: '--x' }, { version: f.ver() }), /^ActionError: --x is not a bead id\./);
+    await assert.rejects(editBead(x.c, 't-1', { title: '  ' }, { version: f.ver() }), /^ActionError: Give it a title\./);
     assert.deepEqual(f.writes(), []);
   } finally {
     x.done();
@@ -400,8 +400,8 @@ test('after approval a mistyped criterion line is refused, not dropped; a blank 
   const f = fake(row({ notes: APPROVED }));
   const x = ctxFor(f);
   try {
-    await assert.rejects(editBead(x.c, 't-1', { acceptance: '- [ ] One (check: a)\n- [] typo (check: b)' }, { version: f.ver() }), /^Error: criterion must start "- \[ \] ": - \[\] typo \(check: b\)$/);
-    await assert.rejects(editBead(x.c, 't-1', { acceptance: '- [ ] One (check: a)\n1. Totals match (check: a)' }, { version: f.ver() }), /^Error: criterion must start "- \[ \] ": 1\. Totals match/);
+    await assert.rejects(editBead(x.c, 't-1', { acceptance: '- [ ] One (check: a)\n- [] typo (check: b)' }, { version: f.ver() }), /^ActionError: Start each criterion with "- \[ \] "\. This line does not: - \[\] typo \(check: b\)$/);
+    await assert.rejects(editBead(x.c, 't-1', { acceptance: '- [ ] One (check: a)\n1. Totals match (check: a)' }, { version: f.ver() }), /^ActionError: Start each criterion with "- \[ \] "\. This line does not: 1\. Totals match/);
     assert.deepEqual(f.writes(), []);
     const r = await editBead(x.c, 't-1', { acceptance: '- [ ] One (check: a)\n\n- [ ] Two (check: b)\n   \n- [ ] Three (check: c)' }, { version: f.ver() });
     assert.deepEqual(r.changed, ['acceptance']);
@@ -414,7 +414,7 @@ test('after approval a mistyped line is refused for a chore too', async () => {
   const f = fake(row({ issue_type: 'chore', notes: APPROVED }));
   const x = ctxFor(f);
   try {
-    await assert.rejects(editBead(x.c, 't-1', { acceptance: '- [] typo' }, { version: f.ver() }), /^Error: criterion must start/);
+    await assert.rejects(editBead(x.c, 't-1', { acceptance: '- [] typo' }, { version: f.ver() }), /^ActionError: Start each criterion with/);
     assert.deepEqual(f.writes(), []);
   } finally {
     x.done();
@@ -430,7 +430,7 @@ test('bindings are told straight after the update; a failing note returns a warn
   try {
     writeBinding(x.trackerDir, 'a', { bead: 't-1' });
     const r = await editBead(x.c, 't-1', { acceptance: '- [ ] One (check: a)\n- [ ] Three (check: c)' }, { version: f.ver(), now: NOW });
-    assert.equal(r.warning, 'Saved. The criteria baseline or the comment was not recorded: disk full');
+    assert.equal(r.warning, 'Saved. The change of the criteria was not noted, so the session may ask about it. Disk full.');
     assert.equal(r.rebaselined, false);
     assert.deepEqual(r.changed, ['acceptance']);
     assert.equal(readBinding(x.trackerDir, 'a').specEditedAt, '2026-11-23T10:00:00.000Z');
@@ -448,7 +448,7 @@ test('a binding that cannot be written after the update returns a warning, and t
     // A folder where the temp file goes makes the binding write fail.
     mkdirSync(join(x.trackerDir, '.strand', 'bindings', `a.json.${process.pid}.tmp`));
     const r = await editBead(x.c, 't-1', { acceptance: '- [ ] One (check: a)\n- [ ] Three (check: c)' }, { version: f.ver() });
-    assert.match(r.warning ?? '', /^Saved\. A session bound to this bead was not told of the edit: /);
+    assert.match(r.warning ?? '', /^Saved\. A session of this bead was not told\. Tell it to read the bead again\. /);
     assert.equal(r.rebaselined, true);
     assert.deepEqual(f.writes().map((c) => c.op), ['update', 'note', 'comment']);
   } finally {
@@ -465,7 +465,7 @@ test('a failing comment after the note returns a warning, and the baseline stays
   try {
     const r = await editBead(x.c, 't-1', { acceptance: '- [ ] One (check: a)\n- [ ] Three (check: c)' }, { version: f.ver() });
     assert.equal(r.rebaselined, true);
-    assert.match(r.warning ?? '', /: locked$/);
+    assert.match(r.warning ?? '', / Locked\.$/);
   } finally {
     x.done();
   }
@@ -525,7 +525,7 @@ test('a milestone edit swaps the milestone label in the same update; an empty on
     assert.deepEqual(f.state.row.labels, ['repo:a']);
     const n = f.writes().length;
     await assert.rejects(editBead(x.c, 't-1', { milestone: 't-x' }, { version: f.ver() }), /not a milestone/);
-    await assert.rejects(editBead(x.c, 't-1', { milestone: 5 as never }, { version: f.ver() }), /invalid milestone/);
+    await assert.rejects(editBead(x.c, 't-1', { milestone: 5 as never }, { version: f.ver() }), /The milestone must be text/);
     assert.equal(f.writes().length, n);
     assert.deepEqual((await editBead(x.c, 't-1', { milestone: '' }, { version: f.ver() })).changed, [], 'no milestone to clear: no write');
   } finally {
@@ -564,9 +564,9 @@ test('AT-1 a colour edit swaps the label of an epic in the same update; empty is
     await editBead(x.c, 't-1', { colour: '' }, { version: old });
     assert.deepEqual(f.state.row.labels, ['repo:a']);
     await assert.rejects(editBead(x.c, 't-1', { colour: 'red' }, { version: old }), StaleEditError);
-    await assert.rejects(editBead(x.c, 't-1', { colour: 'mauve' as never }, { version: f.ver() }), /unknown colour mauve/);
+    await assert.rejects(editBead(x.c, 't-1', { colour: 'mauve' as never }, { version: f.ver() }), /mauve is not a colour of an epic/);
     f.state.row.issue_type = 'task';
-    await assert.rejects(editBead(x.c, 't-1', { colour: 'red' }, { version: f.ver() }), /only an epic has a colour/);
+    await assert.rejects(editBead(x.c, 't-1', { colour: 'red' }, { version: f.ver() }), /Only an epic has a colour\./);
     assert.deepEqual(f.state.row.labels, ['repo:a']);
   } finally {
     x.done();

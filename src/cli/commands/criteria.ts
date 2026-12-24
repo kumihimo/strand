@@ -8,6 +8,6 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
   const [sub, id] = positionals;
   if (sub !== 'accept' || !id || positionals.length > 2) throw new Error('usage: strand criteria accept <bead-id>');
   await acceptCriteria(ctx, id);
-  ctx.out(`criteria accepted for ${id}`);
+  ctx.out(`Criteria accepted for ${id}`);
   return 0;
 }

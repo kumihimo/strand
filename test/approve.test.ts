@@ -60,7 +60,7 @@ test('approveSpec writes the two note lines once and sets approved on every bind
     assert.equal(readBinding(x.trackerDir, 'a').approved, true);
     assert.equal(readBinding(x.trackerDir, 'b').approved, true);
     assert.equal(readBinding(x.trackerDir, 'c').approved, undefined);
-    await assert.rejects(approveSpec(x.c, 't-1', { by: 'cli' }), /bead t-1 is already approved/);
+    await assert.rejects(approveSpec(x.c, 't-1', { by: 'cli' }), /The spec of t-1 is approved already/);
     assert.equal(f.notes.length, 2);
   } finally {
     x.done();
@@ -71,9 +71,9 @@ test('approveSpec throws for a missing bead, a closed bead and an approved bead'
   const f = fake([bead('t-c', { status: 'closed' }), bead('t-a', { notes: 'plan-approved 2026-01-01T00:00:00Z' })]);
   const x = ctx(f);
   try {
-    await assert.rejects(approveSpec(x.c, 't-none', { by: 'cli' }), /bead t-none not found/);
-    await assert.rejects(approveSpec(x.c, 't-c', { by: 'cli' }), /bead t-c is closed/);
-    await assert.rejects(approveSpec(x.c, 't-a', { by: 'plan' }), /bead t-a is already approved/);
+    await assert.rejects(approveSpec(x.c, 't-none', { by: 'cli' }), /Bead t-none was not found/);
+    await assert.rejects(approveSpec(x.c, 't-c', { by: 'cli' }), /Bead t-c is closed/);
+    await assert.rejects(approveSpec(x.c, 't-a', { by: 'plan' }), /The spec of t-a is approved already/);
     assert.equal(f.notes.length, 0);
   } finally {
     x.done();
@@ -81,7 +81,6 @@ test('approveSpec throws for a missing bead, a closed bead and an approved bead'
 });
 
 test('cli and cockpit check the spec rules and list every problem', async () => {
-  const form = 'not in the form "- [ ] <text> (check: <command>)"';
   const f = fake([
     bead('t-free', { acceptance_criteria: 'It works\n- [ ] It is fast\n\n- [ ] It is safe (check: make test)' }),
     bead('t-bare', { description: 'fix it' }),
@@ -90,10 +89,10 @@ test('cli and cockpit check the spec rules and list every problem', async () => 
   ]);
   const x = ctx(f);
   try {
-    await assert.rejects(approveSpec(x.c, 't-free', { by: 'cockpit' }), (e: Error) => e.message === `2 acceptance lines are ${form}`);
+    await assert.rejects(approveSpec(x.c, 't-free', { by: 'cockpit' }), (e: Error) => e.message === 'The spec is not ready. Write 2 criteria in this form: - [ ] <text> (check: <command>)');
     await assert.rejects(
       approveSpec(x.c, 't-bare', { by: 'cli' }),
-      (e: Error) => e.message === 'description must open "As <role>, I want ..., so that ..."; needs at least one acceptance criterion',
+      (e: Error) => e.message === 'The spec is not ready. Write the story in this form: As <role>, I want ..., so that ...; Add at least one criterion: - [ ] <text> (check: <command>)',
     );
     assert.equal(f.notes.length, 0);
     await approveSpec(x.c, 't-good', { by: 'cockpit', now: NOW });
@@ -130,7 +129,7 @@ test('a full Build limit is a warning in warn mode and an error in refuse mode',
   const x2 = ctx(f2, { build: 1, mode: 'refuse' });
   try {
     const r = await approveSpec(x1.c, 't-new', { by: 'cli', now: NOW });
-    assert.equal(r.warn, 'Build is at its WIP limit (1/1)');
+    assert.equal(r.warn, 'Build is at its WIP limit (1/1).');
     assert.equal(planApprovedAt(f1.rows.get('t-new')!.notes) !== undefined, true);
     await assert.rejects(approveSpec(x2.c, 't-new', { by: 'cli' }), /Build is at its WIP limit \(1\/1\)/);
     assert.equal(f2.notes.length, 0);
@@ -214,9 +213,9 @@ test('acceptCriteria throws unless the bead is open, approved and has criteria',
   ]);
   const x = ctx(f);
   try {
-    await assert.rejects(acceptCriteria(x.c, 't-closed'), /bead t-closed is closed/);
-    await assert.rejects(acceptCriteria(x.c, 't-unapproved'), /bead t-unapproved is not approved/);
-    await assert.rejects(acceptCriteria(x.c, 't-empty'), /bead t-empty has no acceptance criteria/);
+    await assert.rejects(acceptCriteria(x.c, 't-closed'), /Bead t-closed is closed/);
+    await assert.rejects(acceptCriteria(x.c, 't-unapproved'), /The spec of t-unapproved is not approved yet/);
+    await assert.rejects(acceptCriteria(x.c, 't-empty'), /Bead t-empty has no criteria yet/);
     assert.equal(f.notes.length, 0);
     await acceptCriteria(x.c, 't-ok');
     assert.deepEqual(f.notes, [['t-ok', `criteria ${criteriaHash(CRIT)}`]]);
@@ -231,8 +230,8 @@ test('requestChanges comments and checks the note length', async () => {
   try {
     await requestChanges(x.c, 't-1', 'split the second criterion');
     assert.deepEqual(f.comments, [['t-1', 'changes requested: split the second criterion']]);
-    await assert.rejects(requestChanges(x.c, 't-1', ''), /1 to 2000/);
-    await assert.rejects(requestChanges(x.c, 't-1', 'x'.repeat(2001)), /1 to 2000/);
+    await assert.rejects(requestChanges(x.c, 't-1', ''), /at most 2000 characters/);
+    await assert.rejects(requestChanges(x.c, 't-1', 'x'.repeat(2001)), /at most 2000 characters/);
     await requestChanges(x.c, 't-1', 'x'.repeat(2000));
     assert.equal(f.comments.length, 2);
   } finally {

@@ -99,7 +99,7 @@ async function decide(input: StopInput, deps: StopDeps): Promise<HookResult> {
   if (b.dirty) {
     patchBinding(deps.trackerDir, sid, { dirty: undefined });
     return {
-      block: `Bead ${id} is in progress and files changed this turn. Check its acceptance criteria (bd show ${id}). A criterion is met only when the check it names passes: run it, then tick the line with the evidence, as '- [x] <criterion> (verified: <command> passed)', using bd update ${id} --acceptance '<full list>'. If no command can check a criterion, ask the user and write '(verified: user confirmed)'. If the bead has no criteria, ask the user whether it is done. Otherwise say which criteria remain.`,
+      block: `Bead ${id} is in progress and files changed this turn. Check its criteria (bd show ${id}). A criterion is met only when the check it names passes: run it, then tick the line with the evidence, as '- [x] <criterion> (verified: <command> passed)', using bd update ${id} --acceptance '<full list>'. If no command can check a criterion, ask the user and write '(verified: user confirmed)'. If the bead has no criteria, ask the user whether it is done. Otherwise say which criteria remain.`,
     };
   }
   return {};
@@ -135,5 +135,5 @@ async function finish(deps: StopDeps, sid: string, b: Binding, bead: ListedBead)
   }
   await deps.beads.close(id, 'All acceptance criteria verified', sid);
   release(deps.trackerDir, sid, b, id);
-  return { systemMessage: `Closed bead ${id}: every acceptance criterion is verified.` };
+  return { systemMessage: `Closed bead ${id}: every criterion is verified.` };
 }

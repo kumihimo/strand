@@ -28,7 +28,7 @@ export function remove(q: Queue, id: string): string[] {
 
 /** Move `id` to position `to` (0 is the front; past the end is last). An id not queued changes nothing. */
 export function move(q: Queue, id: string, to: number): string[] {
-  if (!Number.isInteger(to) || to < 0) throw new Error(`index must be a whole number from 0, got ${to}`);
+  if (!Number.isInteger(to) || to < 0) throw new Error(`The place must be a whole number from 0, not ${to}.`);
   if (!q.includes(id)) return [...q];
   const out = remove(q, id);
   out.splice(Math.min(to, out.length), 0, id);
@@ -43,8 +43,8 @@ export function reorder(q: Queue, ids: readonly string[]): string[] {
   const queued = new Set(q);
   const seen = new Set<string>();
   for (const id of ids) {
-    if (seen.has(id)) throw new Error(`id given more than once: ${id}`);
-    if (!queued.has(id)) throw new Error(`not queued: ${id}`);
+    if (seen.has(id)) throw new Error(`Bead ${id} is in the list twice.`);
+    if (!queued.has(id)) throw new Error(`Bead ${id} is not in the queue any more.`);
     seen.add(id);
   }
   return [...ids];

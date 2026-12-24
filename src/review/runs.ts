@@ -6,6 +6,7 @@ import type { RunTier } from '../core/review.ts';
 import { plainText } from '../core/review.ts';
 import { resolveTool } from '../core/vendor.ts';
 import { killTree } from '../host/kill.ts';
+import { sentence } from '../core/names.ts';
 
 /** Printed by a review once everything was checked and its agents start. */
 export const STARTED = 'review started';
@@ -49,7 +50,7 @@ export class ReviewRuns {
       let err = '';
       const timer = setTimeout(() => {
         child.stdin!.end();
-        reject(new Error('The review did not start in time.'));
+        reject(new Error('The review did not start in time. Start it again.'));
       }, START_MS);
       child.stdout!.setEncoding('utf8').on('data', (d: string) => {
         if (out.length < 1000) out += d;
@@ -63,13 +64,13 @@ export class ReviewRuns {
       child.once('error', (e) => {
         clearTimeout(timer);
         this.#running.delete(child);
-        reject(new Error(`The review could not be started: ${plainText(e.message, 200)}`));
+        reject(new Error(`The review did not start. ${sentence(plainText(e.message, 200))}`));
       });
       child.once('close', () => {
         clearTimeout(timer);
         this.#running.delete(child);
         const why = err.split(/\r?\n/).reverse().find((l) => l.startsWith('error: '));
-        reject(new Error(plainText(why?.slice('error: '.length) ?? 'The review ended before it started.', 300)));
+        reject(new Error(plainText(why?.slice('error: '.length) ?? 'The review ended before it began. Start it again.', 300)));
       });
     });
   }

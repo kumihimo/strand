@@ -28,6 +28,7 @@ import { useApi } from '../useApi.ts';
 import { usePoll } from '../usePoll.ts';
 import { notifyChanged, useOnChanged } from '../changes.ts';
 import { liveBeadIds } from '../lib/terminal.ts';
+import { plural } from '../../../src/core/names.ts';
 
 /** Matches the server's 15 s cache TTL. */
 const POLL_MS = 15_000;
@@ -325,7 +326,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
 
   const legend = (
     // On the one-line toolbar of a narrow page it would push Clear out of view. Each light says what it is on hover.
-    <span className={cn('inline-flex items-center gap-2.5 whitespace-nowrap text-xs text-muted-foreground', selected && '@max-3xl:hidden')} aria-label="Card light legend">
+    <span className={cn('inline-flex items-center gap-2.5 whitespace-nowrap text-xs text-muted-foreground', selected && '@max-3xl:hidden')} aria-label="What the lights mean">
       {SESSION_LEGEND.map((l) => (
         <span key={l.state} className="inline-flex items-center gap-1">
           <Dot state={l.state} />
@@ -351,7 +352,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
             const alert = note?.kind === 'alert' && note.stage === col.key ? note.text : '';
             return (
               <div key={col.key} className={`col${dropClass(col.key)}`} {...dropTarget(col.key)}>
-                <h3 className="mb-0.5 flex flex-wrap justify-between gap-x-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <h3 className="mb-0.5 flex flex-wrap justify-between gap-x-1.5 text-xs font-semibold text-muted-foreground">
                   {col.label}
                   <span className="ml-auto inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 whitespace-nowrap">
                     {hidden && <span title={`${items.length} shown, ${total - items.length} hidden by the filters`}>{items.length} of {total}</span>}
@@ -367,12 +368,12 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
                   </span>
                 </h3>
                 <div className={cn('mb-2 min-h-[15px] text-xs', col.gate ? 'text-warning' : 'text-muted-foreground')}>
-                  {col.key === 'queued' && queueState && !queueState.available ? queueState.reason ?? 'the queue is not available' : col.sub}
+                  {col.key === 'queued' && queueState && !queueState.available ? queueState.reason ?? 'The queue is not available.' : col.sub}
                 </div>
                 <div className="dropmsg mb-2 text-xs text-warning" role="status">{reason}</div>
                 {alert && <div className="dropmsg mb-2 text-xs text-destructive" role="alert">{alert}</div>}
                 {!lanes && cardsOf(col.key, items)}
-                {!lanes && data && items.length === 0 && <Nothing>{total > 0 ? 'No matches' : 'Empty'}</Nothing>}
+                {!lanes && data && items.length === 0 && <Nothing>{total > 0 ? 'No bead matches.' : 'No beads.'}</Nothing>}
               </div>
             );
           })}
@@ -385,7 +386,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
                   <FlagIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
                   {lane.milestone ? <BeadHover id={lane.milestone.id} named><span>{lane.milestone.title}</span></BeadHover> : name}
                   {due && <span className={cn('font-normal', due.overdue ? 'text-destructive' : 'text-muted-foreground')}>{due.text}</span>}
-                  <span className="font-normal text-muted-foreground">{lane.shown === 1 ? '1 bead' : `${lane.shown} beads`}</span>
+                  <span className="font-normal text-muted-foreground">{plural(lane.shown, 'bead')}</span>
                 </h4>
                 {lane.columns.map(({ stage, shown }) => (
                   <div key={stage} className={`col${dropClass(stage)}`} aria-label={`${name}: ${COLUMNS.find((c) => c.key === stage)!.label}`} {...dropTarget(stage)}>
@@ -399,7 +400,7 @@ export function Board({ selected, onError, terminals, onTerminalsChanged, onTerm
       </div>
       {!selected && (
         <section className="detail empty">
-          {data ? <p className="text-xs text-muted-foreground">{`${data.cards.length} beads. Select a card to see its spec, relations and artefacts.`}</p> : <Loading />}
+          {data ? <p className="text-xs text-muted-foreground">{`${plural(data.cards.length, 'bead')}. Select one to see it here.`}</p> : <Loading />}
         </section>
       )}
     </>

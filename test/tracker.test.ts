@@ -51,7 +51,7 @@ test('initBeads leaves a tracker with .beads alone apart from the custom types',
 test('initBeads throws with bd\'s message when bd init fails', async () => {
   const dir = tmpDir('strand-tracker-');
   try {
-    await assert.rejects(initBeads(dir, fakeBd('init')), /bd init failed: boom/);
+    await assert.rejects(initBeads(dir, fakeBd('init')), /Beads could not make the tracker\. Boom\./);
     assert.equal(existsSync(join(dir, '.beads')), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });

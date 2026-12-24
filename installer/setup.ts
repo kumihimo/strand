@@ -25,6 +25,7 @@ import {
 import { usedTracker } from '../src/core/first-run.ts';
 import { setGiteaToken } from '../src/core/secrets.ts';
 import { ensureLines, initBeads } from '../src/core/tracker.ts';
+import { sentence } from '../src/core/names.ts';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LFS_EXTS = ['gz', 'png', 'jpg', 'mp4', 'pdf', 'pptx', 'docx'];
@@ -59,7 +60,7 @@ export async function checkPrerequisites(
     opts.check ?? ((name, min) => requireTool(name, min, name === 'claude' && opts.claudePath ? { path: opts.claudePath } : {}));
   const nodeVersion = opts.nodeVersion ?? process.versions.node;
   if (Number(nodeVersion.split('.')[0]) < 24) {
-    problems.push(`node ${nodeVersion} is older than the required 24; install Node 24 or newer from https://nodejs.org`);
+    problems.push(`Node ${nodeVersion} is too old. Install Node 24 or newer from https://nodejs.org.`);
   }
   let gitOk = false;
   for (const [name, min] of MINIMUMS) {
@@ -67,12 +68,12 @@ export async function checkPrerequisites(
     try {
       const found = await check(name, min);
       if (compareVersions(found, min) < 0) {
-        problems.push(`${name}: ${found} is older than the required ${min}. Upgrade ${name} to ${min} or newer`);
+        problems.push(`${name} ${found} is too old. Upgrade it to ${min} or newer.`);
         continue;
       }
       if (name === 'git') gitOk = true;
     } catch (e) {
-      if (e instanceof ToolMissingError) problems.push(`${name}: ${e.message}${e.message.includes(e.hint) ? '' : `. ${e.hint}`}`);
+      if (e instanceof ToolMissingError) problems.push(e.message.endsWith(e.hint) ? e.message : `${sentence(e.message)} ${e.hint}`);
       else problems.push(`${name}: ${(e as Error).message}`);
     }
   }
@@ -86,23 +87,23 @@ export async function checkPrerequisites(
           return false;
         }
       });
-    if (!(await lfs())) problems.push('Install Git LFS');
+    if (!(await lfs())) problems.push('Git LFS was not found. Install it.');
   }
   if (platform === 'win32') {
     const exists = opts.exists ?? existsSync;
-    if (!exists(VCRUNTIME)) problems.push('Install the Microsoft Visual C++ 2015–2022 x64 Redistributable');
+    if (!exists(VCRUNTIME)) problems.push('The Microsoft Visual C++ 2015-2022 x64 Redistributable was not found. Install it.');
     const norm = (s: string) => s.trim().replace(/[\\/]+$/, '').toLowerCase();
     const onPath = (opts.pathEnv ?? process.env.PATH ?? process.env.Path ?? '')
       .split(';')
       .some((s) => norm(s) === norm(GITBUTLER_DIR));
-    if (!onPath && opts.branches !== 'worktree') problems.push(`Add ${GITBUTLER_DIR} to PATH`);
+    if (!onPath && opts.branches !== 'worktree') problems.push(`GitButler is not on PATH. Add ${GITBUTLER_DIR}.`);
   }
   return { ok: problems.length === 0, problems };
 }
 
 async function git(cwd: string, args: string[]): Promise<RunResult> {
   const r = await run('git', args, { cwd });
-  if (r.code !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr.trim()}`);
+  if (r.code !== 0) throw new Error(`git ${args.join(' ')} did not work. ${sentence(r.stderr.trim() || r.stdout.trim())}`);
   return r;
 }
 
@@ -127,7 +128,7 @@ async function commitIfChanged(dir: string, paths: string[], message: string): P
   const staged = await run('git', ['diff', '--cached', '--quiet'], { cwd: dir });
   if (staged.code === 0) return;
   const r = await run('git', ['commit', '-m', message], { cwd: dir, env: await gitEnv(dir) });
-  if (r.code !== 0) throw new Error(`git commit failed: ${r.stderr.trim()}`);
+  if (r.code !== 0) throw new Error(`git commit did not work. ${sentence(r.stderr.trim() || r.stdout.trim())}`);
 }
 
 /**
@@ -167,7 +168,7 @@ export function raiseTranscriptRetention(settingsPath: string, days: number): vo
   if (existsSync(settingsPath)) {
     const parsed: unknown = JSON.parse(readFileSync(settingsPath, 'utf8'));
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error(`${settingsPath} is not a JSON object`);
+      throw new Error(`${settingsPath} is not a JSON object. Correct it, then run setup again.`);
     }
     settings = parsed as Record<string, unknown>;
   }
@@ -200,7 +201,7 @@ export function backupSettings(settingsPath: string): boolean {
 export function removeOldWorkflowHooks(settingsPath: string): number {
   if (!existsSync(settingsPath)) return 0;
   const parsed: unknown = JSON.parse(readFileSync(settingsPath, 'utf8'));
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${settingsPath} is not a JSON object`);
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${settingsPath} is not a JSON object. Correct it, then run setup again.`);
   const settings = parsed as Record<string, unknown>;
   const hooks = settings.hooks;
   if (hooks === null || typeof hooks !== 'object' || Array.isArray(hooks)) return 0;
@@ -351,7 +352,7 @@ async function linkCli(repoRoot: string, runner: Runner, log: (l: string) => voi
   } catch (e) {
     why = (e as Error).message;
   }
-  log(`npm link failed: ${why}`);
+  log(`npm link did not work. ${sentence(why)}`);
   log(`  To use strand from a terminal, run \`npm link\` in ${repoRoot} yourself, or call: node "${cli}" <command>`);
 }
 
@@ -375,7 +376,7 @@ function parseArgs(argv: string[]): Args {
     const v = argv[i];
     const value = () => {
       const next = argv[++i];
-      if (next === undefined || next.startsWith('--')) throw new Error(`${v} needs a value`);
+      if (next === undefined || next.startsWith('--')) throw new Error(`${v} needs a value.`);
       return next;
     };
     if (v === '--workspace') a.workspace = value();
@@ -387,11 +388,11 @@ function parseArgs(argv: string[]): Args {
     else if (v === '--branch-prefix') a.branchPrefix = value();
     else if (v === '--branches') {
       const mode = value();
-      if (!isBranchMode(mode)) throw new Error(`--branches must be one of ${BRANCH_MODES.join(', ')}`);
+      if (!isBranchMode(mode)) throw new Error(`Use --branches with one of ${BRANCH_MODES.join(', ')}.`);
       a.branches = mode;
     } else if (v === '--non-interactive') a.nonInteractive = true;
     else if (v === '--dry-run') a.dryRun = true;
-    else throw new Error(`Unknown argument: ${v}`);
+    else throw new Error(`There is no option ${v}.`);
   }
   return a;
 }
@@ -468,10 +469,10 @@ export async function main(argv: string[], io: MainIo = {}): Promise<number> {
     let branches = args.branches ?? configured?.branches ?? DEFAULT_BRANCHES;
     const chosen = args.branches !== undefined || isBranchMode(env.STRAND_BRANCHES) || !isFirstRun(cfgOpts);
     const prereqs = async (lfs: boolean): Promise<boolean> => {
-      log('Checking prerequisites...');
+      log('Checking the tools...');
       const pre = await checkPrereqs(platform, { lfs, ...(claudePath ? { claudePath } : {}), branches });
       if (pre.ok) return true;
-      log('Prerequisites missing:');
+      log('Before setup can go on:');
       for (const p of pre.problems) log(`  - ${p}`);
       return false;
     };
@@ -496,15 +497,15 @@ export async function main(argv: string[], io: MainIo = {}): Promise<number> {
       return ans || fallback;
     };
 
-    const root = args.workspace ?? (await ask('Workspace root', defaults.workspaceRoot)) ?? defaults.workspaceRoot;
+    const root = args.workspace ?? (await ask('Workspace folder', defaults.workspaceRoot)) ?? defaults.workspaceRoot;
     const workspace = (platform === 'win32' ? path.win32 : path.posix).resolve(root);
-    const giteaUrl = args.giteaUrl ?? (await ask('Gitea URL', defaults.giteaUrl));
+    const giteaUrl = args.giteaUrl ?? (await ask('Gitea address', defaults.giteaUrl));
     const branchPrefix =
       args.branchPrefix ?? (await ask('Branch prefix', defaults.branchPrefix ?? branchPrefixFrom(io.userName ?? osUserName())));
     const artefactsVcs =
       args.artefactsVcs ??
       parseArtefactsVcs(
-        (await ask('Version control for the artefacts folder (none, git, git-lfs)', defaults.artefactsVcs)) ?? defaults.artefactsVcs,
+        (await ask('Version control for artefacts (none, git, git-lfs)', defaults.artefactsVcs)) ?? defaults.artefactsVcs,
         'artefacts version control',
       );
     if (!args.dryRun && artefactsVcs === 'git-lfs' && plannedVcs !== 'git-lfs' && !(await prereqs(true))) return 1;
@@ -528,7 +529,7 @@ export async function main(argv: string[], io: MainIo = {}): Promise<number> {
     }
     if (args.trackerDir && !args.initTracker && !existsSync(pp.join(cfg.trackerDir, '.beads'))) {
       log(`error: ${cfg.trackerDir} has no .beads folder. Nothing was changed.`);
-      log('  Check the path, or add --init-tracker to create a new Beads database there.');
+      log('  Check the path, or add --init-tracker to make a new tracker there.');
       return 1;
     }
     // No config, but a tracker with beads: its beads may have been made with GitButler (ADR 0056).
@@ -586,24 +587,24 @@ export async function main(argv: string[], io: MainIo = {}): Promise<number> {
               }
             }
           : async (q: string) => (await ask(q)) ?? '');
-      token = (await secret('Gitea token (blank to skip)')).trim() || undefined;
+      token = (await secret('Gitea token (empty to skip)')).trim() || undefined;
     }
     if (token) {
       setToken(token);
-      log('Gitea token stored in the OS keychain.');
+      log('The Gitea token is in the keychain of this computer.');
     } else {
-      log('No Gitea token stored; set STRAND_GITEA_TOKEN or re-run to add one.');
+      log('No Gitea token. Set STRAND_GITEA_TOKEN, or run setup again to add one.');
     }
 
-    log(`Setting up tracker at ${cfg.trackerDir}...`);
+    log(`Setting up the tracker at ${cfg.trackerDir}...`);
     await ensureTracker(cfg.trackerDir, { prefix, vcs: artefactsVcs });
-    log(`Setting up docs repo at ${cfg.docsRepo}...`);
+    log(`Setting up the docs folder at ${cfg.docsRepo}...`);
     await ensureDocsRepo(cfg.docsRepo);
 
     if (artefactsVcs === 'git-lfs') {
       for (const repo of [cfg.trackerDir, cfg.docsRepo]) {
         const lfs = await runner('git', ['lfs', 'install', '--local'], { cwd: repo });
-        if (lfs.code !== 0) log(`git lfs install --local failed in ${repo}: ${lfs.stderr.trim()}`);
+        if (lfs.code !== 0) log(`git lfs install --local did not work in ${repo}. ${sentence(lfs.stderr.trim() || lfs.stdout.trim())}`);
       }
     }
 
@@ -615,11 +616,11 @@ export async function main(argv: string[], io: MainIo = {}): Promise<number> {
     // Only when missing or stale, and with dev dependencies (vite builds the UI): never prune a developer checkout.
     if (installDeps) {
       const npm = await runner('npm', NPM_INSTALL.slice(1), { cwd: repoRoot });
-      if (npm.code !== 0) throw new Error(`npm install failed: ${npm.stderr.trim()}`);
+      if (npm.code !== 0) throw new Error(`npm install did not work. ${sentence(npm.stderr.trim() || npm.stdout.trim())}`);
     }
     const ui = await runner('npm', ['run', 'build:ui'], { cwd: repoRoot });
-    if (ui.code !== 0) throw new Error(`npm run build:ui failed: ${ui.stderr.trim() || ui.stdout.trim()}`);
-    log('Cockpit UI built.');
+    if (ui.code !== 0) throw new Error(`npm run build:ui did not work. ${sentence(ui.stderr.trim() || ui.stdout.trim())}`);
+    log('Cockpit built.');
     await linkCli(repoRoot, runner, log);
 
     await removeUserPlugin(runner, cfg.claudePath ?? 'claude');
@@ -637,7 +638,7 @@ export async function main(argv: string[], io: MainIo = {}): Promise<number> {
       log('');
       log('Next steps:');
       log('  - In each code repo run: but agent setup');
-      log('  - and: but config push-remote origin');
+      log('  - Then run: but config push-remote origin');
     }
     return 0;
   } catch (e) {

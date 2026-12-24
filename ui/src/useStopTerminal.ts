@@ -37,6 +37,6 @@ export function useStopTerminal(liveId: string | undefined, onChanged: () => voi
       onProblem(messageOf(e));
     });
   };
-  const note = !(now && slow) ? undefined : presses > 1 ? 'Still stopping. If it does not end, restart the cockpit.' : 'Still stopping. Press Stop again to end it.';
+  const note = !(now && slow) ? undefined : presses > 1 ? 'Still stopping. If it does not end, restart Strand.' : 'Still stopping. Press Stop again to end it.';
   return { stop, busy: now && !slow, note };
 }

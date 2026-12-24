@@ -12,6 +12,7 @@ import { entryFor } from '../../core/sessions.ts';
 import { loadSnapshot } from '../../core/snapshot.ts';
 import { repoOfUrl } from '../../hooks/runtime.ts';
 import type { Ctx } from '../ctx.ts';
+import { sentence } from '../../core/names.ts';
 
 const byName = (a: string, b: string) => {
   const x = a.toLowerCase();
@@ -44,11 +45,11 @@ function homeOf(env: NodeJS.ProcessEnv): string {
 function countLines(p: MigrationProgress): string[] {
   const line = (name: string, c: { done: number; total: number }) => `${name}: ${c.done} of ${c.total} applied`;
   return [
-    line('repo labels', p.addRepo),
-    line('in-review removals', p.removeInReview),
-    line('plan-approved notes', p.approve),
-    line('session bindings', p.bindings),
-    line('sessions listed', p.sessions),
+    line('Repo labels', p.addRepo),
+    line('Labels in-review to remove', p.removeInReview),
+    line('Approvals to write', p.approve),
+    line('Session bindings', p.bindings),
+    line('Sessions listed', p.sessions),
   ];
 }
 
@@ -129,7 +130,7 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
       ctx.out(JSON.stringify({ plan, export: done.exportFile, applied: done.progress }, null, 2));
     } else {
       for (const l of countLines(done.progress)) ctx.out(l);
-      if (plan.unassigned.length > 0) ctx.out(`Still needs a repo: label, assign by hand: ${plan.unassigned.join(', ')}`);
+      if (plan.unassigned.length > 0) ctx.out(`Still needs a label repo:, assign by hand: ${plan.unassigned.join(', ')}`);
       ctx.out(`Safety export: ${done.exportFile}`);
     }
     return 0;
@@ -141,7 +142,7 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
       for (const l of countLines(e.progress)) ctx.out(l);
       if (e.stage === 'apply') {
         ctx.out(`Safety export: ${e.exportFile}`);
-        ctx.err(`Stopped: ${e.message}. Nothing was lost. Rerun strand migrate --apply to finish.`);
+        ctx.err(`Stopped. ${sentence(e.message)} Nothing was lost. Rerun strand migrate --apply to finish.`);
       } else {
         ctx.err(e.message);
       }

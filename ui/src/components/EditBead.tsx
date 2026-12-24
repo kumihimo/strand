@@ -22,6 +22,7 @@ import {
   rebase,
   resolveReason,
   saveAndApproveState,
+  serverField,
   staleLines,
   type ConflictField,
   type DraftField,
@@ -47,6 +48,7 @@ import { PaneEdge } from './PaneEdge.tsx';
 import { ScrollArea } from './ui/scroll-area.tsx';
 import { Sheet, SheetContent, SheetTitle } from './ui/sheet.tsx';
 import { Textarea } from './ui/textarea.tsx';
+import { formatName, typeName } from '../../../src/core/names.ts';
 
 /** What the Spec tab shows once the form closes. */
 export type EditOutcome = {
@@ -70,19 +72,6 @@ type P = {
 
 const messageOf = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
 
-/** Which field a server 400 belongs to; undefined means the form as a whole. */
-function serverField(message: string): FieldKey | undefined {
-  if (message.startsWith('title')) return 'title';
-  if (message.startsWith('description')) return 'description';
-  if (message.startsWith('needs a parent') || message.startsWith('invalid parent')) return 'parent';
-  if (message.startsWith('invalid type') || / its type cannot change to /.test(message)) return 'type';
-  if (message.startsWith('due date')) return 'due';
-  if (/ cannot be its parent$| its own parent$| is not an epic$|^epic \S+ is closed$/.test(message)) return 'parent';
-  if (message.startsWith('criterion') || message.startsWith('needs at least one') || /^\d+ acceptance line/.test(message)) return 'acceptance';
-  if (/^(unknown repo|invalid repo name|invalid context|a bead with context folders)/.test(message) || / has a branch in /.test(message)) return 'repos';
-  return undefined;
-}
-
 const actions = 'flex flex-wrap items-center gap-2 py-2';
 /** Plain text in a box that is at most 180 px high. */
 const PreBox = ({ children }: { children: string }) => (
@@ -98,8 +87,8 @@ const FIELD_ORDER: FieldKey[] = ['title', 'description', 'acceptance', 'type', '
 const shown = (c: ConflictField['theirs'], field: DraftField): string => {
   if (field === 'priority') return PRIORITIES.find(([n]) => n === c)?.[1] ?? String(c);
   if (field === 'colour') return colourName(String(c));
-  if (Array.isArray(c)) return c.filter(Boolean).join(', ') || '(none)';
-  return String(c) || '(empty)';
+  if (Array.isArray(c)) return c.filter(Boolean).join(', ') || 'Nothing';
+  return String(c) || 'Nothing';
 };
 
 /**
@@ -187,7 +176,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
           try {
             applyNewer(cur, seq);
           } catch (e) {
-            console.error('Could not apply the newer version of the bead', e);
+            console.error('The newer version could not be loaded. Open the bead again.', e);
           }
         },
         () => undefined,
@@ -412,7 +401,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
 
               {has('acceptance') && (
                 <Field>
-                  <FieldLabel htmlFor="eb-acceptance">Acceptance criteria {approved ? '(one per line, each names its check)' : '(free text until the spec is approved)'}</FieldLabel>
+                  <FieldLabel htmlFor="eb-acceptance">Criteria {approved ? '(one per line, each with its check)' : ''}</FieldLabel>
                   <Textarea
                     id="eb-acceptance"
                     className={cn(area, 'font-mono text-xs md:text-xs')}
@@ -425,16 +414,15 @@ export function EditBead({ d, onClose, onDirty }: P) {
                   />
                   {err('acceptance')}
                   <FieldDescription id="eb-acceptance-note">
-                    Ticks and evidence stay on a criterion whose text and check are unchanged. A changed criterion is unticked.
-                    {!approved && ' Approve spec needs every line in the form shown.'}
+                    A criterion you change loses its tick and evidence.
                   </FieldDescription>
-                  {prose && <FieldDescription className="text-warning">Lines that are not criteria will be removed when you save.</FieldDescription>}
+                  {prose && <FieldDescription className="text-warning">Saving deletes the lines that are not criteria.</FieldDescription>}
                 </Field>
               )}
 
               {has('design') && (
                 <Field>
-                  <FieldLabel htmlFor="eb-design">Spec body ({base.specFormat})</FieldLabel>
+                  <FieldLabel htmlFor="eb-design">Spec ({formatName(base.specFormat)})</FieldLabel>
                   <Textarea id="eb-design" className={cn(area, 'font-mono text-xs md:text-xs')} value={draft.design} onChange={(e) => set('design', e.target.value)} rows={8} />
                 </Field>
               )}
@@ -444,10 +432,10 @@ export function EditBead({ d, onClose, onDirty }: P) {
                   <Field>
                     <FieldLabel htmlFor="eb-type">Type</FieldLabel>
                     <NativeSelect className="w-full" id="eb-type" value={draft.type} onChange={(e) => set('type', e.target.value)} {...aria('type')}>
-                      {!ALL_TYPES.includes(draft.type) && <NativeSelectOption value={draft.type}>{draft.type}</NativeSelectOption>}
+                      {!ALL_TYPES.includes(draft.type) && <NativeSelectOption value={draft.type}>{typeName(draft.type)}</NativeSelectOption>}
                       {TYPE_GROUPS.map(([group, types]) => (
                         <NativeSelectOptGroup key={group} label={group}>
-                          {types.map((t) => <NativeSelectOption key={t} value={t}>{t}</NativeSelectOption>)}
+                          {types.map((t) => <NativeSelectOption key={t} value={t}>{typeName(t)}</NativeSelectOption>)}
                         </NativeSelectOptGroup>
                       ))}
                     </NativeSelect>
@@ -462,7 +450,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
                 </Field>
                 {has('parent') && (
                   <Field>
-                    <FieldLabel htmlFor="eb-parent">Parent epic {draft.type === 'epic' && '(optional)'}</FieldLabel>
+                    <FieldLabel htmlFor="eb-parent">Epic {draft.type === 'epic' && '(optional)'}</FieldLabel>
                     <NativeSelect className="w-full" id="eb-parent" value={draft.parent} onChange={(e) => set('parent', e.target.value)} {...aria('parent')}>
                       <NativeSelectOption value="">{NO_PARENT_OPTION}</NativeSelectOption>
                       {!hasParentOption && <NativeSelectOption value={currentParent}>{currentParent}</NativeSelectOption>}
@@ -484,7 +472,7 @@ export function EditBead({ d, onClose, onDirty }: P) {
 
               {has('repos') && (
                 <Field>
-                  <FieldLabel id="eb-repos-lbl" htmlFor="eb-repos">Repos (first ticked is the primary)</FieldLabel>
+                  <FieldLabel id="eb-repos-lbl" htmlFor="eb-repos">Repos (the first is the primary)</FieldLabel>
                   <RepoPicker id="eb-repos" value={draft.repos} onChange={(r) => set('repos', r)} error={errors.repos} />
                 </Field>
               )}

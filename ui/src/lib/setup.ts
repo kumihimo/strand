@@ -14,8 +14,8 @@ export function landOnSetup(v: SetupView | undefined, hash: string, skipped: boo
 
 /** Tools setup does not install: where they come from. */
 const OWN_SOURCE: Partial<Record<ToolState['name'], string>> = {
-  git: 'git comes with the Strand app. Without it, install git from git-scm.com.',
-  bd: 'Beads (bd) comes with the Strand app. Without it, install bd from github.com/steveyegge/beads.',
+  git: 'Comes with Strand. Else install it from git-scm.com.',
+  bd: 'Comes with Strand. Else get it from github.com/steveyegge/beads.',
 };
 
 /** Its name for the engineer: that of the offer, or of a tool Strand brings. */
@@ -45,13 +45,13 @@ export function rowOf(tool: ToolState, v: SetupView): SetupRow {
       ? `Installed: ${tool.found}`
       : tool.status === 'old'
         ? tool.found
-          ? `Too old: ${tool.found}, needs ${tool.min} or newer`
-          : `Does not report a version; needs ${tool.min} or newer`
+          ? `Too old: ${tool.found}. Needs ${tool.min} or newer`
+          : `Does not say its version. Needs ${tool.min} or newer`
         : 'Missing';
   if (tool.status === 'ok') return { tool, label, offer, install: false };
   if (!offer) return { tool, label, install: false, note: OWN_SOURCE[tool.name] };
   if (tool.status === 'old') return { tool, label, offer, install: false, note: offer.upgrade };
-  if (!offer.available) return { tool, label, offer, install: false, note: `There is no official installer for ${offer.title} on this computer.` };
+  if (!offer.available) return { tool, label, offer, install: false, note: `${offer.title} has no official installer for this computer.` };
   return { tool, label, offer, install: true };
 }
 

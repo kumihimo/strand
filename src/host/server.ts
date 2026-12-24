@@ -147,7 +147,7 @@ export function createHostServer(o: HostServerOptions): HostServer {
   };
 
   function start(r: Req): Res {
-    if (refusing) throw new Refusal('stopping', 'the session host is stopping');
+    if (refusing) throw new Refusal('stopping', 'The session host is stopping. Try again in a moment.');
     // A bead's session, or a manager chat's. A host from before manager chats refuses `chat` as an unknown field.
     const chat = 'chat' in r;
     shape(r, ['id', 'op', chat ? 'chat' : 'beadId', 'mode', 'cwd'], ['sessionId', 'cols', 'rows', 'title']);

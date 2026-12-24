@@ -35,13 +35,19 @@ import {
   unionFields,
   resolveReason,
   saveAndApproveState,
+  serverField,
   staleLines,
 } from '../ui/src/lib/detail.ts';
 import { columnsFor } from '../ui/src/lib/format.ts';
 import { makePrimary, toggleRepo } from '../ui/src/lib/views.ts';
 import { staleFrom } from '../ui/src/api.ts';
 import type { ArtefactFile, BeadDetail, Relations } from '../src/cockpit/model.ts';
-import type { Criterion } from '../src/core/facts.ts';
+import { parentProblem } from '../src/core/bead-rules.ts';
+import { DUE_ONLY_MILESTONE, NO_NESTED_MILESTONE, repoProblem, repoSet } from '../src/core/create-bead.ts';
+import { editProblem } from '../src/core/edit-bead.ts';
+import { ONLY_EPIC } from '../src/core/epic-colour.ts';
+import { branchKeepsRepo, captureProblems, criterionStart, specProblems, type Criterion } from '../src/core/facts.ts';
+import { checkMilestone } from '../src/core/milestones.ts';
 
 const file = (o: Partial<ArtefactFile>): ArtefactFile => ({ name: 'x', relPath: 'x', size: 1, kind: 'other', ...o });
 
@@ -54,7 +60,7 @@ const crit = (o: Partial<Criterion>): Criterion => ({ text: 't', ticked: false, 
 
 test('approveState: shown only in specify, disabled with every reason when the spec rules are not met', () => {
   assert.deepEqual(approveState({ stage: 'specify', specProblems: [] }), { show: true, disabled: false, reasons: [] });
-  const problems = ['description must open "As <role>, I want ..., so that ..."', '2 acceptance lines are not in the form "- [ ] <text> (check: <command>)"'];
+  const problems = ['Write the story in this form: As <role>, I want ..., so that ...', 'Write 2 criteria in this form: - [ ] <text> (check: <command>)'];
   assert.deepEqual(approveState({ stage: 'specify', specProblems: problems }), { show: true, disabled: true, reasons: problems });
   for (const stage of ['backlog', 'build', 'verify', 'review', 'done'] as const) {
     assert.equal(approveState({ stage, specProblems: [] }).show, false, stage);
@@ -91,7 +97,7 @@ test('prRef: owner/repo#n, with the url when the server has one', () => {
 test('requestChangesProblem: 1 to 2000 characters, blanks do not count', () => {
   assert.equal(requestChangesProblem('Add a scenario for empty files'), undefined);
   assert.equal(requestChangesProblem('x'.repeat(2000)), undefined);
-  assert.match(requestChangesProblem('   ') ?? '', /Write what needs to change/);
+  assert.match(requestChangesProblem('   ') ?? '', /Write what needs to change\./);
   assert.match(requestChangesProblem('x'.repeat(2001)) ?? '', /2000/);
 });
 
@@ -121,7 +127,7 @@ test('previewKind and defaultPreview', () => {
 });
 
 test('openResultText names the opened file', () => {
-  assert.equal(openResultText('a.html'), 'Opened a.html');
+  assert.equal(openResultText('a.html'), 'Opened a.html.');
 });
 
 const ACCEPT = '- [x] Plans list (check: npm test) (verified: 12 passed)\n- [ ] Unknown plan 404s (check: make test)\n- [ ] No check here';
@@ -216,9 +222,9 @@ test('draftProblems after approval maps the spec rules to fields and flags stray
   assert.match(draftProblems(d, { ...editDraft(d), title: 'x'.repeat(61) }).title ?? '', /60/);
   assert.match(draftProblems(d, { ...editDraft(d), description: 'plans' }).description ?? '', /As <role>/);
   assert.match(draftProblems(d, { ...editDraft(d), acceptance: '- [ ] no check' }).acceptance ?? '', /check/);
-  assert.match(draftProblems(d, { ...editDraft(d), acceptance: '- [] bad (check: x)' }).acceptance ?? '', /must start/);
+  assert.match(draftProblems(d, { ...editDraft(d), acceptance: '- [] bad (check: x)' }).acceptance ?? '', /Start each criterion with/);
   assert.match(draftProblems(d, { ...editDraft(d), acceptance: '' }).acceptance ?? '', /at least one/);
-  assert.match(draftProblems(d, { ...editDraft(d), parent: '' }).parent ?? '', /parent/);
+  assert.match(draftProblems(d, { ...editDraft(d), parent: '' }).parent ?? '', /Choose an epic/);
 });
 
 test('draftProblems before approval checks only the title and parent', () => {
@@ -227,8 +233,8 @@ test('draftProblems before approval checks only the title and parent', () => {
     assert.deepEqual(draftProblems(d, { ...editDraft(d), ...o }), {}, JSON.stringify(o));
   }
   assert.match(draftProblems(d, { ...editDraft(d), title: 'x'.repeat(61) }).title ?? '', /60/);
-  assert.match(draftProblems(d, { ...editDraft(d), title: ' ' }).title ?? '', /required/);
-  assert.match(draftProblems(d, { ...editDraft(d), parent: '' }).parent ?? '', /parent/);
+  assert.match(draftProblems(d, { ...editDraft(d), title: ' ' }).title ?? '', /Give it a title/);
+  assert.match(draftProblems(d, { ...editDraft(d), parent: '' }).parent ?? '', /Choose an epic/);
 });
 
 test('a bead with context folders and no primary: no primary in the draft, and a repo change needs one', () => {
@@ -236,7 +242,7 @@ test('a bead with context folders and no primary: no primary in the draft, and a
   assert.deepEqual(editDraft(d).repos, ['', 'docs', 'lib']);
   assert.deepEqual(draftProblems(d, editDraft(d)), {}, 'unchanged is fine');
   const ticked = { ...editDraft(d), repos: toggleRepo(editDraft(d).repos, 'web') };
-  assert.equal(draftProblems(d, ticked).repos, 'Make one repo the primary before saving: context folders need a primary repo.');
+  assert.equal(draftProblems(d, ticked).repos, 'Make one repo the primary. Context folders need one.');
   const fixed = { ...ticked, repos: makePrimary(ticked.repos, 'web') };
   assert.deepEqual(fixed.repos, ['web', 'docs', 'lib']);
   assert.deepEqual(draftProblems(d, fixed), {});
@@ -289,7 +295,7 @@ test('saveAndApproveState: enabled in specify when the draft meets the spec rule
   assert.deepEqual(saveAndApproveState(d, good), { enabled: true });
   assert.equal(saveAndApproveState(d, { ...editDraft(d), acceptance: '' }).enabled, false);
   assert.match(saveAndApproveState(d, { ...editDraft(d), acceptance: '' }).reason ?? '', /criterion/);
-  assert.match(saveAndApproveState(d, { ...good, acceptance: 'it is fast' }).reason ?? '', /1 acceptance line is not in the form/);
+  assert.match(saveAndApproveState(d, { ...good, acceptance: 'it is fast' }).reason ?? '', /Write 1 criterion in this form/);
   const build = saveAndApproveState(detail({ stage: 'build' }), editDraft(detail()));
   assert.equal(build.enabled, false);
   assert.match(build.reason ?? '', /Specify/);
@@ -375,7 +381,7 @@ test('staleLines and resolveReason', () => {
   assert.deepEqual(staleLines([]), ['This bead changed since you opened it.']);
   assert.deepEqual(staleLines(['title', 'acceptance']), [
     'This bead changed since you opened it.',
-    'Updated from the newer version: title, acceptance criteria.',
+    'Updated from the newer version: title, criteria.',
   ]);
   assert.equal(resolveReason([]), undefined);
   assert.equal(resolveReason([{ field: 'title', mine: 'a', theirs: 'b' }]), 'Resolve 1 conflict first.');
@@ -390,7 +396,7 @@ test('staleFrom reads a 409 with the current bead, and nothing else', () => {
   const e = staleFrom(409, body);
   assert.equal(e?.current.version, 'v9');
   assert.equal(e?.status, 409);
-  assert.equal(staleFrom(409, JSON.stringify({ error: 'bead b-1 is closed' })), undefined);
+  assert.equal(staleFrom(409, JSON.stringify({ error: 'Bead b-1 is closed. Reopen it if it has no branch, or file a new one.' })), undefined);
   assert.equal(staleFrom(409, 'not json'), undefined);
   assert.equal(staleFrom(400, body), undefined);
 });
@@ -410,9 +416,9 @@ test('droppedCriteria lists criteria the newer text has and mine lacks, whitespa
 });
 
 test('conflictSentence is plural for the acceptance criteria', () => {
-  assert.equal(conflictSentence('acceptance'), 'The acceptance criteria were changed on both sides.');
+  assert.equal(conflictSentence('acceptance'), 'The criteria were changed on both sides.');
   assert.equal(conflictSentence('description'), 'The story was changed on both sides.');
-  assert.equal(conflictSentence('design'), 'The spec body was changed on both sides.');
+  assert.equal(conflictSentence('design'), 'The spec was changed on both sides.');
 });
 
 test('unionFields keeps order and drops repeats', () => {
@@ -455,16 +461,16 @@ test('relationGroups: nothing for a bead without relations', () => {
 
 test('relationGroups: only filled groups, in the fixed order', () => {
   const r: Relations = { parent: 'e', children: ['c'], blockedBy: ['bb'], blockers: ['bb'], blocks: ['b'], related: ['r'], discoveredFrom: ['f'], spawned: ['s'] };
-  assert.deepEqual(relationGroups(r).map((g) => g.name), ['Parent', 'Children', 'Blocked by', 'Blocks', 'Related', 'Discovered from', 'Spawned']);
+  assert.deepEqual(relationGroups(r).map((g) => g.label), ['Parent', 'Beads in it', 'Waits for', 'Holds up', 'Related', 'Discovered from', 'Spawned']);
   const some = relationGroups({ ...none, related: ['r'], parent: 'e', spawned: ['s'] });
-  assert.deepEqual(some.map((g) => g.name), ['Parent', 'Related', 'Spawned']);
-  assert.deepEqual(some[0], { kind: 'parent', name: 'Parent', label: 'Parent', ids: ['e'], hidden: 0 });
+  assert.deepEqual(some.map((g) => g.label), ['Parent', 'Related', 'Spawned']);
+  assert.deepEqual(some[0], { kind: 'parent', label: 'Parent', ids: ['e'], hidden: 0 });
 });
 
-test('relationGroups: Blocked by and Blocks read differently but keep the bd terms as their names', () => {
+test('relationGroups: the two sides of a blocks link read differently', () => {
   const [by, blocks] = relationGroups({ ...none, blockedBy: ['x'], blockers: ['x'], blocks: ['y'] });
-  assert.deepEqual([by.kind, by.name, by.label], ['blockedBy', 'Blocked by', 'Waiting on']);
-  assert.deepEqual([blocks.kind, blocks.name, blocks.label], ['blocks', 'Blocks', 'Holds up']);
+  assert.deepEqual([by.kind, by.label], ['blockedBy', 'Waits for']);
+  assert.deepEqual([blocks.kind, blocks.label], ['blocks', 'Holds up']);
 });
 
 test('relationGroups: a long group shows the first six and counts the rest, until expanded', () => {
@@ -473,7 +479,7 @@ test('relationGroups: a long group shows the first six and counts the rest, unti
   assert.equal(RELATION_LIMIT, 6);
   assert.deepEqual(g.ids, kids.slice(0, 6));
   assert.equal(g.hidden, 3);
-  const open = relationGroups({ ...none, children: kids }, ['Children'])[0];
+  const open = relationGroups({ ...none, children: kids }, ['Beads in it'])[0];
   assert.deepEqual(open.ids, kids);
   assert.equal(open.hidden, 0);
   const six = relationGroups({ ...none, children: kids.slice(0, 6) })[0];
@@ -521,10 +527,53 @@ test('actionFactsOf reads the bead detail the way the server reads the tracker',
 test('linkGroups: the four kinds the Relations dialog edits, every blocker included, empty groups kept', () => {
   const r: Relations = { ...none, parent: 'e', children: ['c'], blockedBy: ['open-1'], blockers: ['closed-1', 'open-1'], blocks: ['b'], related: ['r'], spawned: ['s'] };
   assert.deepEqual(linkGroups(r), [
-    { kind: 'blocks', label: 'Blocks', ids: ['b'] },
-    { kind: 'blocked-by', label: 'Blocked by', ids: ['closed-1', 'open-1'] },
+    { kind: 'blocks', label: 'Holds up', ids: ['b'] },
+    { kind: 'blocked-by', label: 'Waits for', ids: ['closed-1', 'open-1'] },
     { kind: 'related', label: 'Related', ids: ['r'] },
     { kind: 'discovered-from', label: 'Discovered from', ids: [] },
   ]);
   assert.deepEqual(ADD_LINK_KINDS.map(([k]) => k), ['blocks', 'blocked-by', 'related']);
+});
+
+test('serverField: each message of the server that is about one field finds it, and the others stay with the form', () => {
+  const beads = new Map([
+    ['e-1', { type: 'epic', status: 'open' }], ['e-2', { type: 'epic', status: 'open', parent: 'e-1' }], ['e-3', { type: 'epic', status: 'closed' }],
+    ['m-1', { type: 'milestone', status: 'open' }], ['t-1', { type: 'task', status: 'open' }], ['t-2', { type: 'task', status: 'closed' }],
+  ]);
+  const under = (child: { id?: string; type: string }, parent: string) => parentProblem((id) => beads.get(id), child, parent);
+  const thrown = (f: () => unknown) => {
+    try {
+      f();
+    } catch (e) {
+      return (e as Error).message;
+    }
+    return undefined;
+  };
+  const long = 'x'.repeat(61);
+  const cases: Record<string, (string | undefined)[]> = {
+    title: [editProblem({ title: ' ' }), editProblem({ title: 'x'.repeat(501) }), ...captureProblems({ title: long, type: 'epic' })],
+    description: specProblems({ type: 'task', description: 'fix', acceptance: '- [ ] a (check: b)' }),
+    acceptance: [
+      ...specProblems({ type: 'chore', acceptance: 'one' }), ...specProblems({ type: 'chore', acceptance: 'one\ntwo' }),
+      specProblems({ type: 'task', description: 'As a dev, I want x, so that y' })[0], criterionStart('1. x'),
+    ],
+    type: [editProblem({ type: 'No Type' })],
+    parent: [
+      ...captureProblems({ title: 'x', type: 'task' }), editProblem({ parent: '-' }),
+      under({ type: 'milestone' }, 'e-1'), under({ type: 'task' }, 'gone'), under({ type: 'task' }, 'm-1'), under({ type: 'epic' }, 't-1'),
+      under({ type: 'task' }, 'e-3'), under({ type: 'task' }, 't-2'), under({ id: 'e-1', type: 'epic' }, 'e-1'), under({ id: 'e-1', type: 'epic' }, 'e-2'),
+    ],
+    due: [editProblem({ due: 'soon' }), DUE_ONLY_MILESTONE],
+    repos: [editProblem({ repo: 'a/b' }), editProblem({ context: 'x' as never }), thrown(() => repoSet('', ['docs'], ['docs'])), thrown(() => repoSet('gone', [], ['docs'])), repoProblem(''), branchKeepsRepo('app')],
+    undefined: [
+      editProblem({ milestone: '-' }), editProblem({ priority: 9 }), editProblem({ colour: 'mud' as never }), NO_NESTED_MILESTONE, ONLY_EPIC,
+      thrown(() => checkMilestone([], 'm-9')), thrown(() => checkMilestone([{ id: 'm-1', issue_type: 'milestone', status: 'closed' }], 'm-1')),
+    ],
+  };
+  for (const [field, messages] of Object.entries(cases)) {
+    for (const m of messages) {
+      assert.ok(m, `${field}: a case gives no message`);
+      assert.equal(String(serverField(m)), field, m);
+    }
+  }
 });

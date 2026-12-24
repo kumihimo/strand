@@ -11,11 +11,11 @@ const card = (o: Partial<BeadCard>): BeadCard => ({
 
 test('sessionLight: one light per card, waiting wins over working', () => {
   assert.equal(sessionLight(card({})), undefined);
-  assert.deepEqual(sessionLight(card({ live: true })), { state: 'working', label: 'Claude session live' });
-  assert.deepEqual(sessionLight(card({}), true), { state: 'working', label: 'Claude session live, terminal open here' });
-  assert.deepEqual(sessionLight(card({ live: true, needsYou: true }), true), { state: 'waiting', label: 'Claude is waiting for you' });
+  assert.deepEqual(sessionLight(card({ live: true })), { state: 'working', label: 'Session live' });
+  assert.deepEqual(sessionLight(card({}), true), { state: 'working', label: 'Session live, terminal open here' });
+  assert.deepEqual(sessionLight(card({ live: true, needsYou: true }), true), { state: 'waiting', label: 'Claude needs you' });
   // The model never sets needsYou without a live session, but the light does not depend on that.
-  assert.deepEqual(sessionLight(card({ needsYou: true })), { state: 'waiting', label: 'Claude is waiting for you' });
+  assert.deepEqual(sessionLight(card({ needsYou: true })), { state: 'waiting', label: 'Claude needs you' });
   assert.deepEqual(SESSION_LEGEND.map((l) => l.state), ['working', 'waiting']);
 });
 
@@ -53,18 +53,18 @@ test('wipState is full at or above the limit', () => {
   assert.equal(wipState(0, 0), 'full');
 });
 
-test('statusPill: closed, on hold, blocked, awaiting approval, ready, in progress', () => {
-  assert.equal(statusPill(card({ status: 'closed' })), 'closed');
-  assert.equal(statusPill(card({ stage: 'done' })), 'closed');
-  assert.equal(statusPill(card({ held: true, status: 'blocked' })), 'on hold');
-  assert.equal(statusPill(card({ held: true, status: 'deferred', blockedBy: ['b-2'] })), 'on hold');
-  assert.equal(statusPill(card({ blockedBy: ['b-2'] })), 'blocked');
-  assert.equal(statusPill(card({ awaitingApproval: true, status: 'in_progress', stage: 'specify' })), 'awaiting approval');
-  assert.equal(statusPill(card({ awaitingApproval: true, blockedBy: ['b-2'] })), 'blocked');
-  assert.equal(statusPill(card({ awaitingApproval: true, status: 'closed' })), 'closed');
-  assert.equal(statusPill(card({ ready: true })), 'ready');
-  assert.equal(statusPill(card({ status: 'in_progress' })), 'in progress');
-  assert.equal(statusPill(card({ blockedBy: ['b-2'], ready: true })), 'blocked');
+test('statusPill: closed, on hold, blocked, Awaiting approval, ready, in progress', () => {
+  assert.equal(statusPill(card({ status: 'closed' })), 'Closed');
+  assert.equal(statusPill(card({ stage: 'done' })), 'Closed');
+  assert.equal(statusPill(card({ held: true, status: 'blocked' })), 'On hold');
+  assert.equal(statusPill(card({ held: true, status: 'deferred', blockedBy: ['b-2'] })), 'On hold');
+  assert.equal(statusPill(card({ blockedBy: ['b-2'] })), 'Blocked');
+  assert.equal(statusPill(card({ awaitingApproval: true, status: 'in_progress', stage: 'specify' })), 'Awaiting approval');
+  assert.equal(statusPill(card({ awaitingApproval: true, blockedBy: ['b-2'] })), 'Blocked');
+  assert.equal(statusPill(card({ awaitingApproval: true, status: 'closed' })), 'Closed');
+  assert.equal(statusPill(card({ ready: true })), 'Ready');
+  assert.equal(statusPill(card({ status: 'in_progress' })), 'In progress');
+  assert.equal(statusPill(card({ blockedBy: ['b-2'], ready: true })), 'Blocked');
 });
 
 test('extraPills: CI unknown shows only when the card says so', () => {
@@ -212,11 +212,11 @@ test('errorFromResponse maps statuses and bodies', () => {
   assert.equal(e401.status, 401);
   assert.equal(e401.message, SESSION_EXPIRED);
   assert.equal(errorFromResponse(409, '{"error":"no open gate"}').message, 'no open gate');
-  assert.equal(errorFromResponse(500, '<html>oops').message, 'request failed (500)');
-  assert.equal(errorFromResponse(500, '{"error":5}').message, 'request failed (500)');
+  assert.equal(errorFromResponse(500, '<html>oops').message, 'Something went wrong in Strand (500). Try again.');
+  assert.equal(errorFromResponse(500, '{"error":5}').message, 'Something went wrong in Strand (500). Try again.');
   const net = errorFromResponse(0, 'fetch failed');
   assert.equal(net.status, 0);
-  assert.match(net.message, /Cannot reach the cockpit server: fetch failed/);
+  assert.match(net.message, /Strand does not answer\. Quit and reopen it\. Fetch failed\./);
 });
 
 /* ---------- dates ---------- */

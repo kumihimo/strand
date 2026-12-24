@@ -16,6 +16,7 @@ import { EpicEdge, EpicPill } from './EpicDot.tsx';
 import { IconButton } from './IconButton.tsx';
 import { Pill } from './Pill.tsx';
 import { Card } from './ui/card.tsx';
+import { typeName } from '../../../src/core/names.ts';
 
 type BeadData = { node: TreeNode; name: string; pale: boolean; hidden?: string };
 type BeadFlow = Node<BeadData, 'bead'>;
@@ -76,7 +77,7 @@ function BeadNode({ data: { node, name, pale, hidden } }: NodeProps<BeadFlow>) {
             </div>
             <div className={cn('line-clamp-2 leading-tight [overflow-wrap:anywhere]', !pale && 'font-medium')}>{card.title}</div>
             <div className="mt-auto flex items-center gap-1 overflow-hidden">
-              {epic && card.type === 'epic' && !pale ? <EpicPill epic={epic}>{card.type}</EpicPill> : <Pill className="min-w-0 shrink">{card.type}</Pill>}
+              {epic && card.type === 'epic' && !pale ? <EpicPill epic={epic}>{typeName(card.type)}</EpicPill> : <Pill className="min-w-0 shrink">{typeName(card.type)}</Pill>}
               <Pill variant={pale ? 'muted' : 'secondary'}>{stageText(node)}</Pill>
               {under && <span className="truncate text-xs text-muted-foreground">{under}</span>}
             </div>
@@ -111,7 +112,7 @@ function LineEdge({ data }: EdgeProps<LineFlow>) {
       <Line kind={kind} d={path} />
       {label && (
         <text x={label.x} y={label.y} textAnchor="middle" dominantBaseline="middle" className="fill-destructive stroke-background stroke-4 text-xs font-medium [paint-order:stroke]">
-          cycle
+          Cycle
         </text>
       )}
     </>
@@ -270,7 +271,7 @@ export function TreeCanvas({ title, tree, layout, pale }: { title: string; tree:
           <IconButton icon={MaximizeIcon} label="Show all" variant="outline" onClick={whole} />
         </span>
       </div>
-      <p id={`${id}help`} className="sr-only">Each bead here names its links, also those to beads outside the epic. List, before this, is a table of the epic's own beads. The arrow keys go from bead to bead, Home goes to the epic, and Enter opens a bead.</p>
+      <p id={`${id}help`} className="sr-only">The arrow keys go from bead to bead, Home to the epic, and Enter opens a bead.</p>
       <div ref={host} className="treecanvas treelines overflow-hidden rounded-lg border bg-background">
         {start && (
           <Keys value={keys}>
@@ -308,7 +309,7 @@ export function TreeCanvas({ title, tree, layout, pale }: { title: string; tree:
         )}
       </div>
       <div className="mt-1.5 flex gap-4 text-xs text-muted-foreground">
-        <p>Drag to move. Hold Ctrl and turn the wheel to zoom.</p>
+        <p>Drag to move. Ctrl and the wheel zoom.</p>
         <a href="https://reactflow.dev" target="_blank" rel="noopener noreferrer" className="ml-auto whitespace-nowrap underline underline-offset-2">React Flow</a>
       </div>
     </Ends>

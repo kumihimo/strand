@@ -19,7 +19,6 @@ import {
   lacksPrimary,
   makePrimary,
   PRIORITIES,
-  TITLE_MAX,
   toggleRepo,
   TYPE_GROUPS,
   validateNewBead,
@@ -43,6 +42,8 @@ import { useDirty } from '../useDirty.ts';
 import { LONG_FORM, LONG_FORM_BODY, SCROLL_LIST } from '../lib/look.ts';
 import { focusField, showFocused } from '../fieldInView.ts';
 import { useDiscard } from './useDiscard.tsx';
+import { TITLE_MAX } from '../../../src/core/facts.ts';
+import { formatName, typeName } from '../../../src/core/names.ts';
 
 type P = {
   /** New epic and New milestone are this form with the type set and only the fields that apply. */
@@ -112,7 +113,7 @@ export function RepoPicker({ id, value, onChange, error }: { id: string; value: 
           {busy ? 'Reading…' : 'Refresh'}
         </Button>
       </div>
-      {loadError && <FieldError>Repos unavailable: {loadError}</FieldError>}
+      {loadError && <FieldError>The repos could not be read. {loadError}</FieldError>}
       {!repos && !loadError && <Loading>Loading repos…</Loading>}
       <ScrollArea type="auto" className={cn(SCROLL_LIST, 'max-h-[150px]')}>
         <ul className="relative pr-2.5 pb-1.5">
@@ -125,7 +126,7 @@ export function RepoPicker({ id, value, onChange, error }: { id: string; value: 
                   <Checkbox checked={on} onCheckedChange={() => onChange(toggleRepo(value, r))} />
                   {r}
                 </Label>
-                {primary && <Pill>primary</Pill>}
+                {primary && <Pill>Primary</Pill>}
                 {on && !primary && (
                   <Button type="button" variant="outline" size="xs" onClick={() => onChange(makePrimary(value, r))}>
                     Make primary
@@ -236,7 +237,7 @@ export function NewBead({ what, onClose, onCreated, onDirty }: P) {
       >
         <form aria-busy={busy} onSubmit={submit} onKeyDown={onKey} onFocus={discard.onFocus} noValidate className={LONG_FORM}>
           <DialogTitle className="mb-3 flex-none">
-            New {what} {!fixed && <span className="font-mono text-xs font-normal text-muted-foreground">bd create</span>}
+            New {what}
           </DialogTitle>
 
           <div className={LONG_FORM_BODY} data-form-body onFocus={showFocused}>
@@ -270,7 +271,7 @@ export function NewBead({ what, onClose, onCreated, onDirty }: P) {
 
               {has('acceptance') && (
                 <Field>
-                  <FieldLabel htmlFor="nb-accept">Acceptance criteria (optional, free text for now)</FieldLabel>
+                  <FieldLabel htmlFor="nb-accept">Criteria (optional)</FieldLabel>
                   <Textarea
                     id="nb-accept"
                     className="field-sizing-fixed resize-y font-mono text-xs md:text-xs"
@@ -281,7 +282,7 @@ export function NewBead({ what, onClose, onCreated, onDirty }: P) {
                     placeholder={ACCEPTANCE_PLACEHOLDER}
                     aria-describedby="nb-accept-note"
                   />
-                  <FieldDescription id="nb-accept-note">Approve spec needs the story line and one criterion per line in the form shown.</FieldDescription>
+                  <FieldDescription id="nb-accept-note">Approval needs a story and one criterion per line.</FieldDescription>
                 </Field>
               )}
 
@@ -293,7 +294,7 @@ export function NewBead({ what, onClose, onCreated, onDirty }: P) {
                       <NativeSelect className="w-full" id="nb-type" value={form.type} onChange={(e) => set('type', e.target.value)} aria-invalid={!!errors.type}>
                         {TYPE_GROUPS.map(([group, types]) => (
                           <NativeSelectOptGroup key={group} label={group}>
-                            {types.map((t) => <NativeSelectOption key={t} value={t}>{t}</NativeSelectOption>)}
+                            {types.map((t) => <NativeSelectOption key={t} value={t}>{typeName(t)}</NativeSelectOption>)}
                           </NativeSelectOptGroup>
                         ))}
                       </NativeSelect>
@@ -301,7 +302,7 @@ export function NewBead({ what, onClose, onCreated, onDirty }: P) {
                     </Field>
                     <Field>
                       <FieldTitle>Spec format</FieldTitle>
-                      <FieldDescription><span className="font-mono text-foreground">{defaultSpecFormat(form.type)}</span>, the default for this type. It cannot be chosen yet.</FieldDescription>
+                      <FieldDescription>{formatName(defaultSpecFormat(form.type))}</FieldDescription>
                     </Field>
                   </>
                 )}
@@ -314,7 +315,7 @@ export function NewBead({ what, onClose, onCreated, onDirty }: P) {
                 </Field>
                 {has('parent') && (
                   <Field>
-                    <FieldLabel htmlFor="nb-parent">Parent epic {form.type === 'epic' && '(optional)'}</FieldLabel>
+                    <FieldLabel htmlFor="nb-parent">Epic {form.type === 'epic' && '(optional)'}</FieldLabel>
                     <NativeSelect
                       className="w-full"
                       id="nb-parent"
@@ -330,7 +331,7 @@ export function NewBead({ what, onClose, onCreated, onDirty }: P) {
                       ))}
                     </NativeSelect>
                     {err('parent', 'nb-parent-err')}
-                    {epicsError && <FieldError>Epics unavailable: {epicsError}</FieldError>}
+                    {epicsError && <FieldError>The epics could not be read. {epicsError}</FieldError>}
                   </Field>
                 )}
                 {has('due') && (
@@ -353,7 +354,7 @@ export function NewBead({ what, onClose, onCreated, onDirty }: P) {
 
               {has('repos') && (
                 <Field>
-                  <FieldLabel id="nb-repos-lbl" htmlFor="nb-repos">Repos (first ticked is the primary)</FieldLabel>
+                  <FieldLabel id="nb-repos-lbl" htmlFor="nb-repos">Repos (the first is the primary)</FieldLabel>
                   <RepoPicker id="nb-repos" value={form.repos} onChange={(r) => set('repos', r)} error={errors.repos} />
                 </Field>
               )}

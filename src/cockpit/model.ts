@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
-import { BD_TIMEOUT_MS, type Bead, type Comment, type ListedBead } from '../core/bd.ts';
+import { BD_TIMEOUT_MS, beadsFailed, type Bead, type Comment, type ListedBead } from '../core/bd.ts';
 import { approvalWip, criteriaChanged } from '../core/approve.ts';
 import { contextOf, isContainerType, latestPr, mergedAsReason, parseCriteria, planApprovedAt, repoOf, specProblems, specReady, type Criterion } from '../core/facts.ts';
 import { beadVersion } from '../core/edit-bead.ts';
@@ -27,6 +27,7 @@ import type { NoticeSnapshot } from './notice-watch.ts';
 import type { WatchedPull, WatchedPulls } from './news-watch.ts';
 import { epicTree, type EpicTree } from './epic-tree.ts';
 import type { Ctx, Gitea } from '../cli/ctx.ts';
+import { noBead } from '../core/bead-rules.ts';
 
 export type BeadCard = {
   id: string;
@@ -250,11 +251,11 @@ function sanitise(b: ListedBead): ListedBead {
 }
 
 function notFound(id: string): Error {
-  return Object.assign(new Error(`bead ${id} not found`), { code: 'NOT_FOUND' });
+  return Object.assign(new Error(noBead(id)), { code: 'NOT_FOUND' });
 }
 
 function unavailable(e: unknown): Error {
-  return new Error(`Beads unavailable: ${e instanceof Error ? e.message : String(e)}`);
+  return new Error(beadsFailed(e instanceof Error ? e.message : String(e)));
 }
 
 function push(map: Map<string, string[]>, key: string, value: string): void {

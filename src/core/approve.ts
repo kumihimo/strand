@@ -1,5 +1,6 @@
 import type { Ctx } from '../cli/ctx.ts';
 import type { Bead, ListedBead } from './bd.ts';
+import { ActionError, closedBead, noBead } from './bead-rules.ts';
 import { bindingsFor, patchBinding } from './binding.ts';
 import { criteriaHash } from './criteria-hash.ts';
 import { criteriaBaseline, isContainerType, parseCriteria, planApprovedAt, specProblems } from './facts.ts';
@@ -8,13 +9,22 @@ import { isWorkItem, loadSnapshot, localStage } from './snapshot.ts';
 import type { Stage } from './stage.ts';
 import { checkBuild, wipCounts } from './wip.ts';
 
+export const NOTE_PROBLEM = 'Write what needs to change, in at most 2000 characters.';
+
 type ApproveCtx = Pick<Ctx, 'beads' | 'config'>;
+
+/** The spec was approved before: no error for the hooks, which approve what may be approved already. */
+export class ApprovedAlreadyError extends ActionError {
+  constructor(id: string) {
+    super('refused', `The spec of ${id} is approved already.`);
+  }
+}
 
 /** The spec does not meet the approval rules. The message joins every problem with "; ". */
 export class SpecProblemsError extends Error {
   problems: string[];
   constructor(problems: string[]) {
-    super(problems.join('; '));
+    super(`The spec is not ready. ${problems.join('; ')}`);
     this.name = 'SpecProblemsError';
     this.problems = problems;
   }
@@ -41,9 +51,9 @@ export async function approveSpec(
 ): Promise<{ warn?: string }> {
   const snap = await loadSnapshot(ctx.beads);
   const b = snap.beads.get(id);
-  if (!b) throw new Error(`bead ${id} not found`);
-  if (b.status === 'closed') throw new Error(`bead ${id} is closed`);
-  if (planApprovedAt(b.notes) !== undefined) throw new Error(`bead ${id} is already approved`);
+  if (!b) throw new ActionError('not-found', noBead(id));
+  if (b.status === 'closed') throw new ActionError('refused', closedBead(id));
+  if (planApprovedAt(b.notes) !== undefined) throw new ApprovedAlreadyError(id);
   const hasCriteria = parseCriteria(b.acceptance_criteria).length > 0;
   // An approved plan or a claim may come before the criteria exist; the engineer's own approval checks the spec.
   if (opts.by === 'cli' || opts.by === 'cockpit') {
@@ -53,7 +63,7 @@ export async function approveSpec(
   // An epic or a milestone is not a work item: it never counts toward WIP, so approving one is never held back by it.
   const items = [...snap.beads.values()].filter(isWorkItem).map((x) => ({ id: x.id, stage: localStage(x), status: x.status }));
   const wip: { ok: boolean; reason?: string } = isContainerType(b.issue_type) ? { ok: true } : approvalWip(items, id, ctx.config.wip);
-  if (!wip.ok) throw new Error(wip.reason);
+  if (!wip.ok) throw new ActionError('refused', `${wip.reason} Finish a bead first, or choose Warn under Settings > Work in progress.`);
   await ctx.beads.note(id, `plan-approved ${(opts.now ?? new Date()).toISOString()}`);
   if (hasCriteria) await ctx.beads.note(id, `criteria ${criteriaHash(b.acceptance_criteria)}`);
   for (const { sessionId } of bindingsFor(ctx.config.trackerDir, id)) {
@@ -64,7 +74,7 @@ export async function approveSpec(
 
 async function loadOne(ctx: ApproveCtx, id: string): Promise<ListedBead> {
   const b = (await loadSnapshot(ctx.beads)).beads.get(id);
-  if (!b) throw new Error(`bead ${id} not found`);
+  if (!b) throw new ActionError('not-found', noBead(id));
   return b;
 }
 
@@ -93,9 +103,9 @@ export function criteriaChanged(b: ListedBead | Bead): boolean {
  */
 export async function acceptCriteria(ctx: ApproveCtx, id: string): Promise<void> {
   const b = await loadOne(ctx, id);
-  if (b.status === 'closed') throw new Error(`bead ${id} is closed`);
-  if (planApprovedAt(b.notes) === undefined) throw new Error(`bead ${id} is not approved`);
-  if (parseCriteria(b.acceptance_criteria).length === 0) throw new Error(`bead ${id} has no acceptance criteria`);
+  if (b.status === 'closed') throw new ActionError('refused', closedBead(id));
+  if (planApprovedAt(b.notes) === undefined) throw new ActionError('refused', `The spec of ${id} is not approved yet. Approve it first.`);
+  if (parseCriteria(b.acceptance_criteria).length === 0) throw new ActionError('refused', `Bead ${id} has no criteria yet. Write them first.`);
   await writeBaseline(ctx, id, b.acceptance_criteria);
 }
 
@@ -104,7 +114,7 @@ export async function acceptCriteria(ctx: ApproveCtx, id: string): Promise<void>
  * tells when another one waits (ADR 0059); without that the request goes through all the same.
  */
 export async function requestChanges(ctx: ApproveCtx, id: string, note: string): Promise<void> {
-  if (typeof note !== 'string' || note.length < 1 || note.length > 2000) throw new Error('note must be 1 to 2000 characters');
+  if (typeof note !== 'string' || note.length < 1 || note.length > 2000) throw new ActionError('invalid', NOTE_PROBLEM);
   // Read before the request is written: whoever sees it may change the spec at once.
   const spec = await loadOne(ctx, id).then(specHash, () => undefined);
   await ctx.beads.comment(id, `changes requested: ${note}`);

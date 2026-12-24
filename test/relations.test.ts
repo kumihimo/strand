@@ -78,10 +78,10 @@ test('addLink refuses a cycle with bd\'s reason, and adds nothing', async () => 
 
 test('addLink refuses a link to the bead itself or to an unknown bead, before any write', async () => {
   const t = tracker(['t-a']);
-  await assert.rejects(addLink(t.c, 't-a', { kind: 'blocks', target: 't-a' }), { code: 'invalid', message: 'a bead cannot link to itself' });
-  await assert.rejects(addLink(t.c, 't-a', { kind: 'related', target: 't-zzz' }), { code: 'invalid', message: 'bead t-zzz not found' });
-  await assert.rejects(addLink(t.c, 't-a', { kind: 'blocks', target: '--help' }), { code: 'invalid', message: 'enter a bead id' });
-  await assert.rejects(addLink(t.c, 't-nope', { kind: 'blocks', target: 't-a' }), { code: 'not-found', message: 'bead t-nope not found' });
+  await assert.rejects(addLink(t.c, 't-a', { kind: 'blocks', target: 't-a' }), { code: 'invalid', message: 'A bead cannot link to itself.' });
+  await assert.rejects(addLink(t.c, 't-a', { kind: 'related', target: 't-zzz' }), { code: 'invalid', message: 'Bead t-zzz was not found. It may be deleted, or the id is wrong.' });
+  await assert.rejects(addLink(t.c, 't-a', { kind: 'blocks', target: '--help' }), { code: 'invalid', message: 'Enter a bead id.' });
+  await assert.rejects(addLink(t.c, 't-nope', { kind: 'blocks', target: 't-a' }), { code: 'not-found', message: 'Bead t-nope was not found. It may be deleted, or the id is wrong.' });
   assert.deepEqual(t.writes, []);
 });
 
@@ -98,15 +98,15 @@ test('related links show on both beads and go from both', async () => {
 test('removeLink touches only the link of the kind asked for, and refuses one that is not there', async () => {
   const t = tracker(['t-a', 't-b']);
   await addLink(t.c, 't-a', { kind: 'blocks', target: 't-b' });
-  await assert.rejects(removeLink(t.c, 't-a', { kind: 'related', target: 't-b' }), { code: 'refused', message: 'No such link.' });
-  await assert.rejects(removeLink(t.c, 't-a', { kind: 'blocked-by', target: 't-b' }), { code: 'refused', message: 'No such link.' });
+  await assert.rejects(removeLink(t.c, 't-a', { kind: 'related', target: 't-b' }), { code: 'refused', message: 'This link is gone already.' });
+  await assert.rejects(removeLink(t.c, 't-a', { kind: 'blocked-by', target: 't-b' }), { code: 'refused', message: 'This link is gone already.' });
   assert.deepEqual(t.rows, [dep('t-b', 't-a', 'blocks')]);
 });
 
 test('a discovered-from link can be removed, and adding one is refused', async () => {
   const t = tracker(['t-a', 't-b']);
   t.rows.push(dep('t-a', 't-b', 'discovered-from'));
-  await assert.rejects(addLink(t.c, 't-a', { kind: 'discovered-from', target: 't-b' }), { code: 'invalid', message: 'a discovered-from link can only be removed' });
+  await assert.rejects(addLink(t.c, 't-a', { kind: 'discovered-from', target: 't-b' }), { code: 'invalid', message: 'This kind of link can only be removed.' });
   await removeLink(t.c, 't-a', { kind: 'discovered-from', target: 't-b' });
   assert.deepEqual(t.rows, []);
 });

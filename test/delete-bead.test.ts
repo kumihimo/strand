@@ -42,9 +42,9 @@ test('deleteBead refuses a bead with a branch or a PR, at any stage, and keeps i
     bead('t-pr', { labels: ['pr:o/r#4'] }),
   ]);
   try {
-    await assert.rejects(deleteBead(x.c, 't-br', live), { name: 'ActionError', code: 'refused', message: 'Has a branch.' });
-    await assert.rejects(deleteBead(x.c, 't-done', live), { code: 'refused', message: 'Has a branch.' });
-    await assert.rejects(deleteBead(x.c, 't-pr', live), { code: 'refused', message: 'Has a PR.' });
+    await assert.rejects(deleteBead(x.c, 't-br', live), { name: 'ActionError', code: 'refused', message: 'It has a branch, so it cannot be deleted.' });
+    await assert.rejects(deleteBead(x.c, 't-done', live), { code: 'refused', message: 'It has a branch, so it cannot be deleted.' });
+    await assert.rejects(deleteBead(x.c, 't-pr', live), { code: 'refused', message: 'It has a PR, so it cannot be deleted.' });
     assert.deepEqual(x.deleted, []);
   } finally {
     x.done();
@@ -68,7 +68,7 @@ test('deleteBead refuses a bead with children, by parent field or parent-child d
     bead('t-c2', { dependencies: [{ issue_id: 't-c2', depends_on_id: 't-e', type: 'parent-child' }] }),
   ]);
   try {
-    await assert.rejects(deleteBead(x.c, 't-e', live), { code: 'refused', message: 'Has 2 child beads.' });
+    await assert.rejects(deleteBead(x.c, 't-e', live), { code: 'refused', message: '2 beads are under it. Move them to another epic first, closed ones too.' });
     assert.deepEqual(x.deleted, []);
   } finally {
     x.done();
@@ -85,7 +85,7 @@ test('deleteBead takes no epic and no milestone: those go through deleteContaine
 test('deleteBead refuses a bead another bead depends on', async () => {
   const x = setup([bead('t-a'), bead('t-b', { dependencies: [{ issue_id: 't-b', depends_on_id: 't-a', type: 'blocks' }] })]);
   try {
-    await assert.rejects(deleteBead(x.c, 't-a', live), { code: 'refused', message: '1 bead depends on it.' });
+    await assert.rejects(deleteBead(x.c, 't-a', live), { code: 'refused', message: '1 bead waits for it. Remove that link first.' });
     assert.deepEqual(x.deleted, []);
     // The bead that depends on another can go: the link goes with it.
     await deleteBead(x.c, 't-b', live);
@@ -111,7 +111,7 @@ test('deleteBead clears every binding that names the bead, and keeps the rest', 
 test('deleteBead: an unknown bead is not found, and nothing is deleted', async () => {
   const x = setup([bead('t-1')]);
   try {
-    await assert.rejects(deleteBead(x.c, 't-nope', live), { code: 'not-found', message: 'bead t-nope not found' });
+    await assert.rejects(deleteBead(x.c, 't-nope', live), { code: 'not-found', message: 'Bead t-nope was not found. It may be deleted, or the id is wrong.' });
     assert.deepEqual(x.deleted, []);
   } finally {
     x.done();

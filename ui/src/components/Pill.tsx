@@ -21,12 +21,12 @@ export function PriorityPill({ priority }: { priority: number }) {
 }
 
 const STATUS: Record<StatusPillText, Variant> = {
-  closed: 'muted',
-  'on hold': 'warning',
-  blocked: 'destructive',
-  'awaiting approval': 'warning',
-  ready: 'success',
-  'in progress': 'info',
+  Closed: 'muted',
+  'On hold': 'warning',
+  Blocked: 'destructive',
+  'Awaiting approval': 'warning',
+  Ready: 'success',
+  'In progress': 'info',
 };
 
 export function StatusPill({ card }: { card: BeadCard }) {

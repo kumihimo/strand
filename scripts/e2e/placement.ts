@@ -289,12 +289,12 @@ async function main(): Promise<void> {
       if (!hash.startsWith(`#/${want}`)) note('Go menu', [`Ctrl+${key} shows ${hash}, not ${want}`]);
     }
 
-    // In a narrow window the sidebar is a sheet, and View > Toggle Sidebar opens it.
+    // In a narrow window the sidebar is a sheet, and View > Toggle sidebar opens it.
     await page.setViewportSize(SIZES[1][1]);
     const sheet = page.locator('[data-mobile="true"][data-slot="sidebar"]');
     const toggle = async () => {
       await page.getByRole('menuitem', { name: 'View', exact: true }).click();
-      await page.getByRole('menuitem', { name: /^Toggle Sidebar/ }).click();
+      await page.getByRole('menuitem', { name: /^Toggle sidebar/ }).click();
       await sheet.waitFor({ timeout: 3_000 });
       await page.waitForTimeout(400);
     };
@@ -403,7 +403,7 @@ async function main(): Promise<void> {
     await page.waitForTimeout(200);
     if ((await focused(page)) !== 'Request changes') note('Request changes', [`after Cancel, focus is on ${await focused(page)}`]);
 
-    await asks('Request changes', () => button('Request changes').click(), page.getByLabel('Change request note'), {
+    await asks('Request changes', () => button('Request changes').click(), page.getByLabel('What should change'), {
       Cancel: () => page.locator('.detail form').getByRole('button', { name: 'Cancel' }).click(),
     });
     if ((await focused(page)) !== 'Request changes') note('Request changes', [`after Discard, focus is on ${await focused(page)}`]);
@@ -491,7 +491,7 @@ async function main(): Promise<void> {
     // A bead that cannot be read: close is where it always is.
     await page.route('**/api/beads/demo-none', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"The tracker did not answer."}' }));
     await page.evaluate(() => void (location.hash = '#/board?bead=demo-none'));
-    await page.getByText('Could not load demo-none').waitFor({ timeout: 10_000 });
+    await page.getByText('demo-none could not be read.').waitFor({ timeout: 10_000 });
     await look(page, 'drawer-failed');
     await page.locator('.detail').getByRole('button', { name: /^Close/ }).click();
     await page.locator('.pagecol > .detail').waitFor({ state: 'detached' });
@@ -613,7 +613,7 @@ async function main(): Promise<void> {
     const n = Math.min(4, await ticks.count());
     for (let i = 0; i < n; i++) await ticks.nth(i).click();
     await look(page, 'epics-ticked');
-    await button(/^Queue selected/).click();
+    await button(/^Queue \d+ beads?$/).click();
     await go('#/board');
     const queued = page.locator('[aria-label^="Queue controls for "]');
     await until('a queued bead on the Board', 10_000, async () => ((await queued.count()) ? true : undefined)).catch(() => note('board', ['no bead stayed queued, so its controls were not checked']));

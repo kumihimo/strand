@@ -229,7 +229,7 @@ test('stop: a verified bead with no branch or PR closes and releases', async () 
   const t = setup({ beads: [bead('sub-a1', { notes: APPROVED, acceptance_criteria: VERIFIED })] });
   try {
     t.bind({ bead: 'sub-a1', epic: 'sub-e1' });
-    assert.deepEqual(await t.stop(), { systemMessage: 'Closed bead sub-a1: every acceptance criterion is verified.' });
+    assert.deepEqual(await t.stop(), { systemMessage: 'Closed bead sub-a1: every criterion is verified.' });
     assert.deepEqual(t.calls, ['snapshot', 'close sub-a1 All acceptance criteria verified @s1']);
     assert.deepEqual(t.binding(), { bead: 'sub-e1', epic: 'sub-e1' });
   } finally {
@@ -287,7 +287,7 @@ test('stop: edits this turn ask Claude to check the criteria, once per dirty tur
     const r = await t.stop();
     assert.equal(
       r.block,
-      "Bead sub-a1 is in progress and files changed this turn. Check its acceptance criteria (bd show sub-a1). A criterion is met only when the check it names passes: run it, then tick the line with the evidence, as '- [x] <criterion> (verified: <command> passed)', using bd update sub-a1 --acceptance '<full list>'. If no command can check a criterion, ask the user and write '(verified: user confirmed)'. If the bead has no criteria, ask the user whether it is done. Otherwise say which criteria remain.",
+      "Bead sub-a1 is in progress and files changed this turn. Check its criteria (bd show sub-a1). A criterion is met only when the check it names passes: run it, then tick the line with the evidence, as '- [x] <criterion> (verified: <command> passed)', using bd update sub-a1 --acceptance '<full list>'. If no command can check a criterion, ask the user and write '(verified: user confirmed)'. If the bead has no criteria, ask the user whether it is done. Otherwise say which criteria remain.",
     );
     assert.equal(t.binding().dirty, undefined);
     assert.deepEqual(await t.stop(), {});

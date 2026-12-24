@@ -81,7 +81,7 @@ test('AT-4 the first look at a tracker tells nothing of what is there, and the n
   assert.deepEqual(r.told(), []);
   r.waits('sub-b2');
   await watch.tick();
-  assert.deepEqual(r.told(), ['Waits for your approval|sub-b2 Title sub-b2']);
+  assert.deepEqual(r.told(), ['Awaiting approval|sub-b2 Title sub-b2']);
 });
 
 test('AT-4 each event is told once, not again by a later look, another Strand or one after a restart', async () => {
@@ -102,7 +102,7 @@ test('AT-4 what happened while the app was closed is told at its start, as one',
   await r.watch.tick();
   assert.deepEqual(r.told(), [], 'stopped');
   await r.make().tick();
-  assert.deepEqual(r.told(), ['2 beads need you|Waits for your approval: sub-a1 Title sub-a1\nWaits for your approval: sub-b2 Title sub-b2']);
+  assert.deepEqual(r.told(), ['2 beads need you|Awaiting approval: sub-a1 Title sub-a1\nAwaiting approval: sub-b2 Title sub-b2']);
 });
 
 test('AT-4 a spec that is sent back is told again once it changed, each time it is sent back', async () => {

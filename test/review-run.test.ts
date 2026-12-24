@@ -222,7 +222,7 @@ test('AT-7 a file name can only be a plain file in the folder, on every platform
 
 test('AT-8 any answer that is not whole and right fails the review, with the reason and without a result', async () => {
   const bad: [string, object, RegExp][] = [
-    ['malformed', { raw: 'no findings, approved' }, /the agent for security failed: it gave no answer/],
+    ['malformed', { raw: 'no findings, approved' }, /The agent for security failed: it gave no answer/],
     ['no structured answer', { raw: '{"type":"result","is_error":false,"result":"ok"}' }, /gave no answer/],
     ['an error', { error: 'Not logged in \u001b[31m' }, /failed: Not logged in \[31m/],
     ['a crash', { exit: 3, stderr: 'boom\n' }, /failed: boom/],
@@ -236,12 +236,12 @@ test('AT-8 any answer that is not whole and right fails the review, with the rea
     assert.ok(!who(r.claude.calls()).some((w) => w.startsWith('check')), `${what}: no check was started`);
   }
   const r = reviewRig({ plan: { bugs: { answer: { findings: [finding()] } }, checks: { 'Reads past the end': { answer: { verdict: 'approved', reason: 'x' } } } } });
-  await fails(r, /the check of a finding failed: its answer cannot be used/);
+  await fails(r, /The check of a finding failed: its answer cannot be used/);
 });
 
 test('AT-8 a slow agent fails the review and ends with everything it started', async () => {
   const r = reviewRig({ plan: { bugs: { sleepMs: 60_000, children: true } } });
-  await fails(r, /the agent for bugs failed: it took too long/, { agentMs: 4000 });
+  await fails(r, /The agent for bugs failed: it took too long/, { agentMs: 4000 });
   const child = Number(readFileSync(join(path.dirname(r.claude.path), 'child.pid'), 'utf8'));
   const [bugs] = r.claude.calls().filter((c) => c.who === 'bugs');
   await until('the agent and its child end', () => !pidAlive(bugs!.pid) && !pidAlive(child));
@@ -254,7 +254,7 @@ test('AT-8 a review can be seen while it runs, and stopped; its agents end with 
   const run = readRun(r.tracker, ID)!;
   assert.deepEqual(run.specialists.map((s) => s.state), ['running', 'done', 'done']);
   assert.equal(run.state, 'running');
-  await assert.rejects(r.review(), /A review of this bead runs already/);
+  await assert.rejects(r.review(), /A review of this bead is running already/);
   const agent = r.claude.calls().find((c) => c.who === 'bugs')!;
   assert.ok(pidAlive(agent.pid));
   assert.equal(askStop(r.tracker, ID), true);
@@ -273,7 +273,7 @@ test('AT-8 a failed review leaves the last finished one, and says that it is not
   await assert.rejects(r.review());
   assert.deepEqual(readResult(r.tracker, ID), first);
   const said = reviewLines(await reviewView(r.ctx, r.bead)).join('\n');
-  assert.match(said, /The last review failed: the agent for bugs failed: boom\. It has no result\.(?: The agents that ended cost about \$[\d.]+ at API prices\.)?\n\nThe last finished review of commit/);
+  assert.match(said, /The last review failed\. The agent for bugs failed: boom\. It has no result\.(?: The agents that ended cost about \$[\d.]+ at API prices\.)?\n\nThe last finished review of commit/);
 });
 
 test('AT-8 a review whose process was killed reads as stopped, and the sweep ends only its own agents', async (t) => {
@@ -363,7 +363,7 @@ test('AT-1 the tier is one label, and None takes it away', async () => {
 
 test('a bead with nothing to review says why, and starts nothing', async () => {
   const cases: [Parameters<typeof reviewRig>[0], RegExp][] = [
-    [{ bead: { issue_type: 'epic' } }, /code of its own/], [{ bead: { status: 'closed' } }, /is closed/], [{ bead: { labels: [] } }, /has no repo/],
+    [{ bead: { issue_type: 'epic' } }, /a branch of its own/], [{ bead: { status: 'closed' } }, /is closed/], [{ bead: { labels: [] } }, /has no repo/],
     [{ bead: { labels: ['repo:my app'] } }, /has no branch yet/], [{ bead: { labels: ['repo:my app', 'branch:ada/gone'] } }, /ada\/gone is not in my app/],
   ];
   for (const [o, why] of cases) {
@@ -476,7 +476,7 @@ test('AT-8 of two starts at once exactly one runs, and no agent of the other sta
   const r = reviewRig({ plan: { bugs: { sleepMs: 300, answer: { findings: [] } } } });
   const both = await Promise.allSettled([r.review(), r.review(), r.review()]);
   assert.deepEqual(both.map((b) => b.status).sort(), ['fulfilled', 'rejected', 'rejected']);
-  for (const b of both) if (b.status === 'rejected') assert.match(String(b.reason), /A review of this bead runs already|Another review starts now/);
+  for (const b of both) if (b.status === 'rejected') assert.match(String(b.reason), /A review of this bead is running already|Another review is starting/);
   assert.deepEqual(who(r.claude.calls()), ['bugs', 'criteria', 'security']);
   assert.ok(!existsSync(lockOf(r)), 'the lock is free');
   await r.review();
@@ -501,11 +501,11 @@ test('AT-8 the lock is freed on every way out, and only a dead owner loses it', 
   const long = '2020-01-01T00:00:00.000Z';
   const now = () => new Date().toISOString();
   owned(process.pid, now());
-  await assert.rejects(r.review(), /A review of sub-b2 runs\. One runs at a time/);
+  await assert.rejects(r.review(), /A review of sub-b2 is running\. Wait until it is done, or stop it/);
   // Silent since the PC slept, but the pid is still that of a review.
   const asleep = proc('review', 'start', 'sub-b2');
   owned(asleep, long);
-  await assert.rejects(r.review(), /A review of sub-b2 runs/);
+  await assert.rejects(r.review(), /A review of sub-b2 is running/);
   assert.equal(r.claude.calls().length, before, 'no agent of a refused start');
   // The pid went to another program, or to nobody, or the lock was never written whole.
   owned(proc('other'), long);
@@ -513,7 +513,7 @@ test('AT-8 the lock is freed on every way out, and only a dead owner loses it', 
   owned(2 ** 30, now());
   await r.review();
   writeFileSync(lockOf(r), '');
-  await assert.rejects(r.review(), /Another review starts now/);
+  await assert.rejects(r.review(), /Another review is starting/);
   utimesSync(lockOf(r), 1, 1);
   await r.review();
   assert.ok(!existsSync(lockOf(r)));

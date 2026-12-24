@@ -154,7 +154,7 @@ test('AT-10 one live terminal per chat, and resume only for a session of the cha
   assert.deepEqual(s.started[0]!.args, ['CLI', 'manage', '--epic', 't-e1', '--resume', sid(1)]);
   const again = await s.start('t-e1');
   assert.equal(again.status, 409);
-  assert.match(again.body.error, /this chat already has a live terminal/);
+  assert.match(again.body.error, /This chat has a live session already\./);
   // Two starts at once: one wins.
   const both = await Promise.all([s.start('workspace'), s.start('workspace')]);
   assert.deepEqual(both.map((x) => x.status).sort(), [201, 409]);
@@ -289,6 +289,6 @@ test('AT-14 a live epic chat is no bead work: board, detail, queue and the epic 
   assert.deepEqual(s.started.map((x) => x.args[1]), ['manage', 'work']);
   const full = await s.start('workspace');
   assert.equal(full.status, 409);
-  assert.match(full.body.error, /terminal limit reached \(2\)/);
+  assert.match(full.body.error, /The limit of sessions is reached \(2\)/);
   assert.equal(existsSync(join(s.tracker, '.strand', 'bindings')), false);
 });

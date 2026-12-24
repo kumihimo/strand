@@ -115,7 +115,7 @@ test('AT-6 no consent, an unknown tool, a bad body or an installed tool: 400 or 
   for (const payload of [{ tool: 'claude' }, { tool: 'claude', consent: false }, { tool: 'claude', consent: 'yes' }]) {
     const r = await post(payload);
     assert.equal(r.statusCode, 400, JSON.stringify(payload));
-    assert.match(r.json().error, /consent/);
+    assert.match(r.json().error, /Accept the licence first/);
   }
   for (const payload of [{ tool: 'git', consent: true }, { tool: '__proto__', consent: true }, { tool: 'rm -rf /', consent: true }]) {
     const r = await post(payload);
@@ -126,7 +126,7 @@ test('AT-6 no consent, an unknown tool, a bad body or an installed tool: 400 or 
   // Installed at any version: an old but gets its upgrade instruction, not an install.
   const old = await post({ tool: 'but', consent: true });
   assert.equal(old.statusCode, 409);
-  assert.match(old.json().error, /already installed/);
+  assert.match(old.json().error, /installed already/);
   assert.match(old.json().error, /but update/);
   const ok = await post({ tool: 'gh', consent: true });
   assert.equal(ok.statusCode, 409);
@@ -143,7 +143,7 @@ test('AT-7 a second install while one runs answers 409', async () => {
   assert.equal(first.json().install.state, 'running');
   const second = await s.inject({ method: 'POST', url: '/api/setup/install', headers: H, payload: { tool: 'gh', consent: true } });
   assert.equal(second.statusCode, 409);
-  assert.match(second.json().error, /running/);
+  assert.match(second.json().error, /is being installed/);
   assert.equal(installs.length, 1);
   installs[0]!.finish(new Error('stop'));
   await settle();

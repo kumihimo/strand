@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ApprovedAlreadyError } from '../src/core/approve.ts';
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { readBinding, writeBinding } from '../src/core/binding.ts';
@@ -102,7 +103,7 @@ const bash = (deps: TrackDeps, command: string) => track(deps, 'Bash', { command
 const plan = (deps: TrackDeps, text: string) => track(deps, 'ExitPlanMode', { plan: text });
 
 const alreadyApproved = (id: string) => async () => {
-  throw new Error(`bead ${id} is already approved`);
+  throw new ApprovedAlreadyError(id);
 };
 
 // --- track_plan and claim_approved ------------------------------------------------------------
@@ -145,7 +146,7 @@ test('claim_approved: an epic sets the epic, a task clears it', async () => {
 });
 
 test('claim_approved: a WIP warning rides along in the context', async () => {
-  const t = setup({ beads: [bead('sub-a1b')], approve: async () => ({ warn: 'Review is at its WIP limit (3/3)' }) });
+  const t = setup({ beads: [bead('sub-a1b')], approve: async () => ({ warn: 'Review is at its WIP limit (3/3).' }) });
   try {
     const r = await plan(t.deps, 'Bead: sub-a1b');
     assert.equal(
@@ -161,7 +162,7 @@ test('claim_approved: refuse mode throws, so bind anyway, write nothing, and ret
   const t = setup({
     beads: [bead('sub-a1b')],
     approve: async () => {
-      throw new Error('Build is at its WIP limit (3/3)');
+      throw new Error('Build is at its WIP limit (3/3).');
     },
   });
   try {
@@ -287,7 +288,7 @@ test('track_claim: an already approved bead is silent', async () => {
 });
 
 test('track_claim: a WIP warning and a refuse reason come back as context, the bind stays', async () => {
-  const warn = setup({ beads: [bead('sub-a1b')], approve: async () => ({ warn: 'Review is at its WIP limit (3/3)' }) });
+  const warn = setup({ beads: [bead('sub-a1b')], approve: async () => ({ warn: 'Review is at its WIP limit (3/3).' }) });
   try {
     const r = await bash(warn.deps, 'bd update sub-a1b --claim');
     assert.match(r.additionalContext!, /Warning: Review is at its WIP limit \(3\/3\)\./);
@@ -297,7 +298,7 @@ test('track_claim: a WIP warning and a refuse reason come back as context, the b
   const refuse = setup({
     beads: [bead('sub-a1b')],
     approve: async () => {
-      throw new Error('Review is at its WIP limit (3/3)');
+      throw new Error('Review is at its WIP limit (3/3).');
     },
   });
   try {
@@ -525,7 +526,7 @@ test('criteria: a changed hash tells Claude to ask the engineer', async () => {
     const r = await bash(t.deps, 'bd update sub-a1b --acceptance="- [ ] b (check: y)"');
     assert.equal(
       r.additionalContext,
-      'The acceptance criteria of sub-a1b changed after approval. Show the engineer the change and ask. On a yes, run strand criteria accept sub-a1b.',
+      'The criteria of sub-a1b changed after approval. Show the engineer the change and ask. On a yes, run strand criteria accept sub-a1b.',
     );
   } finally {
     t.done();

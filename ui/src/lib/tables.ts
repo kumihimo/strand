@@ -50,14 +50,14 @@ export const EPIC_SORT_KEYS = ['priority', 'status', 'stage', 'type', 'updated',
 /** An epic's children. The sort is part of the view (filter.ts), as the Sort select sets it too. */
 export const epicTable = (queue: readonly string[]): TableDef<BeadCard> => ({
   key: 'cockpit.epics.view',
-  columns: [col('queue', 'Queue', queue), col('id', 'Child'), col('priority', 'Prio'), col('title', 'Title'), col('type', 'Type'), col('status', 'Status'), col('stage', 'Stage'), col('created', 'Date created'), REMOVE, col('blockedBy', 'Blocked by')],
+  columns: [col('queue', 'Queue', queue), col('id', 'Bead'), col('priority', 'Priority'), col('title', 'Title'), col('type', 'Type'), col('status', 'Status'), col('stage', 'Stage'), col('created', 'Date created'), REMOVE, col('blockedBy', 'Waits for')],
   sort: URGENT_FIRST,
   tie: byPriorityThenId,
 });
 
 export const MILESTONE_TABLE: TableDef<BeadCard> = {
   key: 'cockpit.milestones.sort',
-  columns: [col('epic', 'Epic'), col('id', 'Bead'), col('priority', 'Prio'), col('title', 'Title'), col('type', 'Type'), col('status', 'Status'), col('stage', 'Stage'), col('created', 'Date created'), REMOVE],
+  columns: [col('epic', 'Epic'), col('id', 'Bead'), col('priority', 'Priority'), col('title', 'Title'), col('type', 'Type'), col('status', 'Status'), col('stage', 'Stage'), col('created', 'Date created'), REMOVE],
   sort: URGENT_FIRST,
   tie: byPriorityThenId,
 };
@@ -70,8 +70,8 @@ type Comment = BeadDetail['comments'][number];
 /** Session and comment ids are UUIDs: hex text, where a run of digits is no number. A v7 one starts with its time. */
 const compareUuids: Compare<string> = (a, b) => a.localeCompare(b);
 
-const SESSION_STATES = ['live', 'ended', 'archived'] as const;
-export const sessionState = (s: Session): (typeof SESSION_STATES)[number] => (!s.endedAt ? 'live' : s.archived ? 'archived' : 'ended');
+const SESSION_STATES = ['Live', 'Ended', 'Archived'] as const;
+export const sessionState = (s: Session): (typeof SESSION_STATES)[number] => (!s.endedAt ? 'Live' : s.archived ? 'Archived' : 'Ended');
 
 export const SESSION_TABLE: TableDef<Session> = {
   key: 'cockpit.sessions.sort',

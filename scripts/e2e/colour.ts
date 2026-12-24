@@ -77,8 +77,8 @@ const PILLS = (theme: Theme): Record<string, Look> => {
   const [muted, red]: Look[] = [['transparent', 'var(--muted-foreground)', 'var(--border)'], [some('destructive', theme === 'light' ? 10 : 20), 'var(--destructive)', 'transparent']];
   return {
     P0: ['var(--destructive)', 'var(--background)', 'transparent'], P1: red!, P2: tinted('warning'), P3: muted!,
-    task: muted!, feature: muted!, bug: muted!,
-    ready: tinted('success'), 'in progress': tinted('info'), blocked: red!,
+    Task: muted!, Feature: muted!, Bug: muted!,
+    Ready: tinted('success'), 'In progress': tinted('info'), Blocked: red!,
   };
 };
 
@@ -122,6 +122,8 @@ async function main(): Promise<void> {
     const broke: string[] = [];
     page.on('pageerror', (e) => void broke.push(e.message));
     await page.getByRole('button', { name: 'Skip for now' }).click();
+    // The pointer is where a card comes, and a card under it has another ring.
+    await page.mouse.move(0, 0);
     await setTheme(page, 'light');
 
     const main = page.locator('main');

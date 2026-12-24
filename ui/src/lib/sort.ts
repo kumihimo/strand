@@ -44,7 +44,7 @@ const STATUS_RANK: Record<KnownStatus, number> = { in_progress: 0, open: 1, bloc
 export const STATUS_ORDER: readonly string[] = (Object.keys(STATUS_RANK) as KnownStatus[]).sort((a, b) => STATUS_RANK[a] - STATUS_RANK[b]);
 const statusRank = (s: string): number => (Object.hasOwn(STATUS_RANK, s) ? STATUS_RANK[s as KnownStatus] : STATUS_ORDER.length);
 
-const PILL_RANK: Record<StatusPillText, number> = { 'in progress': 0, 'awaiting approval': 1, ready: 2, blocked: 3, 'on hold': 4, closed: 5 };
+const PILL_RANK: Record<StatusPillText, number> = { 'In progress': 0, 'Awaiting approval': 1, Ready: 2, Blocked: 3, 'On hold': 4, Closed: 5 };
 const pillRank = (c: BeadCard): number => (Object.hasOwn(STATUS_RANK, c.status) ? PILL_RANK[statusPill(c)] : STATUS_ORDER.length + 1);
 /** By the status pill, which is what the engineer sees, then by the bead's own status. An unknown status goes after the known ones. */
 export const compareStatus: Compare<BeadCard> = (a, b) => pillRank(a) - pillRank(b) || statusRank(a.status) - statusRank(b.status);

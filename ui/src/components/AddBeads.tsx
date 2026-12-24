@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { FieldError, FieldLegend, FieldSet } from './ui/field.tsx';
 import { Input } from './ui/input.tsx';
 import { Label } from './ui/label.tsx';
+import { plural } from '../../../src/core/names.ts';
 
 type P = { kind: ContainerKind; id: string; title: string; focusBack: () => HTMLElement | null; onClose: () => void; onError: (e: unknown) => void };
 
@@ -53,9 +54,9 @@ export function AddBeads({ kind, id, title, focusBack, onClose, onError }: P) {
       <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-lg forced-colors:border" onFocus={showFocused} onCloseAutoFocus={(e) => (e.preventDefault(), focusBack()?.focus())}>
         <DialogHeader>
           <DialogTitle>Add beads to {title}</DialogTitle>
-          <DialogDescription>A bead already in another {kind} moves here.</DialogDescription>
+          <DialogDescription>A bead in another {kind} moves here.</DialogDescription>
         </DialogHeader>
-        <Input type="search" aria-label="Filter beads by id or title" placeholder="Filter id or title" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <Input type="search" aria-label="Filter beads by id or title" placeholder="Filter by id or title" value={query} onChange={(e) => setQuery(e.target.value)} />
         <Label className="gap-1.5 text-xs font-normal">
           <Checkbox checked={closed} onCheckedChange={(v) => setClosed(v === true)} disabled={busy} />
           Closed beads too
@@ -85,8 +86,8 @@ export function AddBeads({ kind, id, title, focusBack, onClose, onError }: P) {
                     />
                     <span className="font-mono text-xs text-muted-foreground">{c.id}</span>
                     <span className="min-w-0 flex-1 truncate">{c.title}</span>
-                    {c.status === 'closed' && <span className="text-xs text-muted-foreground">closed</span>}
-                    {kind === 'milestone' && c.milestone && <span className="text-xs text-muted-foreground">moves from {milestoneTitle(c.milestone)}</span>}
+                    {c.status === 'closed' && <span className="text-xs text-muted-foreground">Closed</span>}
+                    {kind === 'milestone' && c.milestone && <span className="text-xs text-muted-foreground">Moves from {milestoneTitle(c.milestone)}</span>}
                   </Label>
                 </BeadHover>
               ))}
@@ -97,7 +98,7 @@ export function AddBeads({ kind, id, title, focusBack, onClose, onError }: P) {
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
           <Button type="button" onClick={add} disabled={busy || picked.length === 0}>
-            {busy ? 'Adding…' : picked.length === 1 ? 'Add 1 bead' : `Add ${picked.length} beads`}
+            {busy ? 'Adding…' : picked.length === 0 ? 'Add beads' : `Add ${plural(picked.length, 'bead')}`}
           </Button>
         </DialogFooter>
       </DialogContent>

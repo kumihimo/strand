@@ -140,7 +140,7 @@ async function main(): Promise<void> {
     const before = JSON.stringify(config());
     await docs.fill('docs');
     await docs.press('Enter');
-    await setting('docsRepo').getByRole('alert').getByText('Must be an absolute path.').waitFor({ timeout: 10_000 });
+    await setting('docsRepo').getByRole('alert').getByText('Give the full path, from the root or the drive.').waitFor({ timeout: 10_000 });
     if ((await docs.inputValue()) !== 'docs' || (await docs.getAttribute('aria-invalid')) !== 'true') fail('a refused text is gone or not marked');
     if (JSON.stringify(config()) !== before) fail('a refused path is saved');
     // The folders have one Save: with two of them, sessions would read a tracker nobody chose.
@@ -272,7 +272,7 @@ async function main(): Promise<void> {
     const modelId = setting('claudeModel').getByLabel('Model id');
     await modelId.fill('two words');
     await modelId.press('Enter');
-    await setting('claudeModel').getByRole('alert').getByText('Must be a model alias or id, or default.').waitFor({ timeout: 10_000 });
+    await setting('claudeModel').getByRole('alert').getByText('Give a model alias or id, or default.').waitFor({ timeout: 10_000 });
     // What is typed while the first is saved stays.
     await page.route('**/api/settings', async (r) => {
       if (r.request().method() === 'PUT') await new Promise((done) => setTimeout(done, 900));
@@ -378,7 +378,7 @@ async function main(): Promise<void> {
     await link('Work in progress').click();
     writeFileSync(file, JSON.stringify({ ...config(), wip: { mode: 'shout' } }));
     await page.evaluate(() => void dispatchEvent(new Event('focus')));
-    await setting('wip.mode').getByRole('alert').getByText('"shout" in the config file must be one of warn, refuse.').waitFor({ timeout: 10_000 });
+    await setting('wip.mode').getByRole('alert').getByText('The config file has "shout". Use one of warn, refuse.').waitFor({ timeout: 10_000 });
     await build.fill('5');
     await build.press('Enter');
     await setting('wip.build').getByRole('alert').getByText(/^When a limit is reached is "shout" in the config file/).waitFor({ timeout: 10_000 });
@@ -389,7 +389,7 @@ async function main(): Promise<void> {
     await saved('wip.build');
     writeFileSync(file, '{ broken');
     await page.evaluate(() => void dispatchEvent(new Event('focus')));
-    await main.getByRole('alert').getByText(/^Malformed config file/).waitFor({ timeout: 10_000 });
+    await main.getByRole('alert').getByText(/is not valid JSON\. Correct it/).waitFor({ timeout: 10_000 });
     same('what was shown stays', await build.inputValue(), '5');
     writeFileSync(file, good);
     await page.evaluate(() => void dispatchEvent(new Event('focus')));
@@ -426,7 +426,7 @@ async function main(): Promise<void> {
     await page.route('**/api/setup/install/gh', (r) => (asked++, r.fulfill({ json: state() })));
     await link('Tools').click();
     await button('Check again').click();
-    await main.getByRole('checkbox', { name: /I accept the GitHub CLI/ }).click();
+    await main.getByRole('checkbox', { name: /I accept the licence of GitHub CLI/ }).click();
     await main.getByRole('button', { name: /^Install GitHub CLI/ }).click();
     await main.getByText(/^Installing GitHub CLI/).waitFor();
     await link('Notifications').click();

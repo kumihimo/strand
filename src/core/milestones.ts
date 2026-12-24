@@ -44,10 +44,10 @@ export function isDueDate(v: unknown): v is string {
 
 /** Throw unless `id` names an open milestone in `rows`. */
 export function checkMilestone(rows: readonly Pick<ListedBead, 'id' | 'issue_type' | 'status'>[], id: unknown): string {
-  if (typeof id !== 'string' || !BEAD_ID.test(id)) throw new ActionError('invalid', `invalid milestone ${String(id)}`);
+  if (typeof id !== 'string' || !BEAD_ID.test(id)) throw new ActionError('invalid', `${String(id)} is not a bead id.`);
   const m = rows.find((r) => r.id === id);
-  if (m?.issue_type !== MILESTONE_TYPE) throw new ActionError('invalid', `${id} is not a milestone`);
-  if (m.status === 'closed') throw new ActionError('invalid', `milestone ${id} is closed`);
+  if (m?.issue_type !== MILESTONE_TYPE) throw new ActionError('invalid', `${id} is not a milestone. Choose a milestone.`);
+  if (m.status === 'closed') throw new ActionError('invalid', `Milestone ${id} is closed. Reopen it, or choose another.`);
   return id;
 }
 

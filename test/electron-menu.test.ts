@@ -31,7 +31,7 @@ test('AT-2 macOS keeps the native Strand, File, Edit, View, Go, Window and Help 
   assert.deepEqual(t.map((m) => m.label), ['Strand', 'File', 'Edit', 'View', 'Go', 'Window', 'Help']);
   assert.deepEqual(labels(menu(t, 'Strand')), ['about', 'Settings…', 'services', 'hide', 'hideOthers', 'unhide', 'quit']);
   assert.equal(find(t, 'Settings…')?.accelerator, 'Cmd+,');
-  assert.deepEqual(labels(menu(t, 'File')), ['New Bead…', 'close']);
+  assert.deepEqual(labels(menu(t, 'File')), ['New bead…', 'close']);
   assert.equal(t.find((m) => m.label === 'Edit')?.role, 'editMenu', 'Cmd+C, Cmd+V and Cmd+Z need the edit role');
   assert.equal(t.find((m) => m.label === 'Window')?.role, 'windowMenu');
 });
@@ -47,7 +47,7 @@ test('AT-3 macOS Go has the views on Cmd+1-3, Sessions, Back and Forward; File h
   assert.equal(find(t, 'Sessions…')?.accelerator, 'Cmd+Shift+E');
   assert.equal(find(t, 'Back')?.accelerator, 'Cmd+[');
   assert.equal(find(t, 'Forward')?.accelerator, 'Cmd+]');
-  assert.deepEqual([find(t, 'New Bead…')?.command, find(t, 'New Bead…')?.accelerator], ['new-bead', 'Cmd+N']);
+  assert.deepEqual([find(t, 'New bead…')?.command, find(t, 'New bead…')?.accelerator], ['new-bead', 'Cmd+N']);
   assert.deepEqual([find(t, 'Reload')?.command, find(t, 'Reload')?.accelerator], ['reload', 'Cmd+R']);
 });
 
@@ -69,9 +69,9 @@ test('AT-3 the preload passes on exactly the page messages and sends exactly the
   for (const c of PAGE_COMMANDS) assert.ok((PAGE_MESSAGES as readonly string[]).includes(c));
 });
 
-test('AT-5 macOS: Restart to Update in the Strand menu only once an update is verified', () => {
-  assert.equal(find(build(), 'Restart to Update'), undefined);
-  assert.equal(menu(build({ updateReady: true }), 'Strand').find((i) => i.label === 'Restart to Update')?.command, 'restart-to-update');
+test('AT-5 macOS: Restart to update in the Strand menu only once an update is verified', () => {
+  assert.equal(find(build(), 'Restart to update'), undefined);
+  assert.equal(menu(build({ updateReady: true }), 'Strand').find((i) => i.label === 'Restart to update')?.command, 'restart-to-update');
 });
 
 test('AT-6 mainCommandAllowed: only the fixed list, and devtools only when not packaged', () => {
@@ -83,13 +83,13 @@ test('AT-6 mainCommandAllowed: only the fixed list, and devtools only when not p
   }
 });
 
-test('AT-6 macOS View has Toggle Developer Tools only when not packaged', () => {
+test('AT-6 macOS View has Toggle developer tools only when not packaged', () => {
   assert.ok(!walk(build({ packaged: true })).some((i) => i.role === 'toggleDevTools'));
   assert.equal(walk(build({ packaged: false })).find((i) => i.role === 'toggleDevTools')?.accelerator, 'Alt+Cmd+I');
 });
 
 test('Help links go to the repo and its issues', () => {
-  assert.deepEqual(labels(menu(build(), 'Help')).slice(0, 2), ['Strand on GitHub', 'Report an Issue…']);
+  assert.deepEqual(labels(menu(build(), 'Help')).slice(0, 2), ['Strand on GitHub', 'Report a problem…']);
   assert.equal(linkFor('open:repo'), 'https://github.com/kumihimo/strand');
   assert.equal(linkFor('open:issues'), 'https://github.com/kumihimo/strand/issues/new');
   assert.equal(linkFor('reload'), undefined);
@@ -111,7 +111,7 @@ test('AT-7 the page guards an unload for unsaved text only, never for a live ter
 test('AT-8 Help has Licences on every platform, after the links, carrying the licences command', () => {
   // macOS here; Windows and Linux in test/menubar.test.ts (the in-page menu bar).
   const help = menu(build(), 'Help');
-  assert.deepEqual(labels(help).slice(0, 3), ['Strand on GitHub', 'Report an Issue…', 'Licences']);
+  assert.deepEqual(labels(help).slice(0, 3), ['Strand on GitHub', 'Report a problem…', 'Licences']);
   assert.equal(find(build(), 'Licences')?.command, 'licences');
   assert.ok((COMMANDS as readonly string[]).includes('licences'));
   assert.ok(!(PAGE_COMMANDS as readonly string[]).includes('licences'), 'main opens the window; the page never sees it');

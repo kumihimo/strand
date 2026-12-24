@@ -211,7 +211,7 @@ async function main(): Promise<void> {
     await main.getByLabel('Hide closed').click();
     await drawnAll(12);
     same('the beads', await ids(), ['button', 'docs', 'done', 'html', 'invoice', 'json', 'mix', 'rates', 'schema', 'sub', 'two', 'writer'].map(id).sort());
-    for (const [x, words] of [['writer', [id('writer'), 'Write the file', 'feature', 'Specify']], ['html', [id('html'), HTML, 'bug', 'Backlog']], ['done', [id('done'), 'Pick a library', 'spike', 'Done']], ['sub', [id('sub'), 'Formats', 'epic', '1 more under it']], ['rates', [id('rates'), 'Outside']], ['two', ['Shared with billing', 'Outside']]] as const) {
+    for (const [x, words] of [['writer', [id('writer'), 'Write the file', 'Feature', 'Specify']], ['html', [id('html'), HTML, 'Bug', 'Backlog']], ['done', [id('done'), 'Pick a library', 'Spike', 'Done']], ['sub', [id('sub'), 'Formats', 'Epic', '1 more under it']], ['rates', [id('rates'), 'Outside']], ['two', ['Shared with billing', 'Outside']]] as const) {
       const text = (await node(x).textContent())!;
       for (const w of words) if (!text.includes(w)) fail(`the node of ${x} reads "${text}", with no "${w}"`);
     }
@@ -226,7 +226,7 @@ async function main(): Promise<void> {
     same('three looks', new Set(Object.values(looks)).size, 3);
     for (const [kind, want] of Object.entries(looks)) {
       const entry = main.locator(`[data-line-kind="${kind}"]`);
-      same(`the legend of ${kind}`, [await look(entry.locator('path')), (await entry.textContent())!.toLowerCase().startsWith(kind)], [want, true]);
+      same(`the legend of ${kind}`, [await look(entry.locator('path')), (await entry.textContent())!.toLowerCase().startsWith(kind === 'blocks' ? 'holds up' : kind)], [want, true]);
     }
     await main.getByText('beads have no parent line').waitFor();
     // The boxes are plain cards. The edge has the colour of the epic, and so has the type of an epic.
@@ -239,7 +239,7 @@ async function main(): Promise<void> {
         const names = ['card', 'background', ...Array.from({ length: 8 }, (_, i) => `epic-${i + 1}`)].map((n) => [of(`var(--${n})`), n] as const);
         // In the light theme a page and a card are the same white.
         const name = (e: Element | null) => (e ? (names.find(([c]) => c === getComputedStyle(e).backgroundColor)?.[1] ?? 'none') : 'none');
-        const type = [...el.querySelectorAll('[data-variant]')].find((p) => /^(epic|task|feature|bug|spike)$/.test(p.textContent!))!;
+        const type = [...el.querySelectorAll('[data-variant]')].find((p) => /^(Epic|Task|Feature|Bug|Spike)$/.test(p.textContent!))!;
         const out = [name(el.querySelector('[data-slot="card"]')), name(el.querySelector('[data-epic-edge]')), name(type)];
         ref.remove();
         return out;
@@ -311,9 +311,9 @@ async function main(): Promise<void> {
     await drawer.waitFor({ state: 'detached' });
     await until('the focus back on the bead', 5_000, async () => ((await focused()) === id('writer') ? true : undefined));
     // What a screen reader gets: the name of a bead, and the way to the list.
-    same('its name', await node('writer').getAttribute('aria-label'), `${id('writer')} Write the file, feature, Specify. Waits for ${id('schema')}. Holds up ${id('button')}, ${id('docs')}. Under ${id('mix')}.`);
+    same('its name', await node('writer').getAttribute('aria-label'), `${id('writer')} Write the file, Feature, Specify. Waits for ${id('schema')}. Holds up ${id('button')}, ${id('docs')}. Under ${id('mix')}.`);
     const help = await canvas.locator('.react-flow').evaluate((el) => document.getElementById(el.getAttribute('aria-describedby')!)!.textContent!);
-    if (!/^Each bead here names its links, also those to beads outside the epic\. List, before this, is a table of the epic's own beads\./.test(help)) fail(`the tree is described as "${help}"`);
+    if (!/^The arrow keys go from bead to bead, Home to the epic, and Enter opens a bead\.$/.test(help)) fail(`the tree is described as "${help}"`);
     await shows('List').click();
     const cells = await main.getByRole('table').locator('tbody tr').allTextContents();
     for (const x of ['schema', 'writer', 'button', 'docs', 'html']) if (!cells.some((t) => t.includes(id(x)))) fail(`${x} is not in the list`);
@@ -337,8 +337,8 @@ async function main(): Promise<void> {
       await shot(x);
     }
     await openEpic('ring', 'A knot');
-    await canvas.getByText('cycle', { exact: true }).waitFor();
-    same('a cycle says so once', await canvas.getByText('cycle', { exact: true }).count(), 1);
+    await canvas.getByText('Cycle', { exact: true }).waitFor();
+    same('a cycle says so once', await canvas.getByText('Cycle', { exact: true }).count(), 1);
     console.log('AT-5: a cycle, no links and an empty epic draw, each bead once');
 
     // AT-6: a hundred.

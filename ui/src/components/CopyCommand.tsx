@@ -4,26 +4,26 @@ import { Notice } from './Notice.tsx';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from './ui/input-group.tsx';
 
 /** The copyable command (`strand work <id>`, or `strand manage` for `what`): what the pane shows when terminals are unavailable or cannot load. */
-export function CopyCommand({ command, what = 'a Claude Code session on this bead', reason }: { command: string; what?: string; reason?: string }) {
+export function CopyCommand({ command, what = 'a session on this bead', reason }: { command: string; what?: string; reason?: string }) {
   const ref = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState<string>();
   const copy = async () => {
-    if (await copyText(command)) return setCopied('Copied');
+    if (await copyText(command)) return setCopied('Copied.');
     ref.current?.focus();
     ref.current?.select();
     setCopied('Selected. Press Ctrl+C or ⌘C to copy.');
   };
   return (
     <>
-      <p className="mb-2 text-muted-foreground">Run in a terminal to start {what}:</p>
+      <p className="mb-2 text-muted-foreground">Run this in a terminal to start {what}:</p>
       <InputGroup className="mb-2 bg-background">
-        <InputGroupInput ref={ref} className="font-mono" readOnly value={command} aria-label="Start session command" onFocus={(e) => e.currentTarget.select()} />
+        <InputGroupInput ref={ref} className="font-mono" readOnly value={command} aria-label="Command that starts the session" onFocus={(e) => e.currentTarget.select()} />
         <InputGroupAddon align="inline-end">
           <InputGroupButton variant="secondary" onClick={() => void copy()}>Copy</InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
       {copied && <p className="mb-2 text-muted-foreground" role="status">{copied}</p>}
-      {reason && <Notice>Terminal unavailable: {reason}</Notice>}
+      {reason && <Notice>{reason}</Notice>}
     </>
   );
 }

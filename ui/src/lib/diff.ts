@@ -4,17 +4,17 @@ export type DiffView = 'unified' | 'split';
 export type ShownDiff = Extract<BeadDiff, { state: 'diff' }>;
 
 const STATUS_LABEL: Record<DiffStatus, string> = {
-  added: 'added',
-  deleted: 'deleted',
-  modified: 'modified',
-  renamed: 'renamed',
-  type: 'type changed',
-  conflict: 'conflict',
+  added: 'Added',
+  deleted: 'Deleted',
+  modified: 'Modified',
+  renamed: 'Renamed',
+  type: 'Type changed',
+  conflict: 'Conflict',
 };
 export const statusLabel = (f: DiffFile): string => STATUS_LABEL[f.status];
 
 /** What else to know about a file at a glance. */
-export const fileTags = (f: DiffFile): string[] => [...(f.binary ? ['binary'] : []), ...(f.tooLarge ? ['too large'] : [])];
+export const fileTags = (f: DiffFile): string[] => [...(f.binary ? ['Binary'] : []), ...(f.tooLarge ? ['Too large'] : [])];
 
 /** Why a file has no code under its name, or undefined when it has. */
 export function noCodeReason(f: DiffFile): string | undefined {
@@ -39,11 +39,11 @@ export const othersNote = (others: readonly string[]): string => `This bead also
 /** The lines above the files: what is compared, and what the viewer should know about it. */
 export function diffNotes(d: ShownDiff): string[] {
   const out: string[] = [];
-  if (d.own) out.push(`All uncommitted changes in this bead's own worktree of ${d.repo}.`);
-  else if (d.branch === undefined) out.push(`All uncommitted changes in ${d.repo}. Other beads worked on in this folder share them.`);
+  if (d.own) out.push(`Uncommitted changes in this bead's worktree of ${d.repo}.`);
+  else if (d.branch === undefined) out.push(`Uncommitted changes in ${d.repo}. All beads in this folder share them.`);
   else out.push(`What ${d.branch} changed since it left ${d.base}.`);
   if (d.others?.length) out.push(othersNote(d.others));
-  if (d.tooLarge) out.push('This diff is too large to show here, so only its files are listed.');
+  if (d.tooLarge) out.push('The changes are too large to show. Only the files are listed.');
   if (d.files.length < d.total) out.push(`The first ${d.files.length} of ${d.total} files are listed.`);
   return out;
 }

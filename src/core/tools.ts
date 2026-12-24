@@ -1,7 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { BranchMode } from './config.ts';
-import { run, ToolMissingError } from './exec.ts';
+import { run, ToolMissingError, installHint } from './exec.ts';
 import { resolveTool } from './vendor.ts';
 
 export { ToolMissingError };
@@ -38,7 +38,7 @@ export async function requireTool(
   opts: { path?: string } = {},
 ): Promise<string> {
   const exe = opts.path ?? name;
-  const hint = `Install ${name} and make sure it is on PATH`;
+  const hint = installHint(name);
   let out;
   try {
     out = await run(exe, ['--version']);
@@ -48,14 +48,14 @@ export async function requireTool(
   }
   const m = /\d+\.\d+\.\d+/.exec(out.stdout + '\n' + out.stderr);
   if (out.code !== 0 || !m) {
-    throw new ToolMissingError(name, hint, `${name} --version failed or printed no version. ${hint}`);
+    throw new ToolMissingError(name, hint, `${name} does not say its version. ${hint}`);
   }
   const found = m[0];
   if (compareVersions(found, minVersion) < 0) {
     throw new ToolMissingError(
       name,
-      `Upgrade ${name} to ${minVersion} or newer`,
-      `${name} ${found} is older than the required minimum ${minVersion}`,
+      `Upgrade ${name} to ${minVersion} or newer.`,
+      `${name} ${found} is too old. Upgrade ${name} to ${minVersion} or newer.`,
     );
   }
   return found;

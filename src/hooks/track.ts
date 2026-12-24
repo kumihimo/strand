@@ -12,12 +12,13 @@ import { findBead } from '../core/snapshot.ts';
 import { forgetBegan } from '../core/presence.ts';
 import { beginBead, existingWorktree } from '../core/worktree.ts';
 import { branchChange, newBranch } from './git-args.ts';
-import type { approveSpec } from '../core/approve.ts';
+import { ApprovedAlreadyError, type approveSpec } from '../core/approve.ts';
 import { GLOBAL_VALUE_FLAGS, UPDATE_VALUE_FLAGS, flagValue, parseCalls, positional } from './parse.ts';
 import { managerScope } from './manager.ts';
 import { clearWaiting, markPresent } from './needs-you.ts';
 import type { HookResult, TrackDeps } from './runtime.ts';
 import type { GateInput } from './gate.ts';
+import { sentence } from '../core/names.ts';
 
 export type TrackInput = GateInput & { tool_response?: unknown };
 
@@ -143,12 +144,11 @@ async function approve(t: Track, id: string, by: 'plan' | 'claim'): Promise<{ wa
   try {
     return await t.deps.approveSpec(approveCtx(t), id, { by });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    if (/is already approved$/.test(msg)) {
+    if (e instanceof ApprovedAlreadyError) {
       t.patch({ approved: true });
       return {};
     }
-    return { reason: msg };
+    return { reason: e instanceof Error ? e.message : String(e) };
   }
 }
 
@@ -250,9 +250,9 @@ async function claimApproved(t: Track, typed: string): Promise<string> {
   }
   const r = await approve(t, id, 'plan');
   let text = `Bead workflow: plan approved. Claimed bead ${id} and bound this session to it.`;
-  if (claimError) text = `Bead workflow: plan approved. Bound this session to bead ${id}, but the claim failed: ${claimError}. Run 'bd update ${id} --claim'.`;
-  if (r.warn) text += ` Warning: ${r.warn}.`;
-  if (r.reason) text += ` The approval was not written: ${r.reason}.`;
+  if (claimError) text = `Bead workflow: plan approved. Bound this session to bead ${id}, but the claim failed: ${sentence(claimError)} Run 'bd update ${id} --claim'.`;
+  if (r.warn) text += ` Warning: ${r.warn}`;
+  if (r.reason) text += ` The approval was not written: ${r.reason}`;
   return text;
 }
 
@@ -314,8 +314,8 @@ async function trackClaim(t: Track, args: string[]): Promise<string | undefined>
     if (found.bead) begin(t, found.bead);
     bind(t, id);
     const r = await approve(t, id, 'claim');
-    if (r.warn) said.push(`Bead workflow: bead ${id} claimed. Warning: ${r.warn}.`);
-    if (r.reason) said.push(`Bead workflow: bead ${id} claimed and bound, but the approval was not written: ${r.reason}.`);
+    if (r.warn) said.push(`Bead workflow: bead ${id} claimed. Warning: ${r.warn}`);
+    if (r.reason) said.push(`Bead workflow: bead ${id} claimed and bound, but the approval was not written: ${r.reason}`);
   }
   if (status === 'open') forgetBegan(t.deps.trackerDir, (await t.resolve(typed)).bead?.id ?? typed);
   const criteria = await trackCriteria(t, id, args);
@@ -333,7 +333,7 @@ async function trackCriteria(t: Track, typed: string, args: string[]): Promise<s
   if (id !== bound) return undefined;
   await t.deps.recordBaseline(approveCtx(t), id);
   if (!(await t.deps.criteriaChanged(id))) return undefined;
-  return `The acceptance criteria of ${id} changed after approval. Show the engineer the change and ask. On a yes, run strand criteria accept ${id}.`;
+  return `The criteria of ${id} changed after approval. Show the engineer the change and ask. On a yes, run strand criteria accept ${id}.`;
 }
 
 /** bash `label_branch`. args are the words after `but branch new`. */

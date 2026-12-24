@@ -106,7 +106,7 @@ test('prefixes are taken with or without the trailing dash, and a bad or looping
   assert.equal(normalisePrefix('sdlc'), 'sdlc');
   assert.equal(normalisePrefix('sdlc-'), 'sdlc');
   for (const bad of ['', '-', 'a/b', 'a\\b', '..', 'a b', 'sdlc--']) {
-    assert.throws(() => normalisePrefix(bad), /invalid prefix/, bad);
+    assert.throws(() => normalisePrefix(bad), /is not a prefix/, bad);
   }
   const t = tracker();
   assert.throws(() => planPrefixMigration(t, 'sdlc', 'sdlc'), /same/);
@@ -268,5 +268,5 @@ test('the CLI asks for both prefixes and rejects a bad one', async () => {
   assert.match(r.errs.join('\n'), /usage: strand migrate-prefix <old> <new>/);
   const b = ctxFor(t, []);
   assert.equal(await main(['sdlc', 'a/b'], b.ctx), 2);
-  assert.match(b.errs.join('\n'), /invalid prefix/);
+  assert.match(b.errs.join('\n'), /is not a prefix/);
 });

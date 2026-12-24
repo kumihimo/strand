@@ -1,6 +1,7 @@
 import { run, ToolMissingError } from './exec.ts';
 import { ForgeError, byOf, loginOf, odd, pages, pickPull, pullOf, rows, silence, withIds, type Checks, type RawPull, type Remark } from './forge.ts';
 import type { CiState, PullInfo } from './gitea.ts';
+import { sentence } from './names.ts';
 
 /** Runs `gh` with these arguments: the seam tests replace. */
 export type GhRunner = (
@@ -71,7 +72,7 @@ export function createGitHub(o: { gh?: GhRunner; timeoutMs?: number } = {}) {
       r = await gh(['api', ...args], input === undefined ? { timeoutMs } : { input, timeoutMs });
     } catch (e) {
       const missing = e instanceof ToolMissingError || (e as NodeJS.ErrnoException).code === 'ENOENT';
-      const error = missing ? new ForgeError('GitHub CLI (gh) not found: install it and run gh auth login', { wide: true }) : waits.late(`gh api ${path} failed: ${(e as Error).message}`);
+      const error = missing ? new ForgeError('The GitHub CLI (gh) was not found. Install it and run gh auth login.', { wide: true }) : waits.late(`GitHub did not answer. ${sentence((e as Error).message)}`);
       if (error.wide) unreachable = error;
       throw error;
     }
@@ -79,14 +80,14 @@ export function createGitHub(o: { gh?: GhRunner; timeoutMs?: number } = {}) {
     if (r.code !== 0) {
       const first = r.stderr.trim().split('\n')[0] ?? '';
       if (/gh auth login|HTTP 401|Bad credentials/i.test(r.stderr)) {
-        unreachable = new ForgeError('gh is not signed in: run gh auth login', { wide: true });
+        unreachable = new ForgeError('The GitHub CLI is not signed in. Run gh auth login.', { wide: true });
         throw unreachable;
       }
       if (/rate limit|HTTP 429/i.test(r.stderr)) {
-        unreachable = new ForgeError(`gh api ${path} failed: ${first}`, { wide: true, retryAfterMs: await untilReset() });
+        unreachable = new ForgeError(`GitHub refused this. ${sentence(first)}`, { wide: true, retryAfterMs: await untilReset() });
         throw unreachable;
       }
-      throw new ForgeError(`gh api ${path} failed: ${first}`, { wide: /HTTP 503|error connecting/i.test(r.stderr) });
+      throw new ForgeError(`GitHub refused this. ${sentence(first)}`, { wide: /HTTP 503|error connecting/i.test(r.stderr) });
     }
     return JSON.parse(r.stdout) as T;
   }

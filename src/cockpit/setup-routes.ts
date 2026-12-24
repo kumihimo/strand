@@ -5,6 +5,7 @@ import { OFFERED_TOOLS, installTool, isOfferedTool, offerFor, type Offer, type O
 import { SettingsError, applyLiveSettings, writeSettings } from '../core/settings.ts';
 import { keepMode } from '../core/worktree.ts';
 import { probeTool, probeTools, type ProbeOptions, type ToolState } from '../core/tools.ts';
+import { sentence } from '../core/names.ts';
 
 /** How the routes probe and install; tests inject fakes. */
 export type SetupDeps = {
@@ -58,6 +59,8 @@ export async function keepModes(ctx: Ctx): Promise<void> {
 }
 
 /** The state of one offered tool as it is now. */
+const busyWith = (tool: OfferedTool): string => `${offerFor(tool, process.platform, process.arch).title} is being installed. Wait until it is done.`;
+
 export const probeOffered = async (ctx: Ctx, deps: SetupDeps, tool: OfferedTool): Promise<ToolState | undefined> =>
   deps.probe ? (await deps.probe()).find((t) => t.name === tool) : probeTool(tool, probeOptions(ctx, deps));
 
@@ -93,8 +96,8 @@ export function registerSetupRoutes(app: FastifyInstance, ctx: Ctx, deps: SetupD
       writeSettings({ [PATH_KEY[st.tool]]: path, ...(st.chosen ? { branches: 'gitbutler' } : {}) }, { env: ctx.env });
       applyLiveSettings(ctx.config, loadConfig({ env: ctx.env }));
     } catch (e) {
-      const why = e instanceof SettingsError ? Object.values(e.fields).join('; ') || e.message : (e as Error).message;
-      st.log.push(`Not saved to the config: ${why}`);
+      const why = e instanceof SettingsError ? Object.values(e.fields).map(sentence).join(' ') || e.message : (e as Error).message;
+      st.log.push(`The path was not saved. ${sentence(why)}`);
       ctx.config[PATH_KEY[st.tool]] = path;
     }
     addToolDirs(ctx.env, ctx.config, platform);
@@ -110,34 +113,34 @@ export function registerSetupRoutes(app: FastifyInstance, ctx: Ctx, deps: SetupD
   app.get('/api/setup/install/:tool', async (req, reply) => {
     const { tool } = req.params as { tool: string };
     const st = isOfferedTool(tool) ? byTool.get(tool) : undefined;
-    if (!st) return reply.code(404).send({ error: 'no install for that tool' });
+    if (!st) return reply.code(404).send({ error: 'Nothing installs this tool.' });
     return st;
   });
 
   // GitButler is picked again while its install runs. A pick of git worktrees is a PUT of the settings, which takes it back.
   app.post('/api/setup/install/but/choose', async (_req, reply) => {
     const st = byTool.get('but');
-    if (st?.state !== 'running') return reply.code(409).send({ error: 'GitButler is not being installed' });
+    if (st?.state !== 'running') return reply.code(409).send({ error: 'GitButler is not being installed. Start its install again.' });
     st.chosen = true;
     return st;
   });
 
   app.post('/api/setup/install', async (req, reply) => {
     const body = req.body as unknown;
-    if (typeof body !== 'object' || body === null || Array.isArray(body)) return reply.code(400).send({ error: 'expected { tool, consent }' });
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) return reply.code(400).send({ error: 'The body must be { tool, consent }.' });
     const { tool, consent, choose } = body as { tool?: unknown; consent?: unknown; choose?: unknown };
     // Never echo the tool: it is whatever the caller sent.
-    if (!isOfferedTool(tool)) return reply.code(400).send({ error: `unknown tool; setup offers ${OFFERED_TOOLS.join(', ')}` });
-    if (consent !== true) return reply.code(400).send({ error: 'an install needs your consent: tick the box beside the licence first' });
-    if (running()) return reply.code(409).send({ error: `an install of ${last!.tool} is running; wait for it to finish` });
+    if (!isOfferedTool(tool)) return reply.code(400).send({ error: `Unknown tool. Setup offers ${OFFERED_TOOLS.join(', ')}.` });
+    if (consent !== true) return reply.code(400).send({ error: 'Accept the licence first: tick the box beside it.' });
+    if (running()) return reply.code(409).send({ error: busyWith(last!.tool) });
     const offer = offerFor(tool, platform, arch, ctx.env);
-    if (!offer.plan) return reply.code(409).send({ error: `there is no official ${offer.title} installer for this computer` });
+    if (!offer.plan) return reply.code(409).send({ error: `There is no official installer of ${offer.title} for this computer. Install it yourself.` });
     const now = await probeOffered(ctx, deps, tool);
-    if (running()) return reply.code(409).send({ error: `an install of ${last!.tool} is running; wait for it to finish` });
+    if (running()) return reply.code(409).send({ error: busyWith(last!.tool) });
     if (now && now.status !== 'missing') {
       const v = now.found ? ` (${now.found})` : '';
       const extra = now.status === 'old' ? ` It is older than ${now.min}. ${offer.upgrade}` : '';
-      return reply.code(409).send({ error: `${offer.title} is already installed${v}; setup does not reinstall it.${extra}` });
+      return reply.code(409).send({ error: `${offer.title} is installed already${v}.${extra}` });
     }
     const st: InstallState = { tool, state: 'running', log: [], ...(tool === 'but' && choose === true ? { chosen: true } : {}) };
     const log = (line: string) => {

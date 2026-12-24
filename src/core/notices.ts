@@ -11,7 +11,7 @@ const WORDS = {
   ci: 'CI failed',
   session: 'Session failed',
   agents: 'Agent review failed',
-  approval: 'Waits for your approval',
+  approval: 'Awaiting approval',
   review: 'Ready for review',
 } as const;
 export type NoticeWhat = keyof typeof WORDS;
@@ -98,7 +98,7 @@ export function noticeOf(events: readonly NoticeEvent[], platform: NodeJS.Platfo
   };
   if (beads.length === 1) return { title: WORDS[beads[0]!.what], body: name(beads[0]!), id: beads[0]!.id };
   const lines = beads.slice(0, LINES).map((e) => `${WORDS[e.what]}: ${name(e)}`);
-  if (beads.length > LINES) lines.push(`and ${beads.length - LINES} more`);
+  if (beads.length > LINES) lines.push(`And ${beads.length - LINES} more`);
   return { title: `${beads.length} beads need you`, body: lines.join('\n') };
 }
 

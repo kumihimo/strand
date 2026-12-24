@@ -184,7 +184,7 @@ test('a hook lets the action through within 500 ms when the host does not answer
   const took = Date.now() - started;
   assert.ok(took >= MESSAGES_TIMEOUT_MS - 50 && took < MESSAGES_TIMEOUT_MS + 1500, `took ${took} ms`);
   assert.equal(stderr.length, 1);
-  assert.match(stderr[0]!, /^strand hook: messages from other sessions not checked: .*500 ms/);
+  assert.match(stderr[0]!, /^strand hook: messages from other sessions not checked: The session host did not answer within 0\.5 s\.\n$/);
   const p = await onUserPromptSubmit({ session_id: 's1', prompt: 'x' }, d, {});
   assert.match(p.additionalContext!, /^Bead workflow/);
   assert.equal(stderr.length, 2);

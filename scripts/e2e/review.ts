@@ -88,10 +88,10 @@ async function main(): Promise<void> {
     await shots(page, 'none');
     await tier('Standard').click();
     await texts('3 specialists: bugs, security and the bead\'s criteria.');
-    await texts('Costs more: at most 15 agents');
+    await texts('At most 15 agents');
     await tier('Deep').click();
     await texts("5 specialists: bugs, security, the bead's criteria, tests and the repo's own rules.");
-    await texts('Costs more: at most 30 agents');
+    await texts('At most 30 agents');
     await until('the tier to be saved', 20_000, async () => ((await label()) === 'review:deep' ? true : undefined));
     await page.waitForTimeout(1_500);
     if (agents.calls().length) fail('picking a tier started an agent');
@@ -114,12 +114,12 @@ async function main(): Promise<void> {
     await page.keyboard.press('Enter');
     for (const t = Date.now(); Date.now() - t < 2_500; await page.waitForTimeout(100)) if (await start().count()) fail('Start can be pressed again while the review runs');
     await texts('Stop review');
-    await until('a specialist to be done', 20_000, async () => ((await review.getByText('done', { exact: true }).count()) ? true : undefined));
+    await until('a specialist to be done', 20_000, async () => ((await review.getByText('Done', { exact: true }).count()) ? true : undefined));
     const said = review.getByRole('status').first();
     if (!/^Specialists at work: \d of 4 done\.$/.test(await said.innerText())) fail(`a screen reader hears "${await said.innerText()}"`);
     if ((await review.getByRole('progressbar').count()) !== 1) fail('no progress bar');
     await until('the focus on Stop', 5_000, () => page.evaluate(() => (document.activeElement?.textContent === 'Stop review' ? true : undefined)));
-    await card.getByText('reviewing', { exact: true }).waitFor({ timeout: 20_000 });
+    await card.getByText('Reviewing', { exact: true }).waitFor({ timeout: 20_000 });
     await shots(page, 'running');
     await review.getByRole('button', { name: 'Stop review' }).click();
     await texts('The last review was stopped');
@@ -152,7 +152,7 @@ async function main(): Promise<void> {
     if ((await page.getByRole('tab', { name: 'Diff', exact: true }).getAttribute('aria-selected')) !== 'true') fail('a finding does not open its file');
     await shots(page, 'finding-in-diff');
     await review.getByRole('button', { name: 'Send to the session' }).click();
-    await texts('Not sent: no session works on this bead.');
+    await texts('Not sent. No session works on this bead.');
     ok('findings by severity with file, line, problem and commit; the file opens in the Diff tab; nothing is sent without a session');
 
     // 4. A failed one says why and keeps the last finished result apart.

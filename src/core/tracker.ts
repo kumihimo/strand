@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { RunResult } from './exec.ts';
 import { runTool } from './vendor.ts';
+import { sentence } from './names.ts';
 
 /** The bead types Strand adds to Beads' own. */
 export const CUSTOM_TYPES = 'dpia,eula-review,deck,supplier-spec,security-review,rfc,incident,retro,milestone';
@@ -33,9 +34,9 @@ export async function initBeads(dir: string, opts: { prefix?: string; bd?: BdRun
   const fresh = !existsSync(path.join(dir, '.beads'));
   if (fresh) {
     const r = await bd(['init', '--prefix', opts.prefix ?? 'bd'], o);
-    if (r.code !== 0) throw new Error(`bd init failed: ${(r.stderr || r.stdout).trim()}`);
+    if (r.code !== 0) throw new Error(`Beads could not make the tracker. ${sentence((r.stderr || r.stdout).trim())}`);
   }
   const c = await bd(['config', 'set', 'types.custom', CUSTOM_TYPES], o);
-  if (c.code !== 0) throw new Error(`bd config set types.custom failed: ${(c.stderr || c.stdout).trim()}`);
+  if (c.code !== 0) throw new Error(`Beads could not add Strand's types. ${sentence((c.stderr || c.stdout).trim())}`);
   return fresh;
 }

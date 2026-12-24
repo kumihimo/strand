@@ -154,7 +154,7 @@ test('an unknown key is refused without echoing it, and nothing is written', () 
 
 test('a malformed config file is never overwritten', () => {
   const { path, opts } = sandbox('{ not json');
-  assert.throws(() => writeSettings({ 'wip.build': 4 }, opts), /Malformed config file/);
+  assert.throws(() => writeSettings({ 'wip.build': 4 }, opts), /is not valid JSON/);
   assert.equal(readFileSync(path, 'utf8'), '{ not json');
 });
 

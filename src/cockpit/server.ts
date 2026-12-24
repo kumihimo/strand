@@ -23,8 +23,9 @@ import { MAX_INPUT_BYTES } from '../host/terminal-api.ts';
 import type { CockpitTerminals } from '../host/client.ts';
 import type { TargetOpener } from './open.ts';
 import { COOKIE_NAME, HEADER_NAME, readCookie, tokenMatches } from './auth.ts';
+import { beadsFailed, isBeadsFailed } from '../core/bd.ts';
 
-const UNAUTHORIZED_PAGE = 'Open the cockpit from the Strand app';
+const UNAUTHORIZED_PAGE = 'Open the cockpit in the Strand desktop app.';
 /** The strand checkout, without a trailing separator. */
 export const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url)).replace(/[\\/]+$/, '');
 /** Where `npm run build:ui` writes the UI. */
@@ -32,14 +33,14 @@ export const DEFAULT_UI_DIR = join(REPO_ROOT, 'dist', 'ui');
 
 /** One line for both the not-built page and the app's stderr (works in PowerShell too). */
 export function uiNotBuiltHint(): string {
-  return `UI not built yet — run: cd "${REPO_ROOT}" && npm run build:ui`;
+  return `The cockpit is not built yet. Run: cd "${REPO_ROOT}" && npm run build:ui`;
 }
 
 const escapeHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const NOT_BUILT_PAGE =
   '<!doctype html><meta charset="utf-8"><title>Cockpit</title>' +
-  `<h1>The cockpit UI is not built yet</h1><p><code>${escapeHtml(uiNotBuiltHint())}</code></p><p>Then reload this page.</p>`;
+  `<h1>The cockpit is not built yet</h1><p><code>${escapeHtml(uiNotBuiltHint())}</code></p><p>Then reload this page.</p>`;
 
 /** The public face of Model, so tests can pass a fake. */
 export type CockpitModel = Pick<Model, 'board' | 'detail' | 'epics' | 'epicTree' | 'milestones' | 'starts' | 'invalidate'>;
@@ -94,8 +95,8 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
     const e = (typeof err === 'object' && err !== null ? err : {}) as { code?: unknown; statusCode?: unknown };
     if (e.code === 'NOT_FOUND') return reply.code(404).send({ error: message });
     // A bd call that timed out in a write route (create, approve) is the same outage as a slow read.
-    const unavailable = /^bd did not answer within /.test(message) ? `Beads unavailable: ${message}` : message;
-    if (unavailable.startsWith('Beads unavailable:')) {
+    const unavailable = /^bd did not answer within /.test(message) ? beadsFailed(message) : message;
+    if (isBeadsFailed(unavailable)) {
       o.ctx.err(`cockpit: ${req.method} ${req.url.split('?')[0]} failed: ${unavailable}`);
       return reply.code(503).send({ error: unavailable });
     }
@@ -105,7 +106,7 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
       return reply.code(e.statusCode).send({ error: message });
     }
     o.ctx.err(`cockpit: ${req.method} ${req.url.split('?')[0]} failed: ${message}`);
-    return reply.code(500).send({ error: 'internal error' });
+    return reply.code(500).send({ error: 'Something went wrong in Strand. Try again, or restart Strand.' });
   });
 
   // Registered before the auth hook and every route. An upgrade request is routed through the
@@ -135,14 +136,14 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
     else reply.header('content-security-policy', "frame-ancestors 'none'");
     const hosts = o.allowedHosts;
     if (hosts !== 'any') {
-      if (!hosts.includes(String(req.headers.host).toLowerCase())) return reply.code(403).send({ error: 'forbidden host' });
+      if (!hosts.includes(String(req.headers.host).toLowerCase())) return reply.code(403).send({ error: 'This address is not allowed.' });
       const origin = req.headers.origin;
       if (origin !== undefined && !hosts.some((h) => origin.toLowerCase() === `http://${h}`)) {
-        return reply.code(403).send({ error: 'forbidden origin' });
+        return reply.code(403).send({ error: 'This page is not allowed.' });
       }
       // A browser always sends Origin on a WebSocket handshake, so an upgrade without one is not the cockpit page.
       if (origin === undefined && String(req.headers.upgrade ?? '').toLowerCase() === 'websocket') {
-        return reply.code(403).send({ error: 'forbidden origin' });
+        return reply.code(403).send({ error: 'This page is not allowed.' });
       }
     }
     // The key comes only as the cookie the app sets, or the header: never in a URL (ADR 0036).
@@ -150,7 +151,7 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
     const header = req.headers[HEADER_NAME];
     const authed = tokenMatches(cookie, o.token) || tokenMatches(typeof header === 'string' ? header : undefined, o.token);
     if (isApi) {
-      if (!authed) return reply.code(401).send({ error: 'unauthorized' });
+      if (!authed) return reply.code(401).send({ error: 'Quit and reopen Strand.' });
       return;
     }
     if (!authed) return reply.code(401).type('text/plain').send(UNAUTHORIZED_PAGE);
@@ -165,7 +166,7 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
     registerActionRoutes(app, o.model, o.ctx, repos, o.opener, o.terminals);
     registerBeadActionRoutes(app, o.model, o.ctx, o.terminals, o.queue, turns);
     registerDiffRoutes(app, o.ctx);
-    if (o.reviews) registerReviewRoutes(app, o.ctx, o.model, o.reviews, o.terminals);
+    if (o.reviews) registerReviewRoutes(app, o.ctx, o.model, o.reviews, o.terminals, turns);
   }
   registerTerminalRoutes(app, o.ctx, o.terminals);
   registerChatRoutes(app, o.ctx, o.terminals, turns);
@@ -178,7 +179,7 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
     await app.register(fastifyStatic, { root: uiDir });
     app.setNotFoundHandler((req, reply) => {
       if (req.method === 'GET' && !req.url.startsWith('/api/')) return reply.sendFile('index.html');
-      return reply.code(404).send({ error: 'not found' });
+      return reply.code(404).send({ error: 'There is nothing at this address.' });
     });
   } else {
     app.get('/', async (_req, reply) => reply.type('text/html').send(NOT_BUILT_PAGE));

@@ -52,7 +52,7 @@ export function offerFor(tool: OfferedTool, platform: NodeJS.Platform, arch: str
         title: 'Claude Code',
         licence: { name: "Anthropic's Commercial Terms", url: 'https://code.claude.com/docs/en/legal-and-compliance' },
         source: 'claude.ai (Anthropic)',
-        action: win ? "Runs Anthropic's installer, install.ps1, in PowerShell. No admin rights." : "Runs Anthropic's installer, install.sh, with bash. No admin rights.",
+        action: win ? "Runs Anthropic's install.ps1 in PowerShell, without admin rights." : "Runs Anthropic's install.sh with bash, without admin rights.",
         after: 'Sign in to Claude Code yourself when your first session starts.',
         upgrade: 'Run claude update.',
         plan: win
@@ -73,7 +73,7 @@ export function offerFor(tool: OfferedTool, platform: NodeJS.Platform, arch: str
         source: 'gitbutler.com',
         action: win
           ? "Runs GitButler's Windows installer (MSI). Windows asks for admin rights."
-          : "Runs GitButler's installer, install.sh, with sh. No admin rights.",
+          : "Runs GitButler's install.sh with sh, without admin rights.",
         after: 'Nothing more to do.',
         upgrade: 'Run but update.',
         plan: win
@@ -96,9 +96,9 @@ export function offerFor(tool: OfferedTool, platform: NodeJS.Platform, arch: str
         title: 'GitHub CLI (gh)',
         licence: { name: 'MIT', url: 'https://github.com/cli/cli/blob/trunk/LICENSE' },
         source: 'github.com/cli/cli releases',
-        action: "Downloads the latest gh release, checks its SHA-256 against the release's checksums, and unpacks it into Strand's tools folder. No admin rights.",
+        action: "Downloads and checks the latest release, for Strand only. No admin rights.",
         after: 'Run gh auth login yourself to sign in to GitHub.',
-        upgrade: 'Install a newer gh from github.com/cli/cli/releases, or upgrade it with the package manager it came from.',
+        upgrade: 'Upgrade gh the way you installed it.',
         plan:
           ghArch && os
             ? { kind: 'gh-release', api: 'https://api.github.com/repos/cli/cli/releases/latest', hosts: GH_HOSTS, os, arch: ghArch, ext: os === 'linux' ? 'tar.gz' : 'zip' }
@@ -130,11 +130,11 @@ function checkUrl(url: string, hosts: readonly string[]): URL {
   try {
     u = new URL(url);
   } catch {
-    throw new Error(`refused ${url}: not a valid address`);
+    throw new Error(`The download was refused: ${url} is not an address.`);
   }
-  if (u.protocol !== 'https:') throw new Error(`refused ${u.href}: not https`);
-  if (u.username || u.password) throw new Error(`refused ${u.host}: carries a user name`);
-  if (!hosts.includes(u.hostname)) throw new Error(`refused the download: ${u.hostname} is not an allowed host`);
+  if (u.protocol !== 'https:') throw new Error(`The download was refused: ${u.href} is not https.`);
+  if (u.username || u.password) throw new Error(`The download was refused: the address of ${u.host} has a user name in it.`);
+  if (!hosts.includes(u.hostname)) throw new Error(`The download was refused: ${u.hostname} is not one Strand downloads from.`);
   return u;
 }
 
@@ -145,18 +145,18 @@ async function fetchAllowed(url: string, hosts: readonly string[], fetchImpl: ty
     const res = await fetchImpl(u.href, { redirect: 'manual', headers: { 'user-agent': 'strand-setup' } });
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location');
-      if (!loc) throw new Error(`${u.hostname} redirected with no address`);
+      if (!loc) throw new Error(`The download from ${u.hostname} did not work. Try again later.`);
       u = checkUrl(new URL(loc, u).href, hosts);
       continue;
     }
-    if (!res.ok) throw new Error(`download from ${u.hostname} failed: HTTP ${res.status}`);
+    if (!res.ok) throw new Error(`The download from ${u.hostname} did not work (HTTP ${res.status}). Try again later.`);
     const len = Number(res.headers.get('content-length') ?? 0);
-    if (len > MAX_BYTES) throw new Error(`download from ${u.hostname} is too large`);
+    if (len > MAX_BYTES) throw new Error(`The download from ${u.hostname} is larger than it can be.`);
     const body = Buffer.from(await res.arrayBuffer());
-    if (body.length > MAX_BYTES) throw new Error(`download from ${u.hostname} is too large`);
+    if (body.length > MAX_BYTES) throw new Error(`The download from ${u.hostname} is larger than it can be.`);
     return body;
   }
-  throw new Error(`too many redirects from ${new URL(url).hostname}`);
+  throw new Error(`The download from ${new URL(url).hostname} did not work: it was sent on too often.`);
 }
 
 /** Download `url` to `dest`, over HTTPS and only through `hosts`. Nothing is written when any check fails. */
@@ -210,13 +210,13 @@ async function installGh(plan: GhPlan, d: InstallDeps, tmp: string): Promise<voi
   const f = d.fetch ?? fetch;
   const rel = JSON.parse((await fetchAllowed(plan.api, plan.hosts, f)).toString('utf8')) as { tag_name?: unknown; assets?: unknown };
   const tag = typeof rel.tag_name === 'string' ? rel.tag_name : '';
-  if (!/^v\d+\.\d+\.\d+$/.test(tag) || !Array.isArray(rel.assets)) throw new Error('the gh release answer has no version');
+  if (!/^v\d+\.\d+\.\d+$/.test(tag) || !Array.isArray(rel.assets)) throw new Error('GitHub did not say which version of the GitHub CLI is the newest. Try again later.');
   const v = tag.slice(1);
   const assets = rel.assets as GhAsset[];
   const want = `gh_${v}_${plan.os}_${plan.arch}.${plan.ext}`;
   const archive = assets.find((a) => a?.name === want);
   const sums = assets.find((a) => a?.name === `gh_${v}_checksums.txt`);
-  if (!archive || !sums) throw new Error(`the gh ${v} release has no ${want} or no checksums file`);
+  if (!archive || !sums) throw new Error(`The GitHub CLI ${v} has no ${want}, or no checksums. Install it yourself.`);
   d.log(`Downloading ${want}`);
   const file = path.join(tmp, want);
   await downloadTo(archive.browser_download_url, plan.hosts, file, f);
@@ -229,7 +229,7 @@ async function installGh(plan: GhPlan, d: InstallDeps, tmp: string): Promise<voi
   const actual = createHash('sha256').update(readFileSync(file)).digest('hex');
   if (!expected || expected !== actual) {
     rmSync(file, { force: true });
-    throw new Error(`the gh archive's checksum does not match the release's checksums file; nothing was unpacked`);
+    throw new Error(`The download of the GitHub CLI is damaged: its checksum is wrong. Nothing was installed. Try again.`);
   }
   d.log('Checksum matches.');
   const out = path.join(tmp, 'x');
@@ -246,7 +246,7 @@ async function installGh(plan: GhPlan, d: InstallDeps, tmp: string): Promise<voi
   };
   const top = readdirSync(out).filter((n) => isDir(path.join(out, n)));
   const root = isDir(path.join(out, 'bin')) ? out : top.length === 1 && isDir(path.join(out, top[0]!, 'bin')) ? path.join(out, top[0]!) : undefined;
-  if (!root) throw new Error('the gh archive has no bin folder');
+  if (!root) throw new Error('The download of the GitHub CLI holds no program. Install it yourself.');
   const target = path.join(d.toolsDir, 'gh');
   rmSync(target, { recursive: true, force: true });
   cpSync(root, target, { recursive: true });
@@ -259,7 +259,7 @@ async function installGh(plan: GhPlan, d: InstallDeps, tmp: string): Promise<voi
 export async function installTool(tool: OfferedTool, d: InstallDeps): Promise<{ path: string; found?: string }> {
   const offer = offerFor(tool, d.platform, d.arch, d.env);
   const plan = offer.plan;
-  if (!plan) throw new Error(`there is no official ${offer.title} installer for ${d.platform} ${d.arch}`);
+  if (!plan) throw new Error(`${offer.title} has no official installer for ${d.platform} ${d.arch}. Install it yourself.`);
   mkdirSync(d.toolsDir, { recursive: true });
   const tmp = mkdtempSync(path.join(d.toolsDir, '.install-'));
   try {
@@ -283,7 +283,7 @@ export async function installTool(tool: OfferedTool, d: InstallDeps): Promise<{ 
     exists: d.exists,
     version: d.version,
   });
-  if (!state.path) throw new Error(`the installer finished, but strand cannot find ${tool}`);
+  if (!state.path) throw new Error(`The installer finished, but Strand cannot find ${offer.title}. Restart Strand, or give its path under Settings > Tools.`);
   d.log(`Found ${tool}${state.found ? ` ${state.found}` : ''} at ${state.path}`);
   return { path: state.path, found: state.found };
 }

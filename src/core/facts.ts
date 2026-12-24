@@ -160,14 +160,30 @@ export function contextOf(labels: string[]): string[] {
 export const STORY_FORM = 'As <role>, I want ..., so that ...';
 export const CRITERION_FORM = '- [ ] <text> (check: <command>)';
 
+/** The longest title a bead can have. */
+export const TITLE_MAX = 60;
+
+/** The form field a problem of a bead belongs to. The words of `captureProblems` and `specProblems` are matched here only. */
+export type ProblemField = 'title' | 'parent' | 'description' | 'acceptance';
+export const TITLE_LONG = `The title is over ${TITLE_MAX} characters. Shorten it.`;
+export const NEEDS_EPIC = 'Choose an epic.';
+const NEEDS_STORY = `Write the story in this form: ${STORY_FORM}`;
+export const NEEDS_CRITERION = `Add at least one criterion: ${CRITERION_FORM}`;
+/** What the form and the core functions both say. */
+export const TITLE_MISSING = 'Give it a title.';
+export const DUE_FORM = 'Write the due date as YYYY-MM-DD.';
+export const criterionStart = (line: string): string => `Start each criterion with "- [ ] ". This line does not: ${line.trim()}`;
+export const branchKeepsRepo = (repo: string): string => `This bead has a branch in ${repo}, so its primary repo cannot change.`;
+export const problemField = (p: string): ProblemField => (p === TITLE_LONG ? 'title' : p === NEEDS_EPIC ? 'parent' : p === NEEDS_STORY ? 'description' : 'acceptance');
+
 /** Types that group work and are not work themselves: an epic (a product area) and a milestone (a release target). */
 export const isContainerType = (type: string): boolean => type === 'epic' || type === 'milestone';
 
 /** What creating a bead needs: a title of at most 60 characters, and a parent epic for every non-container. */
 export function captureProblems(i: { title: string; type: string; parent?: string }): string[] {
   const out: string[] = [];
-  if (i.title.length > 60) out.push('title is over 60 characters');
-  if (!isContainerType(i.type) && !i.parent) out.push('needs a parent epic');
+  if (i.title.length > TITLE_MAX) out.push(TITLE_LONG);
+  if (!isContainerType(i.type) && !i.parent) out.push(NEEDS_EPIC);
   return out;
 }
 
@@ -178,14 +194,14 @@ export function captureProblems(i: { title: string; type: string; parent?: strin
 export function specProblems(i: { type: string; description?: string; acceptance?: string }): string[] {
   const out: string[] = [];
   if (i.type !== 'chore' && !isContainerType(i.type) && !/^\s*As .+?, I want .+, so that .+/s.test(i.description ?? '')) {
-    out.push(`description must open "${STORY_FORM}"`);
+    out.push(NEEDS_STORY);
   }
   const lines = (i.acceptance ?? '').split(/\r?\n/).filter((l) => l.trim() !== '');
   // An approved bead's criteria get ticked, and its edits are checked with these rules too. A ticked line
   // passes with a check or with evidence: the skill's tick format replaces the check with the evidence.
   const bad = lines.filter((l) => !/^- \[ \] \S.*\(check: .+\)|^- \[[xX]\] \S.*\((check|verified): .+\)/.test(l.trim())).length;
-  if (i.type !== 'chore' && lines.length === 0) out.push('needs at least one acceptance criterion');
-  if (bad > 0) out.push(`${bad} acceptance line${bad === 1 ? ' is' : 's are'} not in the form "${CRITERION_FORM}"`);
+  if (i.type !== 'chore' && lines.length === 0) out.push(NEEDS_CRITERION);
+  if (bad > 0) out.push(`Write ${bad === 1 ? '1 criterion' : `${bad} criteria`} in this form: ${CRITERION_FORM}`);
   return out;
 }
 

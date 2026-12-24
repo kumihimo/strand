@@ -114,7 +114,7 @@ test('a malformed config file answers 409 and is not overwritten', async () => {
   writeFileSync(path, '{ broken');
   const r = await s.inject({ method: 'PUT', url: '/api/settings', headers: H, payload: { 'wip.build': 4 } });
   assert.equal(r.statusCode, 409);
-  assert.match(r.json().error, /Malformed config file/);
+  assert.match(r.json().error, /is not valid JSON/);
   assert.equal(readFileSync(path, 'utf8'), '{ broken');
   await s.close();
 });
@@ -128,7 +128,7 @@ test('a value of the file that Strand cannot use: another save is refused before
   const bad = (r: { json: () => { fields: F[] } }) => Object.fromEntries(r.json().fields.filter((f) => f.bad).map((f) => [f.key, f.bad]));
   const seen = await s.inject({ url: '/api/settings', headers: H });
   assert.equal(seen.statusCode, 200, 'the page can still be used');
-  assert.deepEqual(bad(seen), { 'wip.mode': 'must be one of warn, refuse' });
+  assert.deepEqual(bad(seen), { 'wip.mode': 'Use one of warn, refuse.' });
   const mode = (seen.json().fields as F[]).find((f) => f.key === 'wip.mode')!;
   assert.deepEqual([mode.file, mode.effective], ['shout', 'warn']);
 

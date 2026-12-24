@@ -27,7 +27,7 @@ const STEPS = 120;
 const CRITERIA = Array.from({ length: 30 }, (_, i) => `- [ ] AT-${i + 1} The file has every order the filter shows, in the same order, and no other (check: node test/orders.test.ts)`).join('\n');
 
 const ERRORS = {
-  'an error with a path': 'Beads unavailable: spawn C:\\Users\\firstname.lastname\\AppData\\Local\\Programs\\Strand\\resources\\vendor\\bd\\bd.exe ENOENT',
+  'an error with a path': 'Beads had a problem. Try again. spawn C:\\Users\\firstname.lastname\\AppData\\Local\\Programs\\Strand\\resources\\vendor\\bd\\bd.exe ENOENT',
   'a very long error': 'The tracker did not answer. '.repeat(107),
   'an error of one word': 'x'.repeat(3000),
 };

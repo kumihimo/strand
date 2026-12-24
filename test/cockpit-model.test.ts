@@ -257,9 +257,9 @@ test('detail: relations, criteria, approval, comments, command', { skip }, async
   assert.equal(e5.criteria[0].ticked, false);
   assert.deepEqual(e5.specProblems, []);
   const e8 = await m.detail(ids.E8);
-  assert.deepEqual(e8.specProblems, ['1 acceptance line is not in the form "- [ ] <text> (check: <command>)"']);
+  assert.deepEqual(e8.specProblems, ['Write 1 criterion in this form: - [ ] <text> (check: <command>)']);
   assert.deepEqual(e8.context, ['docs', 'lib']);
-  assert.deepEqual((await m.detail(ids.E2)).specProblems, ['description must open "As <role>, I want ..., so that ..."']);
+  assert.deepEqual((await m.detail(ids.E2)).specProblems, ['Write the story in this form: As <role>, I want ..., so that ...']);
 
   const x = await m.detail(ids.X);
   assert.deepEqual(x.relations.related, [ids.E1, ids.Y].sort());
@@ -303,7 +303,7 @@ test('detail: wipWarning appears for an unapproved bead only when approval would
   const base = ctxWith();
   const tight = { ...base, config: { ...base.config, wip: { build: 3, review: 2, mode: 'warn' as const } } };
   const m = new Model(tight);
-  assert.equal((await m.detail(ids.E5)).wipWarning, 'Review is at its WIP limit (2/2)');
+  assert.equal((await m.detail(ids.E5)).wipWarning, 'Review is at its WIP limit (2/2).');
   assert.equal((await m.detail(ids.E1)).wipWarning, undefined, 'approved beads show no warning');
   assert.equal((await new Model(base).detail(ids.E5)).wipWarning, undefined, 'room under the default limits');
 });
@@ -311,7 +311,7 @@ test('detail: wipWarning appears for an unapproved bead only when approval would
 test('detail: unknown id rejects with NOT_FOUND', { skip }, async () => {
   const m = new Model(ctxWith());
   await assert.rejects(m.detail('t-nope'), (e: Error & { code?: string }) => {
-    assert.equal(e.message, 'bead t-nope not found');
+    assert.equal(e.message, 'Bead t-nope was not found. It may be deleted, or the id is wrong.');
     assert.equal(e.code, 'NOT_FOUND');
     return true;
   });
@@ -449,17 +449,17 @@ test('strand brief: a full WIP limit comes back as wip.warning', { skip }, async
   const base = ctxWith();
   const tight = { ...base, config: { ...base.config, wip: { build: 1, review: 2, mode: 'warn' as const } } };
   const b = await collectBrief(tight);
-  assert.equal(b.wip.warning, 'Review is at its WIP limit (2/2)');
+  assert.equal(b.wip.warning, 'Review is at its WIP limit (2/2).');
 });
 
-test('bd unavailable: board rejects with "Beads unavailable:"', { skip }, async () => {
+test('bd unavailable: board rejects with "Beads had a problem. Try again."', { skip }, async () => {
   const empty = tmpDir('strand-nobd-');
   try {
     for (const dir of [join(empty, 'missing'), empty]) {
       const ctx = ctxWith();
       const m = new Model({ ...ctx, beads: new Beads(dir) });
       await assert.rejects(m.board(), (e: Error) => {
-        assert.match(e.message, /^Beads unavailable: /);
+        assert.match(e.message, /^Beads had a problem\. Try again\. /);
         return true;
       });
     }
@@ -691,7 +691,7 @@ test('a hung bd: the model rejects within its timeout with "Beads unavailable" a
   const model = new Model({ ...ctx, beads: slow }, { bdTimeoutMs: 200 });
   const started = Date.now();
   await assert.rejects(model.board(), (e: Error) => {
-    assert.equal(e.message, 'Beads unavailable: bd did not answer within 0.2 s');
+    assert.equal(e.message, 'Beads had a problem. Try again. bd did not answer within 0.2 s.');
     return true;
   });
   assert.ok(Date.now() - started < 3000);
@@ -910,12 +910,12 @@ test('a merged GitHub PR with another number does not close the bead', { skip },
 
 test('a GitHub outage warns once and keeps local facts', { skip }, async () => {
   const down = async () => {
-    throw new Error('gh is not signed in: run gh auth login');
+    throw new Error('The GitHub CLI is not signed in. Run gh auth login.');
   };
   const { m, errs } = forgeSetup([['pr:acme/app#4'], ['pr:acme/app#5']], { host: 'github.com', github: { findPullForBranch: down, checks: down } });
   const { cards } = await m.board();
   assert.equal(errs.length, 1, errs.join('\n'));
-  assert.match(errs[0]!, /^strand: GitHub unavailable: gh is not signed in: run gh auth login$/);
+  assert.match(errs[0]!, /^strand: GitHub unavailable: The GitHub CLI is not signed in\. Run gh auth login\.$/);
   for (const c of cards) assert.equal(c.ciUnknown, true);
 });
 
@@ -958,7 +958,7 @@ test('AT-2 cards carry their milestone, milestone beads are not cards, and the b
   assert.deepEqual(ms[0].children.map((c) => c.id), [ids.E5]);
   assert.equal(ms[0].counts.specify, 1);
   assert.deepEqual([ms[0].done, ms[0].total], [0, 1]);
-  assert.equal((await m.epics()).length, 1, 'a milestone is not an epic');
+  assert.equal((await m.epics()).length, 1, 'a milestone is not an epic. Choose an epic.');
   assert.equal((await m.detail(ids.E5)).milestoneTitle, 'MVP');
   assert.equal((await m.detail(ids.E6)).milestoneTitle, undefined);
   assert.ok(!(await collectBrief(ctxWith())).ready.some((r) => r.id === ids.MVP || r.id === ids.MLATE), 'a milestone is not ready work');

@@ -135,7 +135,7 @@ test('describeBead: lines from one snapshot, with the branch, criteria and spec'
         `Tracker: ${t.trackerDir} (run bd there: bd -C "${t.trackerDir}" <args>)`,
         "Run tests only via the Test command in this repo's CLAUDE.md (ADR 0008).",
         '',
-        'Acceptance criteria:',
+        'Criteria:',
         '- [ ] Logs in (check: make test)',
         '',
         'Spec:',
@@ -178,9 +178,9 @@ test('describeBead: a build bead over a limit warns in warn mode and is blocked 
   const refuse = setup({ beads: [building, ...others], limits: { build: 3, review: 1 }, mode: 'refuse' });
   try {
     const w = (await describeBead('sub-a1', await warn.deps.snapshot(), warn.deps, {})).context;
-    assert.ok(w.includes('WIP: Build 0/3, Review 1/1\nWIP warning: Review is at its WIP limit (1/1)'), w);
+    assert.ok(w.includes('WIP: Build 0/3, Review 1/1\nWIP warning: Review is at its WIP limit (1/1).'), w);
     const r = (await describeBead('sub-a1', await refuse.deps.snapshot(), refuse.deps, {})).context;
-    assert.ok(r.includes('Build blocked: Review is at its WIP limit (1/1)'), r);
+    assert.ok(r.includes('Build blocked: Review is at its WIP limit (1/1).'), r);
   } finally {
     warn.done();
     refuse.done();
@@ -213,7 +213,7 @@ test('describeBead: STRAND_SPEC_FORMAT wins and a long spec is truncated', async
 test('describeBead: an unknown bead throws', async () => {
   const t = setup();
   try {
-    await assert.rejects(describeBead('sub-zz', await t.deps.snapshot(), t.deps, {}), /bead sub-zz not found/);
+    await assert.rejects(describeBead('sub-zz', await t.deps.snapshot(), t.deps, {}), /Bead sub-zz was not found/);
   } finally {
     t.done();
   }
@@ -267,7 +267,7 @@ test('prompt: an approved epic gets the walk-the-children reminder', async () =>
     t.bind({ bead: 'sub-c1', epic: 'sub-e1' });
     assert.deepEqual(await prompt(t.deps, 'next'), {
       additionalContext:
-        'Bead workflow: the user approved epic sub-e1 and this session is on sub-c1. Claim each ready child in turn (bd ready --parent sub-e1) without asking again. Each child gets its own branch, <username>/<topic> with no bead id, made with but branch new and committed to with but commit --branch <name>. Stage: specify.',
+        'Bead workflow: the user approved epic sub-e1 and this session is on sub-c1. Claim each ready bead in it in turn (bd ready --parent sub-e1) without asking again. Each bead gets its own branch, <username>/<topic> with no bead id, made with but branch new and committed to with but commit --branch <name>. Stage: specify.',
       sessionTitle: 'WIP: sub-c1 title sub-c1',
     });
   } finally {
@@ -357,7 +357,7 @@ test('/strand:work never claims a bead already in progress or closed, and does n
 test('/strand:work with an unknown bead throws and records nothing', async () => {
   const t = setup();
   try {
-    await assert.rejects(prompt(t.deps, '/strand:work sub-typo'), /bead sub-typo not found/);
+    await assert.rejects(prompt(t.deps, '/strand:work sub-typo'), /Bead sub-typo was not found/);
     assert.equal(beadForSession(t.trackerDir, 's1'), undefined);
     assert.deepEqual(t.binding(), {});
   } finally {

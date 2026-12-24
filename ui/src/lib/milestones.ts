@@ -19,5 +19,5 @@ export function formatDate(d: string): string {
 export function dueText(m: Pick<MilestoneRef, 'due' | 'status'>, on: string = today()): { text: string; overdue: boolean } | undefined {
   if (!m.due) return undefined;
   const overdue = m.status !== 'closed' && m.due < on;
-  return { text: `${overdue ? 'overdue, was due' : 'due'} ${formatDate(m.due)}`, overdue };
+  return { text: `${overdue ? 'Overdue, was due' : 'Due'} ${formatDate(m.due)}`, overdue };
 }

@@ -250,9 +250,9 @@ export function TerminalPane({ terminalId, label, focus, onEnded, onLeave }: P) 
         <div ref={host} className="termfit" />
       </div>
       <div className="mt-1 flex min-h-[22px] items-center gap-2 text-xs" role="status">
-        {status.kind === 'connecting' && <span className="text-muted-foreground">Connecting… keys you type now are held and sent when it connects.</span>}
+        {status.kind === 'connecting' && <span className="text-muted-foreground">Connecting… What you type is sent once it connects.</span>}
         {status.kind === 'ended' && <span className="text-muted-foreground">{status.code === undefined ? 'Session ended' : `Session ended (code ${status.code})`}</span>}
-        {status.kind === 'gone' && <span className="text-warning">This terminal is gone.</span>}
+        {status.kind === 'gone' && <span className="text-warning">This session is gone.</span>}
         {status.kind === 'lost' && (
           <>
             <span className="text-destructive">Connection lost</span>

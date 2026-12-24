@@ -1,8 +1,8 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Ctx } from '../cli/ctx.ts';
-import { BdError } from '../core/bd.ts';
+import { BdError, beadsFailed } from '../core/bd.ts';
 import { addComment, closeWontDo, deleteBead, reopenBead } from '../core/bead-actions.ts';
-import { ActionError, BEAD_ID, linkProblem, type LinkEdit } from '../core/bead-rules.ts';
+import { ActionError, BEAD_ID, linkProblem, NO_SUCH_ID, type LinkEdit } from '../core/bead-rules.ts';
 import { PlanError, closeContainer, deleteContainer, placeBeads } from '../core/containers.ts';
 import { addLink, removeLink } from '../core/relations.ts';
 import type { CockpitTerminals } from '../host/client.ts';
@@ -45,7 +45,7 @@ export function registerBeadActionRoutes(
       // Not a refusal: the engineer has to be asked, or asked again, about what is there now.
       if (e instanceof PlanError) return reply.code(409).send({ error: e.message, plan: e.plan });
       if (e instanceof ActionError) return reply.code(STATUS[e.code]).send({ error: e.message });
-      if (e instanceof BdError) return reply.code(503).send({ error: `Beads unavailable: ${e.firstStderrLine}` });
+      if (e instanceof BdError) return reply.code(503).send({ error: beadsFailed(e.firstStderrLine) });
       throw e;
     } finally {
       model.invalidate();
@@ -55,7 +55,7 @@ export function registerBeadActionRoutes(
   /** Run one action on the bead in the URL: a malformed id is 404 before anything runs. */
   const act = async (req: { params: unknown }, reply: FastifyReply, f: (id: string) => Promise<unknown>) => {
     const id = (req.params as { id: string }).id;
-    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'bead not found' });
+    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: NO_SUCH_ID });
     return write(reply, () => f(id));
   };
 
@@ -101,7 +101,7 @@ export function registerBeadActionRoutes(
       act(req, reply, (id) =>
         turns(id, async () => {
           const { token } = bodyOf(req.body);
-          if (token !== undefined && typeof token !== 'string') throw new ActionError('invalid', 'invalid token');
+          if (token !== undefined && typeof token !== 'string') throw new ActionError('invalid', 'The answer to the question is missing. Try again.');
           const o = { token, live: await containerLive(terminals, id) };
           if (verb === 'close') {
             const { failed } = await closeContainer(ctx, id, o);
@@ -121,7 +121,7 @@ export function registerBeadActionRoutes(
     app.post(`/api/${kind}s/assign`, (req, reply) =>
       write(reply, async () => {
         const b = bodyOf(req.body);
-        if (b[kind] === undefined) throw new ActionError('invalid', `invalid ${kind}`);
+        if (b[kind] === undefined) throw new ActionError('invalid', `Choose ${kind === 'epic' ? 'an epic' : 'a milestone'}.`);
         return placeBeads(ctx, kind, { ids: b.ids, into: b[kind], from: b.from });
       }),
     );

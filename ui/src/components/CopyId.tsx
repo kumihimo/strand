@@ -34,7 +34,7 @@ export function CopyId({ id, variant = 'ghost', side, className }: { id: string;
     if (!ok && document.activeElement !== button.current) return;
     setResult((was) => ({ ok, n: (was?.n ?? 0) + 1 }));
   };
-  const said = result && (result.ok ? 'Copied' : 'Could not copy. The id is selected: press Ctrl+C or ⌘C.');
+  const said = result && (result.ok ? 'Copied.' : 'Not copied. The id is selected: press Ctrl+C or ⌘C.');
 
   return (
     <>

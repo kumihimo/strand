@@ -36,6 +36,7 @@ import { quitOf } from './quit.ts';
 import { resolveShellPath } from './shell-env.ts';
 import { LOOK_MS, appUserModelId, firstClose, trayIcon, trayMenu, trayOf, traySeen } from './tray.ts';
 import { readyMessage, sha256File, startUpdates, type UpdaterLike, type Updates } from './update.ts';
+import { sentence } from '../src/core/names.ts';
 
 const APP_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const ICON = path.join(APP_ROOT, 'electron', 'icon.png');
@@ -204,12 +205,12 @@ async function startServer(): Promise<void> {
       onSettings: tray.sync,
     });
   } catch (e) {
-    return showError(`The cockpit server could not start: ${reasonOf(e)}`);
+    return showError(`Its server did not start. ${sentence(reasonOf(e))}`);
   }
   key = k;
   tray.sync();
   setInterval(tray.look, LOOK_MS).unref();
-  await openCockpit(server.port, k).catch((e: unknown) => showError(`The window could not open the cockpit: ${reasonOf(e)}`));
+  await openCockpit(server.port, k).catch((e: unknown) => showError(`The window could not open it. ${sentence(reasonOf(e))}`));
 }
 
 // Auto-update (ADR 0025): checks GitHub Releases, verifies the download against the GPG-signed SHA256SUMS, and
@@ -373,7 +374,7 @@ function openLicences(): void {
   try {
     writeFileSync(file, licencesPage(notices, { chromiumUrl }));
   } catch (e) {
-    return void dialog.showErrorBox('Strand', `The licences page could not be written: ${e instanceof Error ? e.message : String(e)}`);
+    return void dialog.showErrorBox('Strand', `The licences could not be shown. ${e instanceof Error ? e.message : String(e)}`);
   }
   const pages = [pathToFileURL(file).href, chromiumUrl];
   const ses = session.fromPartition('strand-licences');
@@ -450,7 +451,7 @@ const tray = trayOf({
   on: () => server !== undefined && config?.tray !== 'off',
   make: () => {
     const image = nativeImage.createFromPath(path.join(TRAY_DIR, trayIcon(PLATFORM)));
-    if (image.isEmpty()) throw new Error('its picture cannot be read');
+    if (image.isEmpty()) throw new Error('Its picture cannot be read.');
     const t = new Tray(image);
     t.setToolTip('Strand');
     trayShown = t;

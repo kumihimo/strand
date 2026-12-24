@@ -5,7 +5,7 @@ import { SESSION_ID, TERMINAL_COLS, TERMINAL_ROWS } from '../../../src/core/nami
 import { localMinute } from './date.ts';
 
 const RESUME_MAX = 5;
-const UNAVAILABLE = 'terminals are not available';
+const UNAVAILABLE = 'Sessions cannot run in Strand on this computer.';
 
 export type SessionButtons = {
   start: boolean;

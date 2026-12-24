@@ -1,6 +1,6 @@
 import type { Ctx } from '../cli/ctx.ts';
 import { BdError, type ListedBead } from './bd.ts';
-import { ActionError, linkProblem, type LinkKind } from './bead-rules.ts';
+import { ActionError, linkProblem, noBead, type LinkKind } from './bead-rules.ts';
 import { loadSnapshot } from './snapshot.ts';
 
 type LinkCtx = Pick<Ctx, 'beads'>;
@@ -35,8 +35,8 @@ async function load(ctx: LinkCtx, id: string, action: 'add' | 'remove', link: Li
   const bad = linkProblem(id, { action, ...link });
   if (bad) throw new ActionError('invalid', bad);
   const { beads } = await loadSnapshot(ctx.beads);
-  if (!beads.has(id)) throw new ActionError('not-found', `bead ${id} not found`);
-  if (!beads.has(link.target)) throw new ActionError('invalid', `bead ${link.target} not found`);
+  if (!beads.has(id)) throw new ActionError('not-found', noBead(id));
+  if (!beads.has(link.target)) throw new ActionError('invalid', noBead(link.target));
   return beads;
 }
 
@@ -68,6 +68,6 @@ export async function addLink(ctx: LinkCtx, id: string, link: Link): Promise<voi
 export async function removeLink(ctx: LinkCtx, id: string, link: Link): Promise<void> {
   const beads = await load(ctx, id, 'remove', link);
   const rows = rowsOf(beads, id, link);
-  if (rows.length === 0) throw new ActionError('refused', 'No such link.');
+  if (rows.length === 0) throw new ActionError('refused', 'This link is gone already.');
   for (const r of rows) await ctx.beads.removeDep(r.from, r.to);
 }

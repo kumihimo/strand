@@ -62,7 +62,7 @@ async function cli(args: string[], cwd = ws) {
 test('strand gate1 is an unknown command and is gone from the usage text', async () => {
   const r = await cli(['gate1', 't-1']);
   assert.equal(r.code, 1);
-  assert.equal(r.err, 'error: unknown command gate1');
+  assert.equal(r.err, 'error: There is no command gate1. Run strand help for the list.');
   const help = await cli(['help']);
   assert.ok(!help.out.includes('gate1'));
   assert.ok(help.out.includes('criteria accept'));
@@ -71,11 +71,11 @@ test('strand gate1 is an unknown command and is gone from the usage text', async
 test('strand new without a parent or with a long title names the problem', async () => {
   const noParent = await cli(['new', 'Do a thing', '--type', 'task']);
   assert.equal(noParent.code, 1);
-  assert.equal(noParent.err, 'error: needs a parent epic');
+  assert.equal(noParent.err, 'error: Choose an epic.');
   const long = await cli(['new', 'x'.repeat(61), '--type', 'task', '--parent', 't-epic']);
-  assert.equal(long.err, 'error: title is over 60 characters');
+  assert.equal(long.err, 'error: The title is over 60 characters. Shorten it.');
   const orphan = await cli(['new', 'Do a thing', '--type', 'task', '--parent', 't-epic', '--context', 'docs']);
-  assert.equal(orphan.err, 'error: a bead with context folders needs a primary repo');
+  assert.equal(orphan.err, 'error: Choose a primary repo too. A bead with context folders needs one.');
 });
 
 test('strand help lists each command once', async () => {
@@ -114,9 +114,9 @@ test('strand new rejects both an inline value and a file for the same field', as
   const f = join(ws, 'accept.md');
   writeFileSync(f, CRIT);
   const r = await cli(['new', 'Do a thing', '--type', 'task', '--acceptance', CRIT, '--acceptance-file', f]);
-  assert.equal(r.err, 'error: pass --acceptance or --acceptance-file, not both');
+  assert.equal(r.err, 'error: Give --acceptance or --acceptance-file, not both.');
   const missing = await cli(['new', 'Do a thing', '--type', 'task', '--acceptance-file', join(ws, 'nope.md')]);
-  assert.match(missing.err, /^error: cannot read --acceptance-file /);
+  assert.match(missing.err, /^error: The file .*nope\.md of --acceptance-file cannot be read\./);
 });
 
 test('strand new with every field creates the bead with its criteria', { skip }, async () => {
@@ -144,24 +144,24 @@ test('strand approve writes the two notes; a second approve fails', { skip }, as
   const b = await beads.create({ title: 'To approve', type: 'task', parent: epic, description: STORY, acceptance: CRIT });
   const r = await cli(['approve', b.id]);
   assert.equal(r.code, 0, r.err);
-  assert.equal(r.out, `approved ${b.id}`);
+  assert.equal(r.out, `Approved ${b.id}.`);
   const notes = (await beads.show(b.id)).notes;
   assert.ok(planApprovedAt(notes));
   assert.equal(criteriaBaseline(notes), criteriaHash(CRIT));
   const again = await cli(['approve', b.id]);
   assert.equal(again.code, 1);
-  assert.equal(again.err, `error: bead ${b.id} is already approved`);
+  assert.equal(again.err, `error: The spec of ${b.id} is approved already.`);
 });
 
 test('strand approve refuses a bead that does not meet the spec rules, listing what is missing', { skip }, async () => {
   const bare = await beads.create({ title: 'Bare', type: 'task', parent: epic });
   const r = await cli(['approve', bare.id]);
   assert.equal(r.code, 1);
-  assert.equal(r.err, 'error: description must open "As <role>, I want ..., so that ..."; needs at least one acceptance criterion');
+  assert.equal(r.err, 'error: The spec is not ready. Write the story in this form: As <role>, I want ..., so that ...; Add at least one criterion: - [ ] <text> (check: <command>)');
   assert.equal(planApprovedAt((await beads.show(bare.id)).notes), undefined);
   const loose = await beads.create({ title: 'Loose', type: 'task', parent: epic, description: STORY, acceptance: 'it works\n- [ ] it is fast' });
   const l = await cli(['approve', loose.id]);
-  assert.equal(l.err, 'error: 2 acceptance lines are not in the form "- [ ] <text> (check: <command>)"');
+  assert.equal(l.err, 'error: The spec is not ready. Write 2 criteria in this form: - [ ] <text> (check: <command>)');
   assert.equal(planApprovedAt((await beads.show(loose.id)).notes), undefined);
 });
 
@@ -171,8 +171,8 @@ test('strand approve prints the WIP warning in warn mode', { skip }, async () =>
   const ctx = buildCtx(env, { out: (s) => out.push(s), err: () => {} });
   ctx.config.wip = { build: 0, review: 3, mode: 'warn' };
   assert.equal(await runCli(['approve', b.id], ctx), 0);
-  assert.equal(out[0], `approved ${b.id}`);
-  assert.match(out[1]!, /^warning: Build is at its WIP limit \(\d+\/0\)$/);
+  assert.equal(out[0], `Approved ${b.id}.`);
+  assert.match(out[1]!, /^warning: Build is at its WIP limit \(\d+\/0\)\.$/);
   assert.equal(out.length, 2);
 });
 

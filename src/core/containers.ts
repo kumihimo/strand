@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import type { Ctx } from '../cli/ctx.ts';
 import { PARENT_UPDATE_MAX, UPDATE_MAX, type ListedBead } from './bd.ts';
-import { ActionError, BEAD_ID, actionFacts, closeVerdict, deleteVerdict, parentProblem } from './bead-rules.ts';
+import { ActionError, BEAD_ID, actionFacts, closeVerdict, deleteVerdict, noBead, parentProblem } from './bead-rules.ts';
 import { unbindBead } from './binding.ts';
 import { membersOf } from './chats.ts';
 import type { ContainerAction, ContainerKind, ContainerPlan } from './container-rules.ts';
@@ -20,7 +20,7 @@ export type ContainerLive = { session: boolean; chat: boolean };
 export class PlanError extends Error {
   plan: ContainerPlan;
   constructor(plan: ContainerPlan) {
-    super(`${plan.kind} ${plan.id}: ask before this ${plan.action}`);
+    super(`Ask before you ${plan.action} ${plan.kind} ${plan.id}.`);
     this.name = 'PlanError';
     this.plan = plan;
   }
@@ -31,8 +31,8 @@ type WriteCtx = Pick<Ctx, 'beads' | 'config'>;
 /** The epic or milestone, when the rules allow `action` on it now. */
 function allowed(s: Snapshot, id: string, action: ContainerAction, live: ContainerLive): ListedBead {
   const b = s.beads.get(id);
-  if (!b) throw new ActionError('not-found', `bead ${id} not found`);
-  if (!isContainerType(b.issue_type)) throw new ActionError('invalid', `${id} is not an epic or a milestone`);
+  if (!b) throw new ActionError('not-found', noBead(id));
+  if (!isContainerType(b.issue_type)) throw new ActionError('invalid', `${id} is not an epic or a milestone.`);
   const v = (action === 'close' ? closeVerdict : deleteVerdict)(actionFacts(s.beads, b, live.session, live.chat));
   if (!v.ok) throw new ActionError('refused', v.reason);
   return b;
@@ -128,10 +128,10 @@ export async function placeBeads(
   kind: ContainerKind,
   i: { ids: unknown; into: unknown; from?: unknown },
 ): Promise<{ changed: number }> {
-  if (!Array.isArray(i.ids) || i.ids.length === 0) throw new ActionError('invalid', 'no beads given');
+  if (!Array.isArray(i.ids) || i.ids.length === 0) throw new ActionError('invalid', 'Choose at least one bead.');
   const ids = [...new Set(i.ids as unknown[])];
-  for (const id of ids) if (typeof id !== 'string' || !BEAD_ID.test(id)) throw new ActionError('invalid', `invalid bead id ${String(id)}`);
-  if (i.from !== undefined && (typeof i.from !== 'object' || i.from === null || Array.isArray(i.from))) throw new ActionError('invalid', 'invalid from');
+  for (const id of ids) if (typeof id !== 'string' || !BEAD_ID.test(id)) throw new ActionError('invalid', `${String(id)} is not a bead id.`);
+  if (i.from !== undefined && (typeof i.from !== 'object' || i.from === null || Array.isArray(i.from))) throw new ActionError('invalid', 'The place the beads come from must be text.');
   const from = new Map(Object.entries((i.from ?? {}) as Record<string, unknown>));
   const rows = await ctx.beads.listAll();
   const byId = new Map(rows.map((b) => [b.id, b]));
@@ -141,8 +141,8 @@ export async function placeBeads(
   const move: ListedBead[] = [];
   for (const id of ids as string[]) {
     const b = byId.get(id);
-    if (!b) throw new ActionError('not-found', `bead ${id} not found`);
-    if (b.issue_type === MILESTONE_TYPE) throw new ActionError('invalid', `a milestone cannot be put in ${kind === 'epic' ? 'an epic' : 'a milestone'}`);
+    if (!b) throw new ActionError('not-found', noBead(id));
+    if (b.issue_type === MILESTONE_TYPE) throw new ActionError('invalid', `A milestone cannot be in ${kind === 'epic' ? 'an epic' : 'a milestone'}.`);
     const at = placeOf(kind, b);
     // A label of a milestone that is gone is no place, as the views have it.
     const seen = kind === 'milestone' && at !== null && byId.get(at)?.issue_type !== MILESTONE_TYPE ? null : at;
@@ -176,9 +176,9 @@ export async function placeBeads(
 
 /** Throw unless `id` names an open epic. */
 function checkEpic(byId: ReadonlyMap<string, ListedBead>, id: unknown): string {
-  if (typeof id !== 'string' || !BEAD_ID.test(id)) throw new ActionError('invalid', `invalid epic ${String(id)}`);
+  if (typeof id !== 'string' || !BEAD_ID.test(id)) throw new ActionError('invalid', `${String(id)} is not a bead id.`);
   const e = byId.get(id);
-  if (e?.issue_type !== 'epic') throw new ActionError('invalid', `${id} is not an epic`);
-  if (e.status === 'closed') throw new ActionError('invalid', `epic ${id} is closed`);
+  if (e?.issue_type !== 'epic') throw new ActionError('invalid', `${id} is not an epic. Choose an epic.`);
+  if (e.status === 'closed') throw new ActionError('invalid', `Epic ${id} is closed. Reopen it, or choose another.`);
   return id;
 }

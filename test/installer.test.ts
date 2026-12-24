@@ -119,7 +119,7 @@ test('checkPrerequisites with an empty PATH names every missing tool', async () 
     const r = await checkPrerequisites('linux', { branches: 'gitbutler' });
     assert.equal(r.ok, false);
     for (const tool of ['git', 'bd', 'but', 'claude']) {
-      assert.equal(r.problems.filter((p) => p.startsWith(tool + ':')).length, 1, tool);
+      assert.equal(r.problems.filter((p) => p.startsWith(`${tool} was not found.`)).length, 1, tool);
     }
   } finally {
     process.env.PATH = saved;
@@ -139,7 +139,7 @@ test('checkPrerequisites passes with everything injected as present', async () =
 test('checkPrerequisites requires Git LFS only when asked (artefacts vcs git-lfs)', async () => {
   const base = { check: async () => '99.0.0', gitLfs: async () => false, nodeVersion: '24.1.0', branches: 'worktree' as const };
   assert.deepEqual(await checkPrerequisites('linux', base), { ok: true, problems: [] });
-  assert.deepEqual(await checkPrerequisites('linux', { ...base, lfs: true }), { ok: false, problems: ['Install Git LFS'] });
+  assert.deepEqual(await checkPrerequisites('linux', { ...base, lfs: true }), { ok: false, problems: ['Git LFS was not found. Install it.'] });
 });
 
 test('checkPrerequisites flags old node and old tools', async () => {
@@ -153,14 +153,14 @@ test('checkPrerequisites flags old node and old tools', async () => {
   assert.equal(r.ok, false);
   assert.ok(r.problems.some((p) => /node/i.test(p) && /24/.test(p)));
   assert.ok(r.problems.some((p) => /bd/.test(p)));
-  assert.ok(r.problems.includes('Install Git LFS'));
+  assert.ok(r.problems.includes('Git LFS was not found. Install it.'));
 });
 
 test('GitButler mode: checkPrerequisites on win32 checks the VC++ runtime and GitButler PATH', async () => {
   const base = { check: async () => '99.0.0', gitLfs: async () => true, nodeVersion: '24.0.0', branches: 'gitbutler' as const };
   const bad = await checkPrerequisites('win32', { ...base, exists: () => false, pathEnv: 'C:\\Windows' });
-  assert.ok(bad.problems.includes('Install the Microsoft Visual C++ 2015–2022 x64 Redistributable'));
-  assert.ok(bad.problems.includes('Add C:\\Program Files\\GitButler to PATH'));
+  assert.ok(bad.problems.includes('The Microsoft Visual C++ 2015-2022 x64 Redistributable was not found. Install it.'));
+  assert.ok(bad.problems.includes('GitButler is not on PATH. Add C:\\Program Files\\GitButler.'));
   const good = await checkPrerequisites('win32', {
     ...base,
     exists: (p) => p === 'C:\\Windows\\System32\\vcruntime140.dll',
@@ -257,7 +257,7 @@ test('main reports a malformed config as error: and returns 1', async () => {
   writeFileSync(sb.configFile, '{ nope');
   const code = await main(['--non-interactive'], sb.io);
   assert.equal(code, 1);
-  assert.ok(sb.lines.some((l) => l.startsWith('error: ') && /Malformed config/.test(l)));
+  assert.ok(sb.lines.some((l) => l.startsWith('error: ') && /is not valid JSON/.test(l)));
   assert.equal(sb.calls.length, 0);
 });
 
@@ -381,7 +381,7 @@ test('main prints a fallback when npm link fails but still finishes', { skip: !h
     cmd === 'npm' && args[0] === 'link' ? { code: 1, stdout: '', stderr: 'EACCES' } : inner(cmd, args, o);
   assert.equal(await main(['--workspace', path.join(tmp(), 'ws'), '--non-interactive'], sb.io), 0);
   const out = sb.lines.join('\n');
-  assert.match(out, /npm link failed: EACCES/);
+  assert.match(out, /npm link did not work\. EACCES/);
   assert.ok(out.includes(path.join(sb.io.repoRoot!, 'src', 'cli', 'strand.ts')), out);
 });
 
@@ -491,7 +491,7 @@ test('findClaude: undefined when PATH has claude, the .local/bin path when it do
 
 test('checkPrerequisites tells the engineer to upgrade an old but', async () => {
   const r = await checkPrerequisites('linux', { check: async (n) => (n === 'but' ? '0.23.4' : '99.0.0'), nodeVersion: '24.0.0', branches: 'gitbutler' });
-  assert.deepEqual(r.problems, ['but: 0.23.4 is older than the required 0.23.5. Upgrade but to 0.23.5 or newer']);
+  assert.deepEqual(r.problems, ['but 0.23.4 is too old. Upgrade it to 0.23.5 or newer.']);
 });
 
 test('reposWithoutTestCommand lists workspace repos whose CLAUDE.md has no real Test command entry', () => {
@@ -679,7 +679,7 @@ test('worktree mode: but and its PATH entry are not checked, the VC++ runtime st
     check: async (n) => (asked.push(n), '99.0.0'), nodeVersion: '24.0.0', exists: () => false, pathEnv: 'C:\\Windows', branches: 'worktree',
   });
   assert.deepEqual(asked, ['git', 'bd', 'claude']);
-  assert.deepEqual(r.problems, ['Install the Microsoft Visual C++ 2015–2022 x64 Redistributable']);
+  assert.deepEqual(r.problems, ['The Microsoft Visual C++ 2015-2022 x64 Redistributable was not found. Install it.']);
 });
 
 test('main --branches: the flag reaches the prerequisites and the plan; a wrong value is refused', async () => {

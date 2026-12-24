@@ -7,6 +7,7 @@ import { isContainerType } from '../../../src/core/facts.ts';
 import { compareIds } from '../../../src/core/order.ts';
 import { hiddenAsClosed, type ViewState } from './filter.ts';
 import { stageLabel } from './format.ts';
+import { statusName, typeName } from '../../../src/core/names.ts';
 
 /** How an open epic shows its beads. */
 export const EPIC_SHOWS = ['list', 'tree'] as const;
@@ -19,7 +20,7 @@ export const EPIC_SHOW_LABELS: Record<EpicShow, string> = { list: 'List', tree: 
  * test/theme-contrast.test.ts checks the colours.
  */
 export const LINES: Record<TreeLinkKind, { colour: string; width: number; dash?: string; end?: 'arrow' | 'dot'; says: string }> = {
-  blocks: { colour: '--destructive', width: 2, end: 'arrow', says: 'Blocks: the arrow points to the bead that waits' },
+  blocks: { colour: '--destructive', width: 2, end: 'arrow', says: 'Holds up. The arrow points to the bead that waits' },
   parent: { colour: '--muted-foreground', width: 1.5, dash: '1.5 4', end: 'dot', says: 'Parent' },
   related: { colour: '--info', width: 2, dash: '8 5', says: 'Related' },
 };
@@ -473,7 +474,7 @@ export function treeNotes(n: { hidden: number; pale: number; leftOut: number; lo
 }
 
 /** The stage of a bead. A stage says nothing about an epic or a milestone, so those are open or closed. */
-export const stageText = ({ card }: TreeNode): string => (isContainerType(card.type) ? (card.status === 'closed' ? 'closed' : 'open') : stageLabel(card.stage));
+export const stageText = ({ card }: TreeNode): string => (isContainerType(card.type) ? statusName(card.status === 'closed' ? 'closed' : 'open') : stageLabel(card.stage));
 /** How many beads are under it. Those that are drawn are not counted again. */
 export function underText({ under }: Pick<TreeNode, 'under'>): string | undefined {
   if (!under || (under.all > 0 && under.rest === 0)) return undefined;
@@ -486,7 +487,7 @@ export function beadName(n: TreeNode, tree: Pick<VisibleTree, 'links' | 'marks'>
   const list = (say: string, xs: string[]) => (xs.length ? [`${say} ${xs.sort(compareIds).join(', ')}`] : []);
   const blocks = tree.links.filter((l) => l.kind === 'blocks');
   return [
-    [`${id} ${title}`, type, stageText(n), ...(n.outside ? ['outside the epic'] : []), ...(underText(n) ? [underText(n)] : [])].join(', '),
+    [`${id} ${title}`, typeName(type), stageText(n), ...(n.outside ? ['Outside the epic'] : []), ...(underText(n) ? [underText(n)] : [])].join(', '),
     ...list('Waits for', blocks.filter((l) => l.to === id).map((l) => l.from)),
     ...list('Holds up', blocks.filter((l) => l.from === id).map((l) => l.to)),
     ...list('Related to', tree.links.flatMap((l) => (l.kind !== 'related' ? [] : l.from === id ? [l.to] : l.to === id ? [l.from] : []))),

@@ -7,6 +7,7 @@ import {
   CLAUDE_DEFAULT, CLAUDE_EFFORTS, CLAUDE_PERMISSION_MODES, DEFAULT_CLAUDE_EFFORT, DEFAULT_CLAUDE_MODEL, isClaudeEffort, isClaudeModel,
   isClaudePermissionMode,
 } from './naming.ts';
+import { sentence } from './names.ts';
 
 /** Version control of the tracker's artefacts folder (ADR 0009). */
 export type ArtefactsVcs = 'none' | 'git' | 'git-lfs';
@@ -81,26 +82,26 @@ export type Config = {
  */
 export function parseClaudePermissionMode(v: unknown, where: string): string {
   if (isClaudePermissionMode(v)) return v;
-  throw new Error(`${where}: claudePermissionMode must be one of ${CLAUDE_PERMISSION_MODES.join(', ')}, got ${String(v)}`);
+  throw new Error(`${where}: claudePermissionMode is ${String(v)}. Use one of ${CLAUDE_PERMISSION_MODES.join(', ')}.`);
 }
 
 /** Validate a cockpit.maxSessions value: a positive whole number (a numeric string is accepted for the env). */
 export function parseMaxSessions(v: unknown, where: string): number {
   const n = typeof v === 'string' && /^\s*\d+\s*$/.test(v) ? Number(v) : v;
   if (typeof n === 'number' && Number.isInteger(n) && n > 0) return n;
-  throw new Error(`${where}: cockpit.maxSessions must be a positive whole number, got ${String(v)}`);
+  throw new Error(`${where}: cockpit.maxSessions is ${String(v)}. Use a whole number from 1.`);
 }
 
 /** Validate an artefactsVcs value (from the config file, the env or the installer flag). */
 export function parseArtefactsVcs(v: unknown, where: string): ArtefactsVcs {
   if (typeof v === 'string' && (ARTEFACTS_VCS as readonly string[]).includes(v)) return v as ArtefactsVcs;
-  throw new Error(`${where}: artefactsVcs must be one of ${ARTEFACTS_VCS.join(', ')}, got ${String(v)}`);
+  throw new Error(`${where}: artefactsVcs is ${String(v)}. Use one of ${ARTEFACTS_VCS.join(', ')}.`);
 }
 
 /** Validate a wip.mode value (from the config file or the env). */
 export function parseWipMode(v: unknown, where: string): WipMode {
   if (typeof v === 'string' && (WIP_MODES as readonly string[]).includes(v)) return v as WipMode;
-  throw new Error(`${where}: wip.mode must be one of ${WIP_MODES.join(', ')}, got ${String(v)}`);
+  throw new Error(`${where}: wip.mode is ${String(v)}. Use one of ${WIP_MODES.join(', ')}.`);
 }
 
 /** What is written to disk: trackerDir/docsRepo only when they are not the defaults derived from workspaceRoot. */
@@ -145,7 +146,7 @@ export function applyLegacyEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   if (used.length > 0 && !legacyWarned) {
     legacyWarned = true;
     console.error(
-      `warning: SDLC_* environment variables are deprecated; rename them to STRAND_* (read: ${used.sort().join(', ')}). ` +
+      `warning: Rename the variables SDLC_* to STRAND_* (read: ${used.sort().join(', ')}). ` +
         'They stop working in the next release.',
     );
   }
@@ -181,7 +182,7 @@ export function configPath(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, ho
     if (p.isAbsolute(dir)) return p.join(dir, 'config.json');
     if (!warnedConfigDirs.has(dir)) {
       warnedConfigDirs.add(dir);
-      console.error(`warning: STRAND_CONFIG_DIR ${dir} is not an absolute path; ignored`);
+      console.error(`warning: STRAND_CONFIG_DIR ${dir} is not a full path, so it is not used.`);
     }
   }
   return userConfigFile(platform, env, home, 'strand');
@@ -246,7 +247,7 @@ function lenientSetting(
   if (value === undefined || value === '') return fallback;
   if (valid(value)) return value as string;
   const what = fromEnv ? `${envName} "${value}"` : `${key} "${String(value)}" in ${file}`;
-  console.error(`warning: ${what} ${problem}; using ${fallback}`);
+  console.error(`warning: ${what} ${problem}. Strand uses ${fallback}.`);
   return fallback;
 }
 
@@ -256,7 +257,7 @@ function lenientSetting(
  * and stays there: a config file with no `branches`, or with a value nobody knows, is from someone who used Strand before.
  */
 function branchModeOf(env: NodeJS.ProcessEnv, raw: Record<string, unknown>, file: string, firstRun: () => boolean): BranchMode {
-  const unknown = (what: string) => console.error(`warning: ${what} is not one of ${BRANCH_MODES.join(', ')}; ignored`);
+  const unknown = (what: string) => console.error(`warning: ${what} is not one of ${BRANCH_MODES.join(', ')}, so it is not used.`);
   if (isBranchMode(env.STRAND_BRANCHES)) return env.STRAND_BRANCHES;
   if (env.STRAND_BRANCHES) unknown(`STRAND_BRANCHES "${env.STRAND_BRANCHES}"`);
   if (isBranchMode(raw.branches)) return raw.branches;
@@ -289,6 +290,9 @@ function adoptLegacyConfig(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, ho
   copyFileSync(legacy, file);
 }
 
+/** The config file itself cannot be used: the reason is shown, and nothing is written over it. */
+export class ConfigFileError extends Error {}
+
 /** The config file's JSON object as written, `{}` when the file is missing. A file that is not a JSON object throws. */
 export function readRawConfig(file: string): Record<string, unknown> {
   let text: string;
@@ -296,16 +300,16 @@ export function readRawConfig(file: string): Record<string, unknown> {
     text = readFileSync(file, 'utf8');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {};
-    throw new Error(`Cannot read config file ${file}: ${(e as Error).message}`);
+    throw new ConfigFileError(`Strand cannot read its config file ${file}. ${sentence((e as Error).message)}`);
   }
   try {
     const parsed: unknown = JSON.parse(text);
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('expected a JSON object');
+      throw new Error('It is not a JSON object.');
     }
     return parsed as Record<string, unknown>;
   } catch (e) {
-    throw new Error(`Malformed config file ${file}: ${(e as Error).message}`);
+    throw new ConfigFileError(`The config file ${file} is not valid JSON. Correct it, or delete it to start again. ${sentence((e as Error).message)}`);
   }
 }
 

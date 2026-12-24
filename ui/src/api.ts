@@ -71,7 +71,7 @@ async function call<T>(path: string, init?: { method?: 'POST' | 'PUT' | 'DELETE'
     });
     text = await res.text();
   } catch (e) {
-    if (e instanceof Error && e.name === 'TimeoutError') throw new ApiError(0, 'Strand did not answer in time');
+    if (e instanceof Error && e.name === 'TimeoutError') throw new ApiError(0, 'Strand did not answer in time. Try again.');
     throw errorFromResponse(0, e instanceof Error ? e.message : String(e));
   }
   if (!res.ok) throw staleFrom(res.status, text) ?? planFrom(res.status, text) ?? errorFromResponse(res.status, text);

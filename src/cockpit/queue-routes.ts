@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { BdError } from '../core/bd.ts';
+import { BdError, beadsFailed } from '../core/bd.ts';
 import { BEAD_ID } from '../core/create-bead.ts';
 import { QueueError, type WorkQueue } from './queue-runner.ts';
+import { NO_SUCH_ID } from '../core/bead-rules.ts';
 
 /** Most ids one request may carry. */
 export const MAX_QUEUE_IDS = 200;
@@ -10,15 +11,15 @@ const STATUS: Record<QueueError['code'], number> = { 'not-found': 404, 'not-back
 
 /** `{ ids }` with bead ids only, each once, or the reason it is refused. An empty list only when `allowEmpty`. */
 function parseIds(b: unknown, allowEmpty: boolean): string[] | string {
-  if (typeof b !== 'object' || b === null || Array.isArray(b)) return 'body must be { ids: [bead ids] }';
+  if (typeof b !== 'object' || b === null || Array.isArray(b)) return 'The body must be { ids: [bead ids] }.';
   const o = b as Record<string, unknown>;
   // Never echo the key back: it is whatever the caller sent.
-  if (Object.keys(o).some((k) => k !== 'ids')) return 'unknown field in body';
+  if (Object.keys(o).some((k) => k !== 'ids')) return 'Unknown field in the body.';
   const ids = o.ids;
-  if (!Array.isArray(ids)) return 'ids must be a list';
-  if (ids.length === 0 && !allowEmpty) return 'ids must not be empty';
-  if (ids.length > MAX_QUEUE_IDS) return `at most ${MAX_QUEUE_IDS} ids`;
-  if (!ids.every((id) => typeof id === 'string' && BEAD_ID.test(id))) return 'every id must be a bead id';
+  if (!Array.isArray(ids)) return 'The ids must be a list.';
+  if (ids.length === 0 && !allowEmpty) return 'Choose at least one bead.';
+  if (ids.length > MAX_QUEUE_IDS) return `Choose at most ${MAX_QUEUE_IDS} beads.`;
+  if (!ids.every((id) => typeof id === 'string' && BEAD_ID.test(id))) return 'Every id must be a bead id.';
   return ids as string[];
 }
 
@@ -27,10 +28,10 @@ function parseIds(b: unknown, allowEmpty: boolean): string[] | string {
  * checked against BEAD_ID here, and against the tracker by the queue: only Backlog beads go in.
  */
 export function registerQueueRoutes(app: FastifyInstance, queue: WorkQueue | undefined): void {
-  const unavailable = 'the queue needs terminals, which are not available';
+  const unavailable = 'The queue cannot start sessions here. Restart Strand.';
   const refuse = (reply: FastifyReply, e: unknown) => {
     if (e instanceof QueueError) return reply.code(STATUS[e.code]).send({ error: e.message });
-    if (e instanceof BdError) return reply.code(503).send({ error: `Beads unavailable: ${e.firstStderrLine}` });
+    if (e instanceof BdError) return reply.code(503).send({ error: beadsFailed(e.firstStderrLine) });
     throw e;
   };
 
@@ -52,7 +53,7 @@ export function registerQueueRoutes(app: FastifyInstance, queue: WorkQueue | und
 
   app.delete('/api/queue/:id', async (req, reply) => {
     const id = (req.params as { id: string }).id;
-    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'bead not found' });
+    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: NO_SUCH_ID });
     if (!queue) return reply.code(503).send({ error: unavailable });
     return queue.remove(id);
   });

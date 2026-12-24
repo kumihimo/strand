@@ -102,7 +102,7 @@ export function trayOf(d: TrayDeps) {
 export const trayMenu = (updateReady: boolean): ({ label: string; command?: 'restart-to-update' | 'quit' } | undefined)[] => [
   { label: 'Open Strand' },
   undefined,
-  ...(updateReady ? [{ label: 'Restart to Update', command: 'restart-to-update' as const }] : []),
+  ...(updateReady ? [{ label: 'Restart to update', command: 'restart-to-update' as const }] : []),
   { label: 'Quit Strand', command: 'quit' },
 ];
 
@@ -111,7 +111,7 @@ export function firstClose(platform: NodeJS.Platform): { message: string; detail
   const place = platform === 'darwin' ? 'menu bar' : 'tray';
   return {
     message: `Strand stays in the ${place}`,
-    detail: `It tells you when a bead needs you. Open it again from its icon in the ${place}, or choose Quit there. You can turn this off in Settings.`,
+    detail: `It tells you when a bead needs you. Open or quit it from its icon there. Turn this off under Settings > Notifications.`,
     buttons: ['OK', 'Quit Strand'],
   };
 }

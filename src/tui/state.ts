@@ -179,7 +179,7 @@ export const BINDINGS: readonly Binding[] = [
   { command: 'close', keys: ['C'], show: 'C', help: 'Close the epic or milestone', where: 'all' },
   { command: 'reopen', keys: ['O'], show: 'O', help: 'Reopen the epic or milestone', where: 'all' },
   { command: 'delete', keys: ['D'], show: 'D', help: 'Delete the epic or milestone (asks first)', where: 'all' },
-  { command: 'refresh', keys: ['R', 'ctrl-l'], show: 'R Ctrl+L', help: 'Refresh now (it refreshes every 15 s)', where: 'all' },
+  { command: 'refresh', keys: ['R', 'ctrl-l'], show: 'R Ctrl+L', help: 'Refresh now', where: 'all' },
   { command: 'help', keys: ['?'], show: '?', help: 'These keys', where: 'all' },
   { command: 'suspend', keys: ['ctrl-z'], show: 'Ctrl+Z', help: 'Back to the shell for now (not on Windows)', where: 'all' },
   { command: 'quit', keys: ['q', 'ctrl-c'], show: 'q Ctrl+C', help: 'Quit', where: 'all' },
@@ -190,11 +190,11 @@ export const BINDINGS: readonly Binding[] = [
   { command: 'filter', keys: ['/'], show: '/', help: 'Filter by id or title (Board, Epics)', where: 'list' },
   { command: 'take-out', keys: ['t'], show: 't', help: 'Take the bead out of its epic or milestone', where: 'list' },
   { command: 'back', keys: ['esc', 'backspace'], show: 'Esc', help: 'Back to the list, or clear the filter', where: 'all' },
-  { command: 'start', keys: ['s'], show: 's', help: 'Start a Claude session: Specify from Backlog, else work', where: 'bead' },
+  { command: 'start', keys: ['s'], show: 's', help: 'Start a session', where: 'bead' },
   { command: 'resume', keys: ['r'], show: 'r', help: 'Resume a session', where: 'bead' },
   { command: 'approve', keys: ['a'], show: 'a', help: 'Approve the spec (asks first)', where: 'bead' },
   { command: 'changes', keys: ['c'], show: 'c', help: 'Request changes to the spec', where: 'bead' },
-  { command: 'review', keys: ['v'], show: 'v', help: 'Review by agents: choose a tier and start, or stop it', where: 'bead' },
+  { command: 'review', keys: ['v'], show: 'v', help: 'Start or stop a review by agents', where: 'bead' },
 ];
 
 export function commandFor(key: Key, where: 'list' | 'bead'): Command | undefined {
@@ -461,7 +461,7 @@ function beadCommand(s: State, b: OpenBead, c: Command): Step {
   if (!b.opened) return say(s, b.problem ? 'The bead could not be read. Press R to try again.' : READING);
   const { detail: d, terminals } = b.opened;
   const buttons = sessionButtons(d, terminals, true);
-  const noSession = d.status === 'closed' ? 'This bead is closed.' : buttons.stop ? 'A session of this bead runs in the desktop app. Work with it there, or stop it there first.' : undefined;
+  const noSession = d.status === 'closed' ? 'This bead is closed.' : buttons.stop ? 'A session of this bead runs in the cockpit. Work with it there, or stop it there first.' : undefined;
   switch (c) {
     case 'start':
       if (noSession) return say(s, noSession);
@@ -474,7 +474,7 @@ function beadCommand(s: State, b: OpenBead, c: Command): Step {
       const a = approveState(d);
       if (!a.show) return say(s, d.planApprovedAt ? 'This spec is approved already.' : 'Only a bead in Specify can be approved.');
       // The reasons are listed on this tab.
-      if (a.disabled) return only({ ...s, bead: b.tab === 'criteria' ? b : toTab(b, 'criteria'), message: { kind: 'warn', text: `Not ready to approve: ${a.reasons[0]}` } });
+      if (a.disabled) return only({ ...s, bead: b.tab === 'criteria' ? b : toTab(b, 'criteria'), message: { kind: 'warn', text: `Not ready to approve. ${a.reasons[0]}` } });
       // What changed since must be looked at first.
       const unread = b.unread?.[0];
       if (unread) return only({ ...s, bead: toTab(b, unread), message: { kind: 'warn', text: `The ${unread} changed. Check it, then press a again to approve.` } });
@@ -482,7 +482,7 @@ function beadCommand(s: State, b: OpenBead, c: Command): Step {
       if ((b.tab !== 'criteria' && b.tab !== 'spec') || b.shown !== b.tab) return only({ ...s, bead: b.tab === 'spec' ? b : toTab(b, 'criteria'), message: { kind: 'warn', text: 'Check the criteria, then press a again to approve.' } });
       const n = d.criteria.length;
       // The title last: it may be long, and on a small screen the end is cut.
-      const lines = [`${n} acceptance ${n === 1 ? 'criterion' : 'criteria'}. After this, Claude may build it.`, ...(d.wipWarning ? ['', d.wipWarning] : []), '', d.title];
+      const lines = [`${n} ${n === 1 ? 'criterion' : 'criteria'}. After this, Claude may build it.`, ...(d.wipWarning ? ['', d.wipWarning] : []), '', d.title];
       return only({ ...s, over: { kind: 'confirm', title: `Approve the spec of ${d.id}?`, lines, yes: 'approve', effect: { do: 'approve', id: d.id, version: d.version } } });
     }
     case 'changes':
@@ -490,7 +490,7 @@ function beadCommand(s: State, b: OpenBead, c: Command): Step {
       return only({ ...s, over: { kind: 'note', id: d.id, edit: editOf() } });
     case 'review': {
       const { review } = b.opened;
-      if (!review) return say(s, 'Only a bead with code of its own has a review.');
+      if (!review) return say(s, 'Only a bead with a branch of its own can be reviewed.');
       const at: State = { ...s, bead: b.tab === 'review' ? b : toTab(b, 'review') };
       if (review.run?.state === 'running') {
         return only({ ...at, over: { kind: 'confirm', title: `Stop the review of ${d.id}?`, lines: ['Its agents end now, and it has no result.'], yes: 'stop', effect: { do: 'review', id: d.id, act: 'stop' } } });
@@ -519,7 +519,7 @@ const editForm = (d: BeadDetail): Form | undefined => (isContainer(d.type) ? for
 /** The form over a newer reading: fields changed elsewhere are taken, and those changed on both sides are named. */
 function carried(o: Form, base: BeadDetail, now: BeadDetail): Form {
   const r = rebase(base, now, draftOf(o, base));
-  const lines = [...staleLines(r.taken), ...r.conflicts.map((c) => `The ${FIELD_LABEL[c.field]} was changed on both sides, to: ${c.field === 'colour' ? colourName(String(c.theirs)) : String(c.theirs) || '(empty)'}.`), r.conflicts.length > 0 ? 'Ctrl+S saves yours.' : 'Ctrl+S saves.'];
+  const lines = [...staleLines(r.taken), ...r.conflicts.map((c) => `The ${FIELD_LABEL[c.field]} was changed on both sides, to: ${c.field === 'colour' ? colourName(String(c.theirs)) : String(c.theirs) || 'nothing'}.`), r.conflicts.length > 0 ? 'Ctrl+S saves yours.' : 'Ctrl+S saves.'];
   const taken = new Set<string>(r.taken);
   const fresh = editsOf(r.draft);
   const edits = Object.fromEntries(Object.entries(o.edits).map(([k, e]) => [k, taken.has(k) ? fresh[k as TextField] : e])) as Record<TextField, Edit>;
@@ -629,7 +629,7 @@ function choices(s: State, form: NewBeadForm, field: FormField, base?: BeadDetai
     case 'priority':
       return list('Priority', PRIORITIES.map(([n, label]) => ({ value: String(n), label })), String(form.priority));
     case 'parent':
-      return list('Parent epic', [{ value: '', label: NO_PARENT_OPTION }, ...parentOptions(s.data?.epics ?? [], { id: base?.id, type: form.type }, base?.parent).map((e) => ({ value: e.id, label: `${e.id} ${e.title}` }))], form.parent);
+      return list('Epic', [{ value: '', label: NO_PARENT_OPTION }, ...parentOptions(s.data?.epics ?? [], { id: base?.id, type: form.type }, base?.parent).map((e) => ({ value: e.id, label: `${e.id} ${e.title}` }))], form.parent);
     case 'milestone': {
       const open = (s.data?.milestones ?? []).filter((m) => m.status !== 'closed' || m.id === base?.milestone);
       return list('Milestone', [{ value: '', label: 'No milestone' }, ...open.map((m) => ({ value: m.id, label: m.due ? `${m.title} (${dueText(m)!.text})` : m.title }))], form.milestone);
@@ -637,7 +637,7 @@ function choices(s: State, form: NewBeadForm, field: FormField, base?: BeadDetai
     case 'colour':
       return list('Colour', ['', ...EPIC_COLOURS].map((c) => ({ value: c, label: colourName(c) })), form.colour);
     case 'repos':
-      return { title: 'Repos: the first one ticked is the primary', items: filterRepos(s.data?.repos ?? [], '').map((r) => ({ value: r, label: r })), index: 0 };
+      return { title: 'Repos (the first is the primary)', items: filterRepos(s.data?.repos ?? [], '').map((r) => ({ value: r, label: r })), index: 0 };
     default:
       return undefined;
   }

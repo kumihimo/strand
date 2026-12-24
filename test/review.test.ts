@@ -22,13 +22,13 @@ test('AT-2 each tier says its specialists, its agents and that it costs more, fr
   assert.deepEqual([...TIERS.deep.specialists], [...SPECIALISTS]);
   assert.equal(
     tierLines('standard').join('\n'),
-    "3 specialists: bugs, security and the bead's criteria. Up to 4 findings each, and another agent tries to prove each one wrong.\n" +
-      'Costs more: at most 15 agents, 3 at once, about $33 at API prices and 30 minutes.',
+    "3 specialists: bugs, security and the bead's criteria. Another agent checks each finding.\n" +
+      'At most 15 agents, about $33 at API prices and 30 minutes.',
   );
   for (const t of ['standard', 'deep'] as const) {
     const most = tierMost(t);
     const said = tierLines(t).join(' ');
-    assert.ok(said.includes(`at most ${most.agents} agents, ${CAPS.atOnce} at once, about $${most.usd}`));
+    assert.ok(said.includes(`At most ${most.agents} agents, about $${most.usd}`));
     assert.ok(said.includes(`${TIERS[t].minutes} minutes`));
   }
   assert.deepEqual(tierMost('deep'), { agents: 30, usd: 65 });
@@ -142,6 +142,6 @@ test('AT-8 progress counts what is done, first the specialists and then the chec
 
 test('AT-8 a review without a result says what it cost until then', () => {
   const run: ReviewRun = { run: 'r', state: 'failed', tier: 'standard', head: 'a'.repeat(40), startedAt: RESULT.startedAt, usd: 1.5, specialists: [], why: 'boom' };
-  assert.equal(endedLine(run), 'The last review failed: boom. It has no result. The agents that ended cost about $1.50 at API prices.');
+  assert.equal(endedLine(run), 'The last review failed. Boom. It has no result. The agents that ended cost about $1.50 at API prices.');
   assert.equal(endedLine({ ...run, state: 'stopped', why: 'Stopped.', usd: 0 }), 'The last review was stopped. It has no result.');
 });

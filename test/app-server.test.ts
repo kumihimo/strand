@@ -228,14 +228,14 @@ test('AT-3 rule 6 against the server main starts: Host, Origin, key, framing', a
     for (const host of ['evil.example', `127.0.0.1:${p + 1}`, `0.0.0.0:${p}`]) {
       const r = await get(p, '/api/health', { ...key, host });
       assert.equal(r.status, 403, host);
-      assert.deepEqual(JSON.parse(r.body), { error: 'forbidden host' });
+      assert.deepEqual(JSON.parse(r.body), { error: 'This address is not allowed.' });
     }
     // Origin.
     assert.equal((await get(p, '/api/health', { ...key, origin: `http://127.0.0.1:${p}` })).status, 200);
     for (const origin of ['http://127.0.0.1:1', 'null', `https://127.0.0.1:${p}`]) {
       const r = await get(p, '/api/health', { ...key, origin });
       assert.equal(r.status, 403, origin);
-      assert.deepEqual(JSON.parse(r.body), { error: 'forbidden origin' });
+      assert.deepEqual(JSON.parse(r.body), { error: 'This page is not allowed.' });
     }
     // Anti-framing on pages, API replies and refusals.
     for (const [path, h] of [['/', key], ['/api/health', key], ['/api/health', {}]] as const) {

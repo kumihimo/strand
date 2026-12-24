@@ -1,5 +1,5 @@
 ---
-description: Daily brief - what is ready, what waits on you, what is blocked, WIP vs limits
+description: Daily brief - what is ready, what needs you, what is blocked, WIP vs limits
 ---
 
 Run this command:

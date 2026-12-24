@@ -70,7 +70,7 @@ export async function checkClaude(claude: string, env: Record<string, string>): 
   const has = new Set(r.stdout.match(/--[a-zA-Z][a-zA-Z-]*/g) ?? []);
   const lacks = NEEDED.filter((f) => !has.has(f));
   if (r.code !== 0 || lacks.length > 0) {
-    throw new Error(`this Claude Code cannot run a review safely${lacks.length > 0 ? `: it has no ${lacks.slice(0, 3).join(', ')}` : ''}. Update it with "claude update", then start again.`);
+    throw new Error(`This Claude Code cannot run a review safely${lacks.length > 0 ? `: it has no ${lacks.slice(0, 3).join(', ')}` : ''}. Update it with "claude update", then start again.`);
   }
 }
 

@@ -1,5 +1,6 @@
 import type { Ctx } from '../cli/ctx.ts';
 import { archiveTranscript, findTranscript } from './archive.ts';
+import { ActionError, noBead } from './bead-rules.ts';
 import { unbindBead } from './binding.ts';
 import type { ArtefactsVcs } from './config.ts';
 import { planApprovedAt } from './facts.ts';
@@ -20,9 +21,9 @@ export async function releaseClaim(
   o: { hasLiveTerminal: boolean },
 ): Promise<{ unbound: number; failed: number }> {
   const b = (await loadSnapshot(ctx.beads)).beads.get(id);
-  if (!b) throw new Error(`bead ${id} not found`);
-  if (b.status !== 'in_progress' || planApprovedAt(b.notes) !== undefined) throw new Error(`bead ${id} is not in Specify`);
-  if (o.hasLiveTerminal) throw new Error(`bead ${id} has a live session`);
+  if (!b) throw new ActionError('not-found', noBead(id));
+  if (b.status !== 'in_progress' || planApprovedAt(b.notes) !== undefined) throw new ActionError('refused', `Bead ${id} is not in Specify any more, so there is nothing to release.`);
+  if (o.hasLiveTerminal) throw new ActionError('refused', `Bead ${id} has a live session. Stop it first.`);
   await ctx.beads.setStatus(id, 'open');
   return unbindBead(ctx.config.trackerDir, id);
 }

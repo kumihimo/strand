@@ -109,7 +109,7 @@ test('unavailable terminals give only the fallback reason', () => {
   const d = detail({ stage: 'backlog', sessions: [ended(1, '2026-11-01T10:00:00.000Z')] });
   const b = sessionButtons(d, [], false, 'node-pty failed to load');
   assert.deepEqual(b, { start: false, specify: false, resume: [], stop: undefined, fallback: 'node-pty failed to load' });
-  assert.equal(sessionButtons(d, [], false).fallback, 'terminals are not available');
+  assert.equal(sessionButtons(d, [], false).fallback, 'Sessions cannot run in Strand on this computer.');
 });
 
 test('liveBeadIds: beads with a terminal that has not exited', () => {

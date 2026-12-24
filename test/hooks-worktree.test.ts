@@ -522,7 +522,7 @@ test('SessionStart in a worktree closes the merged beads of its repo, and report
   const r = await onSessionStart({ session_id: SID, source: 'startup', cwd: own }, d, {}, { budgetMs: 20_000 });
   assert.deepEqual(d.calls.filter((c) => c.startsWith('close')).map((c) => c.split(' ')[1]), ['t-b2c']);
   assert.match(r.systemMessage ?? '', /Closed bead t-b2c/);
-  assert.match(r.systemMessage ?? '', /Worktrees: 1 with drift[\s\S]*no bead has this id/);
+  assert.match(r.systemMessage ?? '', /Worktrees: 1 with drift[\s\S]*No bead has this id/);
 });
 
 test('an ordinary file named .git, or none, changes nothing', async () => {

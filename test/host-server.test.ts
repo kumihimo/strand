@@ -527,7 +527,7 @@ test('a newer app lists an older host\'s sessions read-only and offers End host'
 
   assert.deepEqual((await ht.list()).map((x) => x.id), [id]);
   assert.equal((await ht.liveFor('b-1'))?.id, id);
-  const message = "These sessions run on Strand 0.9.0. End them to use this version's terminals.";
+  const message = 'These sessions run on Strand 0.9.0. End the session host to use this version.';
   assert.deepEqual(await ht.host(), { running: true, version: '0.9.0', readOnly: true, message });
   await assert.rejects(ht.start({ beadId: 'b-2', cwd: h.cwd, mode: 'work' }), (e: Error) => e instanceof HostSkewError && e.message === message);
   assert.equal(await ht.kill(id), false);

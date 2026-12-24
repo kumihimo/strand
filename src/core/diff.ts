@@ -9,6 +9,7 @@ import { OutputLimitError, type RunResult } from './exec.ts';
 import { defaultRemoteBranch } from './gitfacts.ts';
 import { beadBranch } from './naming.ts';
 import { runTool } from './vendor.ts';
+import { sentence } from './names.ts';
 
 export const DIFF_KINDS = ['branch', 'uncommitted'] as const;
 export type DiffKind = (typeof DIFF_KINDS)[number];
@@ -82,7 +83,7 @@ const TIMEOUT_MS = 20_000;
 /** git ran and refused, or did not answer. */
 export class DiffError extends Error {
   constructor(why: string) {
-    super(`git could not read the diff: ${why}`);
+    super(`Git could not read the changes. ${sentence(why)}`);
     this.name = 'DiffError';
   }
 }
@@ -324,7 +325,7 @@ export const validSha = (sha: string | undefined): string | undefined => (sha !=
 export async function reviewRange(bead: { labels: string[]; repo: string; branches: string[]; dir: string; pr: boolean }, head?: string): Promise<BranchRange> {
   if (bead.branches.length === 0) return { message: 'This bead has no branch yet.', others: [] };
   const top = await git(bead.dir, ['rev-parse', '--show-cdup']);
-  if (top.code !== 0 || top.stdout.trim() !== '') return { message: `${bead.repo} is not a git repository.`, others: [] };
+  if (top.code !== 0 || top.stdout.trim() !== '') return { message: `${bead.repo} is not a Git repo.`, others: [] };
   const known = validSha(head);
   if (known) {
     if ((await git(bead.dir, ['cat-file', '-e', `${known}^{commit}`])).code !== 0) {
@@ -345,7 +346,7 @@ export const gitIsEnough = (said: string): boolean => {
 /** Throw unless this git can read a diff without the attributes of the code. */
 export async function checkGit(dir: string): Promise<void> {
   const said = (await gitOk(dir, ['version'])).trim();
-  if (!gitIsEnough(said)) throw new DiffError(`A review needs git ${GIT_NEEDED.join('.')} or newer. This is ${reason(said) ?? 'an unknown version'}.`);
+  if (!gitIsEnough(said)) throw new DiffError(`A review needs Git ${GIT_NEEDED.join('.')} or newer. This is ${reason(said) ?? 'an unknown version'}.`);
 }
 
 /**
@@ -429,7 +430,7 @@ export async function beadDiff(
   // An empty answer means the top of a working tree. A plain folder inside another repo is not this bead's repo.
   const top = await git(dir, ['rev-parse', '--show-cdup']);
   if (top.code !== 0 && !/not a git repository/i.test(top.stderr)) throw new DiffError(reason(top.stderr) ?? `git rev-parse exited ${top.code}`);
-  if (top.code !== 0 || top.stdout.trim() !== '') return none(`${repo} is not a git repository.`);
+  if (top.code !== 0 || top.stdout.trim() !== '') return none(`${repo} is not a Git repo.`);
   if (kind === 'branch') return branchDiff(dir, repo, bead.labels, branches, limits);
   const d = await uncommittedDiff(dir, repo, limits);
   if (!own) return d;

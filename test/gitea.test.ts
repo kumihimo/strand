@@ -95,13 +95,13 @@ test('findPullForBranch paginates and returns undefined when absent', async () =
 test('a Gitea that does not answer times out', async () => {
   const { gitea } = await stub(() => ({ json: [], delayMs: 5000 }), 100);
   const t0 = Date.now();
-  await assert.rejects(gitea.findPullForBranch('o', 'r', 'b'), /timed out|timeout|abort/i);
+  await assert.rejects(gitea.findPullForBranch('o', 'r', 'b'), /did not answer within 0\.1 s/);
   assert.ok(Date.now() - t0 < 2000);
   // One question can be slow. After three with no answer the host is out of reach, and the same client fails at once.
   const wide = async () => gitea.checks('o', 'r', 'S').then(() => undefined, (e) => (e as ForgeError).wide);
   assert.deepEqual([await wide(), await wide()], [false, true]);
   const t1 = Date.now();
-  await assert.rejects(gitea.checks('o', 'r', 'S'), /timed out/);
+  await assert.rejects(gitea.checks('o', 'r', 'S'), /did not answer/);
   assert.ok(Date.now() - t1 < 50);
 });
 
@@ -155,8 +155,8 @@ test('non-2xx throws with status, method, path, no token', async () => {
   const { gitea } = await stub(() => ({ status: 500, json: {} }));
   await assert.rejects(gitea.checks('o', 'r', 'S'), (e: Error) => {
     assert.match(e.message, /500/);
-    assert.match(e.message, /GET/);
-    assert.match(e.message, /actions\/runs/);
+    assert.match(e.message, /^Gitea refused this \(HTTP 500\)/);
+    assert.match(String(e.cause), /^GET .*actions\/runs/);
     assert.doesNotMatch(e.message, /token T/);
     return true;
   });

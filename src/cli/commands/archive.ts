@@ -21,15 +21,15 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
     ? await sweepWorktrees(ctx.config, (await loadSnapshot(ctx.beads)).beads)
     : { removed: [], kept: [] };
   if (values.json) ctx.out(JSON.stringify({ archived, ...(removed.length ? { removed } : {}), ...(kept.length ? { kept } : {}) }));
-  else if (archived.length === 0) ctx.out('nothing to archive');
+  else if (archived.length === 0) ctx.out('Nothing to archive.');
   else for (const p of archived) ctx.out(p);
   if (!values.json) {
     for (const r of removed) {
-      ctx.out(`removed worktree ${r.dir}`);
+      ctx.out(`Removed worktree ${r.dir}`);
       if (r.saved) ctx.out(`  ${r.saved} line${r.saved === 1 ? '' : 's'} of commits on no branch kept under refs/strand/${basename(r.dir)}/`);
-      if (r.ignored.length) ctx.out(`  went with it, ignored by git: ${r.ignored.join(', ')}`);
+      if (r.ignored.length) ctx.out(`  Went with it, ignored by Git: ${r.ignored.join(', ')}`);
     }
-    for (const k of kept) ctx.out(`kept worktree ${k.dir}: ${k.reason}`);
+    for (const k of kept) ctx.out(`Kept worktree ${k.dir}: ${k.reason}`);
   }
   return 0;
 }

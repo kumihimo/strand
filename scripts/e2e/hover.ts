@@ -170,7 +170,7 @@ async function main(): Promise<void> {
     same('and on the pill', [await parts(), await tip.count()], [[`Epic ${id('ep')} ${EPIC}`], 1]);
 
     // Parts with a hint of their own: the light has a tooltip, "CI unknown" a title. Only that shows.
-    for (const [what, part, says] of [['the light', page.locator('.board [data-light]').first(), ['Claude session live']], ['CI unknown', page.locator('.board [title^="The forge"]').first(), []]] as const) {
+    for (const [what, part, says] of [['the light', page.locator('.board [data-light]').first(), ['Session live']], ['CI unknown', page.locator('.board [title^="Strand could not read CI"]').first(), []]] as const) {
       await away();
       await part.hover();
       await page.waitForTimeout(900);
@@ -426,7 +426,7 @@ async function main(): Promise<void> {
     await away();
     await drawer.getByRole('button', { name: 'Relations', exact: true }).click();
     await dialog.waitFor();
-    await tabTo(dialog.getByRole('button', { name: new RegExp(`^Remove .* ${id('old')}$`) }));
+    await tabTo(dialog.getByRole('button', { name: new RegExp(`^Remove ${id('old')} from`) }));
     same('Remove is described', await described(), { role: 'tooltip', says: ['Pick a sender', 'Three were tried.', `Epic: ${EPIC}`] });
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached', timeout: 2_000 }).catch(() => fail('Relations needs a second Escape'));

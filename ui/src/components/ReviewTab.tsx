@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { cn } from 'cn';
 import {
-  REVIEW_TIERS, SEVERITIES, SEVERITY_NAMES, SPECIALIST_NAMES, TIERS, endedLine, isOlder, leftOutLines, olderLine, placeOf, progressLine, progressPercent, resultLine, shortSha, takenLine, tierLines, tierName,
+  REVIEW_TIERS, SEVERITIES, SEVERITY_NAMES, SPECIALIST_NAMES, STEP_NAMES, TIERS, endedLine, isOlder, leftOutLines, olderLine, placeOf, progressLine, progressPercent, resultLine, shortSha, takenLine, tierLines, tierName,
   type Finding, type ReviewResult, type ReviewRun, type ReviewTier, type ReviewView, type Severity,
 } from '../../../src/core/review.ts';
 import { chooseReviewTier, getReview, sendReview, startReview, stopReview } from '../api.ts';
@@ -24,12 +24,7 @@ const FAST_MS = 2_000;
 const SLOW_MS = 15_000;
 
 const LOOK: Record<Severity, 'destructive-solid' | 'warning' | 'muted'> = { critical: 'destructive-solid', major: 'warning', minor: 'muted' };
-const STEP: Record<ReviewRun['specialists'][number]['state'], { label: string; look: 'muted' | 'info' | 'success' }> = {
-  waiting: { label: 'waiting', look: 'muted' },
-  running: { label: 'at work', look: 'info' },
-  done: { label: 'done', look: 'success' },
-  skipped: { label: 'skipped', look: 'muted' },
-};
+const STEP_LOOK: Record<ReviewRun['specialists'][number]['state'], 'muted' | 'info' | 'success'> = { waiting: 'muted', running: 'info', done: 'success', skipped: 'muted' };
 
 /** What a press led to. It stands where the button is: the one that sends is with the result. */
 type Said = { kind: 'error' | 'done'; text: string; send?: boolean };
@@ -136,7 +131,7 @@ function TierChoice({ view, tier, onPick }: { view: ReviewView; tier: ReviewTier
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldTitle>{tierName(t)}</FieldTitle>
-                <FieldDescription>{t === 'none' ? 'Default' : `${TIERS[t].specialists.length} specialists`}</FieldDescription>
+                <FieldDescription>{t === 'none' ? 'No review' : `${TIERS[t].specialists.length} specialists`}</FieldDescription>
               </FieldContent>
               <RadioGroupItem value={t} id={`${id}-${t}`} />
             </Field>
@@ -162,7 +157,7 @@ function Running({ run, children }: { run: ReviewRun; children: ReactNode }) {
         {run.specialists.map((s) => (
           <Item key={s.key} role="listitem" size="xs" className="px-0 py-0.5">
             <ItemContent><ItemTitle className="text-xs font-normal">{SPECIALIST_NAMES[s.key]}</ItemTitle></ItemContent>
-            <Pill variant={STEP[s.state].look}>{STEP[s.state].label}</Pill>
+            <Pill variant={STEP_LOOK[s.state]}>{STEP_NAMES[s.state]}</Pill>
           </Item>
         ))}
       </ItemGroup>
@@ -206,7 +201,7 @@ function FindingItem({ f, onFile }: { f: Finding; onFile: (path: string) => void
           <bdi className="[overflow-wrap:anywhere]">{placeOf(f)}</bdi>
         </Button>
         <ItemDescription className="line-clamp-none">{f.problem}</ItemDescription>
-        <p className="text-xs text-muted-foreground">Found by: {f.by.map((b) => SPECIALIST_NAMES[b].toLowerCase()).join(', ')}</p>
+        <p className="text-xs text-muted-foreground">Found by: {f.by.map((b) => SPECIALIST_NAMES[b]).join(', ')}</p>
       </ItemContent>
     </Item>
   );

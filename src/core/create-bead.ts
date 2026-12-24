@@ -2,7 +2,7 @@ import type { Ctx } from '../cli/ctx.ts';
 import type { Bead } from './bd.ts';
 import { ActionError, BEAD_ID, parentProblem } from './bead-rules.ts';
 import { ONLY_EPIC, colourEdit, colourProblem, type EpicColour } from './epic-colour.ts';
-import { captureProblems } from './facts.ts';
+import { DUE_FORM, TITLE_MISSING, captureProblems } from './facts.ts';
 import { sameRepoName } from './folders.ts';
 import { MILESTONE_TYPE, checkMilestone, isDueDate, milestoneLabel } from './milestones.ts';
 import { isRepoLabelName } from './naming.ts';
@@ -28,9 +28,13 @@ export type NewBeadInput = {
   colour?: unknown;
 };
 
+const wrong = (message: string) => new ActionError('invalid', message);
+export const repoProblem = (v: unknown): string => (v === '' ? 'Give the name of the repo folder.' : `${String(v)} is not the name of a repo folder.`);
+export const DUE_ONLY_MILESTONE = 'Only a milestone has a due date.';
+export const NO_NESTED_MILESTONE = 'A milestone cannot be in a milestone.';
+
 const repoName = (v: unknown): string => {
-  if (v === '') throw new Error('invalid repo name: empty');
-  if (typeof v !== 'string' || !isRepoLabelName(v)) throw new Error(`invalid repo name ${String(v)}`);
+  if (typeof v !== 'string' || !isRepoLabelName(v)) throw wrong(repoProblem(v));
   return v;
 };
 
@@ -48,16 +52,16 @@ export function repoSet(
 ): { repo?: string; context: string[] } {
   const same = (a: string, b: string) => sameRepoName(a, b, opts.platform);
   const primary = repo === undefined || repo === '' ? undefined : repoName(repo);
-  if (context !== undefined && !Array.isArray(context)) throw new Error('invalid context');
+  if (context !== undefined && !Array.isArray(context)) throw wrong('The context folders must be a list.');
   const folders: string[] = [];
   for (const c of (context ?? []) as unknown[]) {
     const name = repoName(c);
     if ((primary === undefined || !same(name, primary)) && !folders.some((f) => same(f, name))) folders.push(name);
   }
-  if (folders.length && !primary) throw new Error('a bead with context folders needs a primary repo');
+  if (folders.length && !primary) throw wrong('Choose a primary repo too. A bead with context folders needs one.');
   if (known) {
     for (const name of [...(primary ? [primary] : []), ...folders]) {
-      if (!known.some((k) => same(k, name)) && !(opts.kept ?? []).some((k) => same(k, name))) throw new Error(`unknown repo ${name}`);
+      if (!known.some((k) => same(k, name)) && !(opts.kept ?? []).some((k) => same(k, name))) throw wrong(`There is no repo folder ${name} in the workspace.`);
     }
   }
   return primary ? { repo: primary, context: folders } : { context: folders };
@@ -67,8 +71,6 @@ export function repoSet(
 export function repoSetLabels(s: { repo?: string; context: string[] }): string[] {
   return [...(s.repo ? [`repo:${s.repo}`] : []), ...s.context.map((c) => `context:${c}`)];
 }
-
-export const DUE_FORM = 'due date must be a date written YYYY-MM-DD';
 
 /** How recent a same-title bead must be to count as the one a timed-out create already filed. */
 const TWIN_WINDOW_MS = 60_000;
@@ -111,30 +113,30 @@ export async function createBead(
   known?: readonly string[],
   opts: { now?: () => number } = {},
 ): Promise<Bead> {
-  if (typeof i.title !== 'string' || !i.title.trim()) throw new Error('title is required');
-  if (i.title.length > 500) throw new Error('title is too long');
-  if (typeof i.type !== 'string' || !i.type) throw new Error('--type is required');
-  if (!TYPE.test(i.type)) throw new Error(`invalid type ${i.type}`);
+  if (typeof i.title !== 'string' || !i.title.trim()) throw wrong(TITLE_MISSING);
+  if (i.title.length > 500) throw wrong('The title is too long.');
+  if (typeof i.type !== 'string' || !i.type) throw wrong('Choose a type.');
+  if (!TYPE.test(i.type)) throw wrong(`${i.type} is not a type of bead.`);
   const priority = typeof i.priority === 'string' && i.priority.trim() ? Number(i.priority) : i.priority ?? 2;
   if (typeof priority !== 'number' || !Number.isInteger(priority) || priority < 0 || priority > 4) {
-    throw new Error(`--priority must be a whole number from 0 to 4, got ${String(i.priority)}`);
+    throw wrong(`The priority is a number from 0 to 4, not ${String(i.priority)}.`);
   }
   // An empty name clears a repo in an edit; at creation it is a mistake.
-  if (i.repo === '') throw new Error('invalid repo name: empty');
+  if (i.repo === '') throw wrong(repoProblem(''));
   const repos = repoSet(i.repo, i.context, known);
-  if (i.parent !== undefined && (typeof i.parent !== 'string' || !BEAD_ID.test(i.parent))) throw new Error(`invalid parent ${String(i.parent)}`);
+  if (i.parent !== undefined && (typeof i.parent !== 'string' || !BEAD_ID.test(i.parent))) throw wrong(`${String(i.parent)} is not a bead id. Choose an epic.`);
   for (const k of ['description', 'acceptance'] as const) {
-    if (i[k] !== undefined && typeof i[k] !== 'string') throw new Error(`invalid ${k}`);
+    if (i[k] !== undefined && typeof i[k] !== 'string') throw wrong(`The ${k === 'description' ? 'story' : 'criteria'} must be text.`);
   }
   const description = i.description as string | undefined;
   const acceptance = i.acceptance as string | undefined;
   const problems = captureProblems({ title: i.title, type: i.type, parent: i.parent as string | undefined });
-  if (problems.length) throw new Error(problems[0]);
+  if (problems.length) throw wrong(problems[0]!);
   const isMilestone = i.type === MILESTONE_TYPE;
   const inMilestone = i.milestone !== undefined && i.milestone !== '';
-  if (inMilestone && isMilestone) throw new ActionError('invalid', 'a milestone cannot be put in a milestone');
+  if (inMilestone && isMilestone) throw wrong(NO_NESTED_MILESTONE);
   const due = i.due === undefined || i.due === '' ? undefined : i.due;
-  if (due !== undefined && !isMilestone) throw new ActionError('invalid', 'only a milestone has a due date');
+  if (due !== undefined && !isMilestone) throw wrong(DUE_ONLY_MILESTONE);
   if (due !== undefined && !isDueDate(due)) throw new ActionError('invalid', DUE_FORM);
   const wrongColour = colourProblem(i.colour) ?? (i.colour && i.type !== 'epic' ? ONLY_EPIC : undefined);
   if (wrongColour) throw new ActionError('invalid', wrongColour);

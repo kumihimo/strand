@@ -4,14 +4,20 @@ import type { ListedBead } from '../core/bd.ts';
 import { chatKey } from '../core/chats.ts';
 import type { ContainerLive } from '../core/containers.ts';
 import { StaleEditError, beadVersion } from '../core/edit-bead.ts';
+import { plural, sentence } from '../core/names.ts';
 import { dialogOpen } from '../core/sessions.ts';
 import { localStage } from '../core/snapshot.ts';
 import { isHeld } from '../core/stage.ts';
 import type { CockpitTerminals } from '../host/client.ts';
+import { oneLine } from '../host/terminal-api.ts';
 
 /** What the cockpit's routes and the TUI both do around the core functions, so neither has rules of its own. */
 
 export const STALE = 'This bead changed since you opened it.';
+
+/** Why no session can start in this app at all: node-pty did not load. */
+export const NO_TERMINALS = 'Sessions cannot run in Strand on this computer.';
+export const notStarted = (e: unknown): string => `The session did not start. ${sentence(oneLine(e))}`;
 
 /** What a bead's live sessions are told after the engineer acts on the spec. */
 export const APPROVED_LINE = 'Spec approved. Start Build.';
@@ -38,12 +44,12 @@ export async function typeInto(ctx: Ctx, terminals: Pick<CockpitTerminals, 'type
   if (!terminals) return 0;
   try {
     if (dialogOpen(ctx.config.trackerDir, id)) {
-      ctx.err(`cockpit: ${id} shows a Claude Code dialog, so nothing was typed into its terminal`);
+      ctx.err(`cockpit: The session of ${id} shows a question, so it was not told. Answer it first`);
       return 0;
     }
     return await terminals.typeLine(id, line);
   } catch (e) {
-    ctx.err(`cockpit: could not type into the terminal: ${e instanceof Error ? e.message : String(e)}`);
+    ctx.err(`cockpit: The session was not told: ${e instanceof Error ? e.message : String(e)}`);
     return 0;
   }
 }
@@ -54,17 +60,21 @@ export async function containerLive(terminals: Pick<CockpitTerminals, 'liveFor'>
   return { session: await live(id), chat: await live(chatKey(id)) };
 }
 
+/** What is left to say of sessions and transcripts when the action itself worked. */
+const unbound = (n: number): string => `${plural(n, 'session')} could not be told. End ${n === 1 ? 'it if it still runs' : 'those that still run'}.`;
+export const unarchived = (n: number): string => `${plural(n, 'transcript')} could not be archived now. Run strand archive to try again.`;
+
 /** What a bead action says when something after the write did not work. The write itself has happened. */
 export function afterWrite(verb: string, r: { failed: number; unarchived?: number }): string | undefined {
   const said: string[] = [];
-  if (r.failed > 0) said.push(`${r.failed} session binding(s) could not be cleared.`);
-  if (r.unarchived) said.push(`${r.unarchived} transcript(s) could not be archived now; strand archive tries again.`);
+  if (r.failed > 0) said.push(unbound(r.failed));
+  if (r.unarchived) said.push(unarchived(r.unarchived));
   return said.length > 0 ? `${verb}. ${said.join(' ')}` : undefined;
 }
 
 /** Why the bead cannot start specifying now, if it cannot: only a bead in Backlog, and not on hold, may. */
 export function specifyProblem(bead: ListedBead): string | undefined {
-  if (localStage(bead) !== 'backlog') return `bead ${bead.id} is not in Backlog`;
-  if (isHeld(bead.status)) return `bead ${bead.id} is on hold`;
+  if (localStage(bead) !== 'backlog') return `Bead ${bead.id} is not in Backlog any more. Refresh the Board.`;
+  if (isHeld(bead.status)) return `Bead ${bead.id} is on hold, so it cannot start.`;
   return undefined;
 }

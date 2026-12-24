@@ -87,13 +87,13 @@ test('audit: every problem gets a "!" line, and the header counts branches with 
       '  ! ada/top sits on ada/mid, but bead sub-aa1 does not depend on sub-bb2',
       'Stack 2 (top first)',
       '  ada/sub-aa1-fix  (no bead)',
-      '  ! no bead has label branch:ada/sub-aa1-fix',
-      '  ! bead id in the branch name',
+      '  ! No bead has the label branch:ada/sub-aa1-fix',
+      '  ! Bead id in the branch name',
       '  ada/done  DONE: sub-cc3 title sub-cc3  [chat: none]',
-      '  ! bead sub-cc3 is closed but its branch is not merged',
+      '  ! Bead sub-cc3 is closed but its branch is not merged',
       'Stack 3 (top first)',
       '  ada/dup  WIP: sub-bb2 title sub-bb2  [chat: none]',
-      '  ! bead sub-bb2 also owns ada/mid',
+      '  ! Bead sub-bb2 also owns ada/mid',
     ].join('\n'),
   );
 });
@@ -128,7 +128,7 @@ test('goneHostLines: reports a live entry whose host is neither running nor in t
   const sid = '12345678-aaaa-4bbb-8ccc-0123456789ab';
   const lines = goneHostLines([e(sid, HC)], [HA, HB]);
   assert.deepEqual(lines, [
-    `  ! session 12345678 of bead sub-aa1 ran in a session host that is gone (host cccccccc)`,
+    `  ! Session 12345678 of bead sub-aa1 ran in a session host that is gone (host cccccccc)`,
     `    Resume it from the cockpit, or run \`strand work sub-aa1 --resume ${sid}\` and end it.`,
   ]);
 });

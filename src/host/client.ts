@@ -106,7 +106,7 @@ export async function connectHost(pipe: string, auth: HostAuth, role: string, op
       // A listener's fault must not escape from a socket event.
     }
   };
-  frames.onError = () => shut(new Error('the session host connection closed'));
+  frames.onError = () => shut(new Error('The connection to the session host was closed.'));
   frames.listen((f: Frame) => {
     const r = f.type === 0 ? (f.json as HostResponse | null) : null;
     // An event has a `t` and no id. One this client does not know is skipped, so a newer host may add more.
@@ -123,7 +123,7 @@ export async function connectHost(pipe: string, auth: HostAuth, role: string, op
     }
     if (r && typeof r === 'object' && late.delete(r.id)) return;
     const p = r && typeof r === 'object' ? pending.get(r.id) : undefined;
-    if (!p) return shut(new Error('the session host sent an unexpected frame'));
+    if (!p) return shut(new Error('The session host sent something Strand does not understand.'));
     pending.delete(r!.id);
     clearTimeout(p.timer);
     p.resolve(r!);
@@ -142,7 +142,7 @@ export async function connectHost(pipe: string, auth: HostAuth, role: string, op
         const timer = setTimeout(() => {
           pending.delete(id);
           late.add(id);
-          reject(new Error(`the session host did not answer ${op} within ${limitMs} ms`));
+          reject(new Error(`The session host did not answer within ${limitMs / 1000} s.`));
         }, limitMs);
         pending.set(id, { resolve, reject, timer });
         socket.write(encodeJson({ ...body, id, op }));
@@ -185,7 +185,7 @@ export async function connectHost(pipe: string, auth: HostAuth, role: string, op
       onClose = closeHandler;
       return client.request('watch');
     },
-    close: () => shut(new Error('the session host connection was closed')),
+    close: () => shut(new Error('The connection to the session host was closed.')),
   };
   return client;
 }
@@ -217,7 +217,7 @@ export type HostState =
 
 /** What the cockpit shows over a host of another version: its sessions are read-only until it is ended. */
 export function skewMessage(version: string): string {
-  return `These sessions run on Strand ${version}. End them to use this version's terminals.`;
+  return `These sessions run on Strand ${version}. End the session host to use this version.`;
 }
 
 /** A start refused because the running host is of another version; its message is {@link skewMessage}. */
@@ -281,7 +281,7 @@ export class HostNotAnsweringError extends HostUnavailableError {
 function refusal(r: HostResponse, chat = false): Error {
   if (r.code === 'busy') return new TerminalBusyError(chat ? 'chat' : 'bead');
   if (r.code === 'limit') return new TerminalLimitError(Number(/\((\d+)\)/.exec(r.error ?? '')?.[1] ?? 0));
-  return new Error(r.error ?? 'the session host refused the request');
+  return new Error(r.error ?? 'The session host refused this.');
 }
 
 /** How often the cockpit's control connection pings the host (RFC 0005 section 3). */
@@ -486,7 +486,7 @@ export class HostTerminals implements CockpitTerminals {
       await this.#stoppingGone();
       r = await this.#startOnce(o);
     }
-    if (!r.ok && r.code === 'stopping') throw new HostUnavailableError(r.error ?? 'the session host is stopping');
+    if (!r.ok && r.code === 'stopping') throw new HostUnavailableError(r.error ?? 'The session host is stopping. Try again in a moment.');
     if (!r.ok) throw refusal(r, o.chat !== undefined);
     return r.terminal as TerminalInfo;
   }
@@ -577,7 +577,7 @@ export class HostTerminals implements CockpitTerminals {
       const c = await this.#find();
       if (!c) return;
       c.close();
-      if (Date.now() >= end) throw new HostUnavailableError(`the session host was stopping and still answered after ${this.#goneWaitMs} ms`);
+      if (Date.now() >= end) throw new HostUnavailableError(`The session host did not stop within ${this.#goneWaitMs / 1000} s. Try again.`);
       await sleep(GONE_POLL_MS);
     }
   }

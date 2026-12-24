@@ -15,6 +15,7 @@ import { promptContext } from './messages.ts';
 import { withNews } from './news.ts';
 import { managerReminder, managerScope, noWork } from './manager.ts';
 import { markPresent, markPrompted } from './needs-you.ts';
+import { noBead } from '../core/bead-rules.ts';
 
 export type PromptInput = { session_id: string; prompt: string; cwd?: string };
 
@@ -59,7 +60,7 @@ async function work(input: PromptInput, typed: string, deps: HookDeps, env: Node
   const s = await deps.snapshot();
   // Unknown id: throw before any write, so a typo leaves no index entry or binding.
   let bead = findBead(s, typed);
-  if (!bead) throw new Error(`bead ${typed} not found`);
+  if (!bead) throw new Error(noBead(typed));
   const id = bead.id;
   const sid = input.session_id;
   // Before this session is one of the bead's: with none, a bead in progress has only the setting to go by.
@@ -146,11 +147,11 @@ async function onPrompt(input: PromptInput, deps: HookDeps): Promise<HookResult>
   const reminder = worktree
     ? `${
         b.epic
-          ? `Bead workflow: the user approved epic ${b.epic} and this session is on ${id}. Claim each ready child in turn (bd ready --parent ${b.epic}) without asking again. Each child gets its own branch and its own git worktree: run strand worktree <child id> after the claim.`
+          ? `Bead workflow: the user approved epic ${b.epic} and this session is on ${id}. Claim each ready bead in it in turn (bd ready --parent ${b.epic}) without asking again. Each bead gets its own branch and its own git worktree: run strand worktree <bead id> after the claim.`
           : `Bead workflow: this session is bead ${id}, and only that bead. Unrelated work belongs in a new session.`
       } Keep bead ids out of branch names, commit messages, PR titles and bodies.\n${worktree}\n`.trimEnd()
     : b.epic
-    ? `Bead workflow: the user approved epic ${b.epic} and this session is on ${id}. Claim each ready child in turn (bd ready --parent ${b.epic}) without asking again. Each child gets its own branch, ${prefix}/<topic> with no bead id, made with but branch new and committed to with but commit --branch <name>.`
+    ? `Bead workflow: the user approved epic ${b.epic} and this session is on ${id}. Claim each ready bead in it in turn (bd ready --parent ${b.epic}) without asking again. Each bead gets its own branch, ${prefix}/<topic> with no bead id, made with but branch new and committed to with but commit --branch <name>.`
     : `Bead workflow: this session is bead ${id}, and only that bead. Its branch is ${prefix}/<topic> with no bead id, made with but branch new, and every commit names it with but commit --branch <name>. Keep bead ids out of branch names, commit messages, PR titles and bodies. Unrelated work belongs in a new session.`;
   const additionalContext = [reminder + stageLine + ask, changed, edited].filter(Boolean).join('\n');
   return title ? { additionalContext, sessionTitle: title } : { additionalContext };

@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../cli/ctx.ts';
 import { ActionError } from '../core/bead-rules.ts';
 import { CHAT_MODES, CHAT_RESUME_MAX, WORKSPACE_SCOPE, chatKey, chatOf, isScope, type ChatMode, type ChatTarget } from '../core/chats.ts';
-import { BdError } from '../core/bd.ts';
+import { BdError, beadsFailed } from '../core/bd.ts';
 import { SESSION_ID } from '../core/naming.ts';
 import { releaseChat } from '../core/release.ts';
 import { managerFor, managerSessions } from '../core/sessions.ts';
@@ -10,6 +10,7 @@ import { loadSnapshot } from '../core/snapshot.ts';
 import { TerminalBusyError, TerminalLimitError, oneLine, type TerminalInfo } from '../host/terminal-api.ts';
 import { HostSkewError, type CockpitTerminals } from '../host/client.ts';
 import type { Turns } from './turns.ts';
+import { NO_TERMINALS, notStarted, unarchived } from './shared-actions.ts';
 
 /** What `GET /api/chats/:scope` answers: the live terminal, if any, and the sessions Resume offers, newest first. */
 export type ChatState = { terminal?: TerminalInfo; sessions: { sessionId: string; startedAt: string; endedAt?: string }[] };
@@ -18,13 +19,13 @@ type Body = { mode: ChatMode; sessionId?: string };
 
 /** The session request, or the reason it is refused. Only `mode` and, for resume, `sessionId` are accepted. */
 function parseBody(b: unknown): Body | string {
-  if (typeof b !== 'object' || b === null || Array.isArray(b)) return 'body must be { mode, sessionId? }';
+  if (typeof b !== 'object' || b === null || Array.isArray(b)) return 'The body must be { mode, sessionId? }.';
   const o = b as Record<string, unknown>;
   // Never echo the key back: it is whatever the caller sent.
-  for (const k of Object.keys(o)) if (k !== 'mode' && k !== 'sessionId') return 'unknown field in body';
-  if (typeof o.mode !== 'string' || !(CHAT_MODES as readonly string[]).includes(o.mode)) return 'mode must be start or resume';
-  if (o.mode === 'start') return o.sessionId === undefined ? { mode: 'start' } : 'sessionId is only for resume';
-  if (typeof o.sessionId !== 'string' || !SESSION_ID.test(o.sessionId)) return 'resume needs a session id';
+  for (const k of Object.keys(o)) if (k !== 'mode' && k !== 'sessionId') return 'Unknown field in the body.';
+  if (typeof o.mode !== 'string' || !(CHAT_MODES as readonly string[]).includes(o.mode)) return 'The mode must be start or resume.';
+  if (o.mode === 'start') return o.sessionId === undefined ? { mode: 'start' } : 'A session id is only for resume.';
+  if (typeof o.sessionId !== 'string' || !SESSION_ID.test(o.sessionId)) return 'Resume needs a session id.';
   return { mode: 'resume', sessionId: o.sessionId };
 }
 
@@ -38,7 +39,7 @@ export function registerChatRoutes(app: FastifyInstance, ctx: Ctx, terminals: Co
     const { scope } = req.params as { scope: string };
     return isScope(scope) ? scope : undefined;
   };
-  const notFound = { error: 'chat not found' };
+  const notFound = { error: 'There is no such chat.' };
 
   app.get('/api/chats/:scope', async (req, reply) => {
     const scope = scopeOf(req);
@@ -58,7 +59,7 @@ export function registerChatRoutes(app: FastifyInstance, ctx: Ctx, terminals: Co
     if (scope === undefined) return reply.code(404).send(notFound);
     const body = parseBody(req.body);
     if (typeof body === 'string') return reply.code(400).send({ error: body });
-    if (!terminals) return reply.code(503).send({ error: 'terminals are not available' });
+    if (!terminals) return reply.code(503).send({ error: NO_TERMINALS });
     return inTurn(scope, async () => {
       let chat: ChatTarget = { kind: 'workspace', scope: WORKSPACE_SCOPE };
       let title: string | undefined;
@@ -68,15 +69,15 @@ export function registerChatRoutes(app: FastifyInstance, ctx: Ctx, terminals: Co
           chat = { kind: found.kind, scope: found.scope };
           title = found.title;
         } catch (e) {
-          if (e instanceof BdError) return reply.code(503).send({ error: `Beads unavailable: ${e.firstStderrLine}` });
+          if (e instanceof BdError) return reply.code(503).send({ error: beadsFailed(e.firstStderrLine) });
           if (e instanceof ActionError) return reply.code(e.code === 'not-found' ? 404 : 409).send({ error: e.message });
           throw e;
         }
       }
       if (body.sessionId !== undefined) {
         const e = managerFor(ctx.config.trackerDir, body.sessionId);
-        if (e?.scope !== scope) return reply.code(404).send({ error: 'that session is not one of this chat' });
-        if (e.released) return reply.code(409).send({ error: 'that session was released; start a new chat' });
+        if (e?.scope !== scope) return reply.code(404).send({ error: 'This session is not one of this chat. Choose another, or start a new chat.' });
+        if (e.released) return reply.code(409).send({ error: 'This session was released. Start a new chat.' });
       }
       try {
         const terminal = await terminals.start({ chat, mode: body.mode, cwd: ctx.config.workspaceRoot, sessionId: body.sessionId, title });
@@ -85,7 +86,7 @@ export function registerChatRoutes(app: FastifyInstance, ctx: Ctx, terminals: Co
         if (e instanceof TerminalLimitError || e instanceof TerminalBusyError || e instanceof HostSkewError) return reply.code(409).send({ error: e.message });
         // The host or the pty could not start it: the pane shows why.
         ctx.err(`cockpit: the chat for ${scope} did not start: ${oneLine(e)}`);
-        return reply.code(503).send({ error: `could not start the terminal: ${oneLine(e)}` });
+        return reply.code(503).send({ error: notStarted(e) });
       }
     });
   });
@@ -95,9 +96,9 @@ export function registerChatRoutes(app: FastifyInstance, ctx: Ctx, terminals: Co
     if (scope === undefined) return reply.code(404).send(notFound);
     return inTurn(scope, async () => {
       // Ask the terminal manager: the client's idea of "stopped" is not trusted.
-      if (await terminals?.liveFor(chatKey(scope))) return reply.code(409).send({ error: 'stop the chat first: it has a live session' });
+      if (await terminals?.liveFor(chatKey(scope))) return reply.code(409).send({ error: 'Stop the chat first. It has a live session.' });
       const { failed } = await releaseChat(ctx.config.trackerDir, scope, { vcs: ctx.config.artefactsVcs, env: ctx.env });
-      return failed > 0 ? { released: true, warning: `Released. ${failed} transcript(s) could not be archived now; strand archive tries again.` } : { released: true };
+      return failed > 0 ? { released: true, warning: `Released. ${unarchived(failed)}` } : { released: true };
     });
   });
 }

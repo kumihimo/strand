@@ -67,13 +67,13 @@ test('sameRepoName and repoSet: names compare ignoring case on win32 only', () =
 
 test('repoSet: the repo list and kept names compare ignoring case on win32 only', () => {
   assert.deepEqual(repoSet('APP', ['Docs'], ['app', 'docs'], { platform: 'win32' }), { repo: 'APP', context: ['Docs'] });
-  assert.throws(() => repoSet('APP', [], ['app'], { platform: 'linux' }), /^Error: unknown repo APP$/);
+  assert.throws(() => repoSet('APP', [], ['app'], { platform: 'linux' }), /^ActionError: There is no repo folder APP in the workspace\./);
   assert.deepEqual(repoSet('GONE', [], ['app'], { kept: ['gone'], platform: 'win32' }), { repo: 'GONE', context: [] });
 });
 
 test('repoSet: an empty name is refused by name; kept names skip the repo list check', () => {
-  assert.throws(() => repoSet('app', ['']), /^Error: invalid repo name: empty$/);
-  assert.throws(() => repoSet('gone', ['docs'], ['docs']), /^Error: unknown repo gone$/);
+  assert.throws(() => repoSet('app', ['']), /^ActionError: Give the name of the repo folder\./);
+  assert.throws(() => repoSet('gone', ['docs'], ['docs']), /^ActionError: There is no repo folder gone in the workspace\./);
   assert.deepEqual(repoSet('gone', ['docs'], ['docs'], { kept: ['gone'] }), { repo: 'gone', context: ['docs'] });
 });
 

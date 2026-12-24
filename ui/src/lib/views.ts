@@ -1,5 +1,5 @@
 import type { BeadCard, Epic } from '../../../src/cockpit/model.ts';
-import { CRITERION_FORM, STORY_FORM, captureProblems } from '../../../src/core/facts.ts';
+import { CRITERION_FORM, STORY_FORM, captureProblems, TITLE_LONG, TITLE_MAX, TITLE_MISSING, problemField } from '../../../src/core/facts.ts';
 import { MILESTONE_TYPE, isDueDate } from '../../../src/core/milestones.ts';
 import { isRepoLabelName } from '../../../src/core/naming.ts';
 import type { Stage } from '../../../src/core/stage.ts';
@@ -101,9 +101,9 @@ export const hasBeadDrag = (types: readonly string[]): boolean => types.includes
 export type DropVerdict = { ok: true; action: 'specify' | 'release' | 'enqueue' | 'dequeue' } | { ok: false; reason: string };
 
 const NOT_ALLOWED: Record<ColumnKey, string> = {
-  backlog: 'Only a Specify bead can go back to Backlog.',
-  queued: 'Only a Backlog bead can be queued.',
-  specify: 'Only a Backlog bead can start specifying.',
+  backlog: 'Only a bead in Specify can go back to Backlog.',
+  queued: 'Only a bead in Backlog can be queued.',
+  specify: 'Only a bead in Backlog can start specifying.',
   build: 'Build starts when you approve the spec.',
   verify: 'Verify starts when every criterion is verified.',
   review: 'Review starts when the PR is open and CI is green.',
@@ -135,30 +135,27 @@ export function dropVerdict(card: Pick<BeadCard, 'stage' | 'held'>, to: ColumnKe
 export const TYPE_GROUPS = [
   ['Code', ['feature', 'bug', 'task', 'chore', 'spike']],
   ['Playbooks', ['supplier-spec', 'security-review', 'eula-review', 'dpia', 'deck', 'rfc', 'decision', 'incident', 'retro']],
-  ['Container', ['epic']],
+  ['Holds beads', ['epic']],
 ] as const;
 
 export const ALL_TYPES: readonly string[] = TYPE_GROUPS.flatMap(([, ts]) => ts);
 
 export const PRIORITIES = [
-  [0, 'P0 critical'],
-  [1, 'P1 high'],
-  [2, 'P2 normal'],
-  [3, 'P3 low'],
-  [4, 'P4 backlog'],
+  [0, 'P0 Critical'],
+  [1, 'P1 High'],
+  [2, 'P2 Normal'],
+  [3, 'P3 Low'],
+  [4, 'P4 Backlog'],
 ] as const;
 
-/** Longest title the server accepts: the 60-character rule in captureProblems (src/core/facts.ts). */
-export const TITLE_MAX = 60;
-
-/** Suggestions only: a bead may be created with no description or criteria, and they are checked at approval. */
+/** Suggestions only: a bead may be created with no story or criteria, and they are checked at approval. */
 export const DESCRIPTION_PLACEHOLDER = STORY_FORM;
 export const ACCEPTANCE_PLACEHOLDER = CRITERION_FORM;
 
-/** The empty option of the Parent epic select. */
-export const NO_PARENT_OPTION = '(none)';
+/** The empty option of the Epic select. */
+export const NO_PARENT_OPTION = 'No epic';
 
-export const NO_REPO_NOTE = 'No repo: this bead cannot start a session until one is set.';
+export const NO_REPO_NOTE = 'A bead needs a repo before a session can start.';
 
 /** `repos` is in the order they were ticked: the first is the primary repo, the rest are context folders. */
 export type NewBeadForm = { title: string; type: string; priority: number; repos: string[]; parent: string; milestone: string; description: string; acceptance: string; /** A milestone's due date, `YYYY-MM-DD`, or empty. */ due: string; /** An epic's colour (EPIC_COLOURS), or empty for automatic. */ colour: string };
@@ -185,30 +182,22 @@ export function formTouched(f: NewBeadForm, type?: string): boolean {
   return (Object.keys(e) as (keyof NewBeadForm)[]).some((k) => JSON.stringify(f[k]) !== JSON.stringify(e[k]));
 }
 
-/** Which form field a capture or spec message (from src/core/facts.ts) belongs to. */
-export function fieldOf(problem: string): 'title' | 'parent' | 'description' | 'acceptance' {
-  if (problem.startsWith('title')) return 'title';
-  if (problem.startsWith('description')) return 'description';
-  if (problem.startsWith('needs a parent')) return 'parent';
-  return 'acceptance';
-}
-
 /** Client-side mirror of src/core/create-bead.ts and the capture rules; the server stays the authority. */
 export function validateNewBead(f: NewBeadForm): { ok: ValidBead } | { errors: NewBeadErrors } {
   const errors: NewBeadErrors = {};
   const title = f.title.trim();
-  if (!title) errors.title = 'Title is required';
-  else if (title.length > TITLE_MAX) errors.title = `Title is too long (${TITLE_MAX} characters at most)`;
-  if (!ALL_TYPES.includes(f.type) && f.type !== MILESTONE_TYPE) errors.type = `Unknown type ${f.type}`;
-  if (!Number.isInteger(f.priority) || f.priority < 0 || f.priority > 4) errors.priority = 'Priority must be P0–P4';
+  if (!title) errors.title = TITLE_MISSING;
+  else if (title.length > TITLE_MAX) errors.title = TITLE_LONG;
+  if (!ALL_TYPES.includes(f.type) && f.type !== MILESTONE_TYPE) errors.type = `${f.type} is not a type of bead.`;
+  if (!Number.isInteger(f.priority) || f.priority < 0 || f.priority > 4) errors.priority = 'Choose a priority.';
   if (f.due && !isDueDate(f.due)) errors.due = 'Pick a date, or leave it empty.';
   const bad = f.repos.find((r) => !isRepoLabelName(r));
-  if (bad !== undefined) errors.repos = `Not a repo folder name: ${bad}`;
+  if (bad !== undefined) errors.repos = `${bad} is not the name of a repo folder.`;
   const description = f.description.trim();
   const acceptance = f.acceptance.trim();
   const parent = f.parent.trim();
   for (const p of captureProblems({ title, type: f.type, parent })) {
-    const k = fieldOf(p);
+    const k = problemField(p);
     if (k === 'title' || k === 'parent') errors[k] ??= p;
   }
   if (Object.keys(errors).length) return { errors };
@@ -233,7 +222,7 @@ export function validateNewBead(f: NewBeadForm): { ok: ValidBead } | { errors: N
  */
 export const NO_PRIMARY = '';
 
-export const NEEDS_PRIMARY = 'Make one repo the primary before saving: context folders need a primary repo.';
+export const NEEDS_PRIMARY = 'Make one repo the primary. Context folders need one.';
 
 /** Tick or untick a repo. Ticked repos keep the order they were ticked in, so the first one left is the primary. */
 export function toggleRepo(repos: readonly string[], name: string): string[] {

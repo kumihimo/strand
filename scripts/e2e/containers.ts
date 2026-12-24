@@ -213,7 +213,7 @@ async function main(): Promise<void> {
     await main.locator('section .epics').getByRole('button', { name: 'Actions' }).click();
     const del = page.getByRole('menuitem', { name: /^Delete/ });
     same('Delete of an epic with children', await del.getAttribute('aria-disabled'), 'true');
-    if (!/Has 2 child beads\./.test((await del.textContent())!)) fail(`Delete says no reason: ${await del.textContent()}`);
+    if (!/2 beads are under it\./.test((await del.textContent())!)) fail(`Delete says no reason: ${await del.textContent()}`);
     await shot(page, 'delete-refused');
     await page.keyboard.press('Escape');
     const before = (await rows()).filter((r) => r.id !== ms).map((r) => [r.id, r.status, r.parent, (r.labels ?? []).filter((l) => l !== `milestone:${ms}`)]).sort();
@@ -308,7 +308,7 @@ async function main(): Promise<void> {
       await listed(`Ahead of it ${kind}`);
       await bd('delete', doomed, '--force');
       await dialog.getByRole('button', { name: 'Add 3 beads' }).click();
-      await dialog.getByText(`bead ${doomed} not found`).waitFor();
+      await dialog.getByText(`Bead ${doomed} was not found.`).waitFor();
       await dialog.getByRole('button', { name: 'Add 2 beads' }).click();
       await gone('Add beads', dialog);
       const placed = (await rows()).filter((r) => [loose, shut].includes(r.id)).map((r) => (kind === 'epic' ? r.parent : r.labels?.[0]));

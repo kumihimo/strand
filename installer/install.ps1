@@ -2,12 +2,12 @@
 $ErrorActionPreference = 'Stop'
 $node = Get-Command node -ErrorAction SilentlyContinue
 if (-not $node) {
-  Write-Error 'Node.js 24 or newer is required. Install it from https://nodejs.org and re-run.'
+  Write-Error 'Install Node.js 24 or newer from https://nodejs.org, then run this again.'
   exit 1
 }
 $major = [int](& node -p "process.versions.node.split('.')[0]")
 if ($major -lt 24) {
-  Write-Error "Node.js $major found; 24 or newer is required. Install it from https://nodejs.org and re-run."
+  Write-Error "Node.js $major is too old. Install 24 or newer from https://nodejs.org, then run this again."
   exit 1
 }
 & node (Join-Path $PSScriptRoot 'setup.ts') @args

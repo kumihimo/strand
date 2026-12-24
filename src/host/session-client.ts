@@ -33,7 +33,7 @@ export async function sessionCall(auth: SessionAuth, op: string, body: Record<st
   const socket = createConnection(auth.pipe);
   let timer: NodeJS.Timeout | undefined;
   const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`the session host did not answer within ${timeoutMs} ms`)), timeoutMs);
+    timer = setTimeout(() => reject(new Error(`The session host did not answer within ${timeoutMs / 1000} s.`)), timeoutMs);
   });
   const call = async (): Promise<Record<string, unknown>> => {
     await new Promise<void>((resolve, reject) => {
@@ -47,7 +47,7 @@ export async function sessionCall(auth: SessionAuth, op: string, body: Record<st
     socket.write(encodeJson({ ...body, id: 1, op }));
     const f = await frames.next();
     const r = f.type === 0 ? (f.json as Record<string, unknown> | null) : null;
-    if (!r || typeof r !== 'object' || r.id !== 1) throw new Error('the session host sent an unexpected frame');
+    if (!r || typeof r !== 'object' || r.id !== 1) throw new Error('The session host sent something Strand does not understand.');
     if (r.ok !== true) throw new SessionRefusal(typeof r.error === 'string' ? r.error : 'refused', typeof r.code === 'string' ? r.code : undefined);
     const { id: _id, ok: _ok, ...rest } = r;
     return rest;

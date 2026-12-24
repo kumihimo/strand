@@ -1,8 +1,9 @@
 // Manager chats: Claude sessions that look after a scope (the workspace, an epic or a milestone) and work no single
 // bead. Pure, with no Node imports: the CLI, the hooks, the session host and the cockpit share these rules.
 import type { ListedBead } from './bd.ts';
-import { ActionError, BEAD_ID } from './bead-rules.ts';
+import { ActionError, BEAD_ID, noBead } from './bead-rules.ts';
 import { MILESTONE_TYPE, milestoneOf } from './milestones.ts';
+import { typeName } from './names.ts';
 import { parentOf, type Snapshot } from './snapshot.ts';
 
 /** The scope of the chat for every open bead. No bead has this id: a bead id carries its prefix and a dash. */
@@ -59,9 +60,9 @@ export function chatName(scope: string, title?: string): string {
 /** The chat for an open epic or milestone. Throws an ActionError: `not-found` (no such one) or `refused` (closed). */
 export function chatOf(s: Pick<Snapshot, 'beads'>, scope: string): Chat {
   const b = scope === WORKSPACE_SCOPE ? undefined : s.beads.get(scope);
-  if (!b) throw new ActionError('not-found', `bead ${scope} not found`);
-  if (b.issue_type !== 'epic' && b.issue_type !== MILESTONE_TYPE) throw new ActionError('not-found', `${scope} is not an epic or a milestone`);
-  if (b.status === 'closed') throw new ActionError('refused', `${b.issue_type} ${scope} is closed`);
+  if (!b) throw new ActionError('not-found', noBead(scope));
+  if (b.issue_type !== 'epic' && b.issue_type !== MILESTONE_TYPE) throw new ActionError('not-found', `${scope} is not an epic or a milestone.`);
+  if (b.status === 'closed') throw new ActionError('refused', `${typeName(b.issue_type)} ${scope} is closed. Reopen it first.`);
   return { kind: b.issue_type as ChatKind, scope, title: b.title };
 }
 

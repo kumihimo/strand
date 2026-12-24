@@ -80,10 +80,10 @@ export async function auditReport(repoDir: string, s: Snapshot, opts: AuditOptio
     if (bead) out.push(`  ${name}  ${state}: ${bead.id} ${bead.title}  [chat: ${chatOf(opts.trackerDir, bead.id) ?? 'none'}]`);
     else out.push(`  ${name}  (no bead)`);
     const lines: string[] = [];
-    if (!id) lines.push(`  ! no bead has label branch:${name}`);
-    if (beadIdsIn(name, s.prefixes, s.ids).length > 0) lines.push('  ! bead id in the branch name');
-    if (id && state === 'DONE') lines.push(`  ! bead ${id} is closed but its branch is not merged`);
-    if (id && seen.has(id)) lines.push(`  ! bead ${id} also owns ${seen.get(id)}`);
+    if (!id) lines.push(`  ! No bead has the label branch:${name}`);
+    if (beadIdsIn(name, s.prefixes, s.ids).length > 0) lines.push('  ! Bead id in the branch name');
+    if (id && state === 'DONE') lines.push(`  ! Bead ${id} is closed but its branch is not merged`);
+    if (id && seen.has(id)) lines.push(`  ! Bead ${id} also owns ${seen.get(id)}`);
     if (id && upper?.id && upper.id !== id && !depsOf(s.beads.get(upper.id)!).includes(id)) {
       lines.push(`  ! ${upper.name} sits on ${name}, but bead ${upper.id} does not depend on ${id}`);
     }
@@ -115,7 +115,7 @@ export function goneHostLines(
   for (const e of live) {
     if (e.endedAt || e.host === undefined || known.has(e.host)) continue;
     const of = 'manager' in e ? `the manager chat for ${e.scope}` : `bead ${e.beadId}`;
-    out.push(`  ! session ${e.sessionId.slice(0, 8)} of ${of} ran in a session host that is gone (host ${e.host.slice(0, 8)})`);
+    out.push(`  ! Session ${e.sessionId.slice(0, 8)} of ${of} ran in a session host that is gone (host ${e.host.slice(0, 8)})`);
     out.push(
       'manager' in e
         ? '    Resume it from the chat in the cockpit, then stop it.'
@@ -148,16 +148,16 @@ export async function worktreeReport(p: Place, repoDir: string, s: Snapshot, opt
     const bead = id === undefined ? undefined : s.beads.get(id);
     const branch = await currentBranch(dir);
     const lines: string[] = [];
-    if (!bead) lines.push('  ! no bead has this id. If nothing in it is needed, remove it with git worktree remove');
+    if (!bead) lines.push('  ! No bead has this id. If nothing in it is needed, remove it with git worktree remove');
     if (branch) {
       const owner = beadOfBranch(s, branch);
-      if (!owner) lines.push(`  ! no bead has label branch:${branch}`);
-      else if (bead && owner.id !== bead.id) lines.push(`  ! it is on the branch of bead ${owner.id}`);
-      if (beadIdsIn(branch, s.prefixes, s.ids).length > 0) lines.push('  ! bead id in the branch name');
+      if (!owner) lines.push(`  ! No bead has the label branch:${branch}`);
+      else if (bead && owner.id !== bead.id) lines.push(`  ! It is on the branch of bead ${owner.id}`);
+      if (beadIdsIn(branch, s.prefixes, s.ids).length > 0) lines.push('  ! Bead id in the branch name');
     }
     if (bead?.status === 'closed') {
       const reason = await keepReason(p.trackerDir, bead.id, dir);
-      if (reason && !(opts.quiet && reason.startsWith('session '))) lines.push(`  ! bead ${bead.id} is closed but its worktree stays: ${reason}`);
+      if (reason && !(opts.quiet && reason.startsWith('session '))) lines.push(`  ! Bead ${bead.id} is closed but its worktree stays: ${reason}`);
     }
     const of = bead ? `${titleState(localStage(bead), bead.status)}: ${bead.id} ${bead.title}  [chat: ${chatOf(p.trackerDir, bead.id) ?? 'none'}]` : '(no bead)';
     out.push(`  ${dir}  ${branch ?? 'no branch'}  ${of}`, ...lines);

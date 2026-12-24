@@ -13,6 +13,7 @@ import { lastHeard, liveSessions } from './sessions.ts';
 import { stateDir } from './state.ts';
 import { runTool } from './vendor.ts';
 import { beadOfWorktree, isWorktreePlace, worktreesRoot, type Place } from './worktree.ts';
+import { sentence } from './names.ts';
 
 /** A checkout of a large repo, its LFS files and a post-checkout hook can take minutes. */
 const ADD_MS = 10 * 60_000;
@@ -64,7 +65,7 @@ function ready(repoDir: string, dir: string): boolean {
   if (!sameFolder(link.main, repoFolderOf(repoDir))) {
     throw new Error(`${dir} is a worktree of ${link.main}, not of ${repoDir}. If the repo folder moved, run git worktree repair ${quoted(dir)} in it; else remove the worktree.`);
   }
-  if (!existsSync(link.gitDir)) throw new Error(`git no longer knows the worktree ${dir}. Move it away and try again.`);
+  if (!existsSync(link.gitDir)) throw new Error(`Git no longer knows the worktree ${dir}. Move it away and try again.`);
   if (halfMade(link.gitDir)) {
     throw new Error(`${dir} is still being made, or was left half made. If nothing is making it, run git worktree remove -f -f ${quoted(dir)} in ${repoDir} and try again.`);
   }
@@ -110,10 +111,10 @@ async function startArgs(repoDir: string, dir: string, branches: readonly string
     if (by === undefined) return [dir, pick];
     if (sameFolder(by, repoFolderOf(repoDir))) {
       const trunk = (await defaultRemoteBranch(repoDir)).replace(/^origin\//, '');
-      throw new Error(`branch ${pick} is checked out in the repo folder ${by}, and git allows a branch in one folder only. Run git switch ${trunk} there, then try again.`);
+      throw new Error(`Branch ${pick} is checked out in the repo folder ${by}, and Git allows a branch in one folder only. Run git switch ${trunk} there, then try again.`);
     }
     // git allows a branch in one worktree only: a session of an epic resumes here while its child has the branch.
-    warn(`warning: branch ${pick} is checked out in ${by}, so this worktree starts at its last commit, on no branch`);
+    warn(`warning: Branch ${pick} is checked out in ${by}, so this worktree starts at its last commit, on no branch.`);
     return ['--detach', dir, `refs/heads/${pick}`];
   }
   for (const b of branches) if (await has(repoDir, `refs/remotes/origin/${b}`)) return ['--track', '-b', b, dir, `origin/${b}`];
@@ -139,12 +140,12 @@ export async function ensureWorktree(repoDir: string, dir: string, branches: rea
     throw new Error(`${repoDir} is a submodule or a checkout of a bare repo, which worktree mode does not support. Clone the repo into the workspace.`);
   }
   if (ready(repoDir, dir)) return false;
-  if (existsSync(join(dirname(dir), '.git'))) throw new Error(`${dirname(dir)} is a git repo, so worktrees cannot go there. Rename that folder.`);
+  if (existsSync(join(dirname(dir), '.git'))) throw new Error(`${dirname(dir)} is a Git repo, so worktrees cannot go there. Rename that folder.`);
   const fetched = await ownGit(['fetch', '--quiet', 'origin'], { cwd: repoDir, timeoutMs: FETCH_MS }).then(
     (r) => (r.code === 0 ? undefined : why(r)),
     (e: Error) => e.message,
   );
-  if (fetched !== undefined) warn(`warning: could not fetch origin, so the worktree starts from what was fetched last: ${fetched}`);
+  if (fetched !== undefined) warn(`warning: Git could not fetch origin, so the worktree starts from what was fetched last: ${fetched}`);
   const start = await startArgs(repoDir, dir, branches, warn);
   mkdirSync(dirname(dir), { recursive: true });
   // The folder is gone but git still lists it: `remove` clears that entry only, where `prune` would clear every one.
@@ -153,8 +154,8 @@ export async function ensureWorktree(repoDir: string, dir: string, branches: rea
   if (r.code === 0) return true;
   // git exits non-zero for a post-checkout hook that failed, after the worktree is complete.
   const link = linkedWorktree(dir);
-  if (!link || lockReason(link.gitDir) !== undefined || !(await has(dir, 'HEAD'))) throw new Error(`git could not make the worktree ${dir}: ${why(r)}`);
-  warn(`warning: the worktree is made, but the repo's post-checkout hook failed (exit ${r.code})`);
+  if (!link || lockReason(link.gitDir) !== undefined || !(await has(dir, 'HEAD'))) throw new Error(`Git could not make the worktree ${dir}. ${sentence(why(r))}`);
+  warn(`warning: The worktree is made, but the repo's post-checkout hook failed (exit ${r.code}).`);
   return true;
 }
 
@@ -175,7 +176,7 @@ export async function currentBranch(dir: string): Promise<string | null | undefi
 export async function gitPush(dir: string, branch: string): Promise<void> {
   const ref = `refs/heads/${branch}`;
   const r = await ownGit(['push', '-u', 'origin', `${ref}:${ref}`], { cwd: dir, timeoutMs: ADD_MS });
-  if (r.code !== 0) throw new Error(`git push failed: ${why(r)}`);
+  if (r.code !== 0) throw new Error(`Git could not push. ${sentence(why(r))}`);
 }
 
 const BUSY = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG', 'rebase-merge', 'rebase-apply'];

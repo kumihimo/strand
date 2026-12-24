@@ -62,17 +62,17 @@ test('AT-1 a bead is ready for review when its column says so and its CI is know
 });
 
 test('AT-1 a notification has the id and the title under fixed words', () => {
-  const heads = { approval: 'Waits for your approval', ci: 'CI failed', session: 'Session failed', agents: 'Agent review failed', review: 'Ready for review' } as const;
+  const heads = { approval: 'Awaiting approval', ci: 'CI failed', session: 'Session failed', agents: 'Agent review failed', review: 'Ready for review' } as const;
   for (const [what, title] of Object.entries(heads)) assert.deepEqual(noticeOf([event({ what: what as NoticeEvent['what'] })], 'win32'), { title, body: 'sub-a1 Export orders', id: 'sub-a1' });
 });
 
 test('AT-4 several become one, each bead on one line, a failure before the rest', () => {
   const n = noticeOf([event({ what: 'review' }), event({ what: 'ci' }), event({ id: 'sub-b2', title: 'Second' })], 'darwin');
-  assert.deepEqual(n, { title: '2 beads need you', body: 'CI failed: sub-a1 Export orders\nWaits for your approval: sub-b2 Second' });
+  assert.deepEqual(n, { title: '2 beads need you', body: 'CI failed: sub-a1 Export orders\nAwaiting approval: sub-b2 Second' });
   assert.deepEqual(noticeOf([event({ what: 'review' }), event({ what: 'ci' })], 'darwin').title, 'CI failed', 'one bead is one');
   const many = noticeOf(Array.from({ length: 9 }, (_, i) => event({ id: `sub-${i}` })), 'darwin');
   assert.equal(many.title, '9 beads need you');
-  assert.deepEqual([many.body.split('\n').length, many.body.split('\n').at(-1)], [5, 'and 5 more']);
+  assert.deepEqual([many.body.split('\n').length, many.body.split('\n').at(-1)], [5, 'And 5 more']);
 });
 
 test('AT-7 a title is one clean line of bounded length, and no markup on Linux', () => {

@@ -10,6 +10,7 @@ import { EpicEdge, EpicPill } from './EpicDot.tsx';
 import { ExtraPills, Pill, PriorityPill, StatusPill } from './Pill.tsx';
 import { SessionLight } from './SessionLight.tsx';
 import { Card as UiCard } from './ui/card.tsx';
+import { typeName } from '../../../src/core/names.ts';
 
 type Drag = { onDragStart: (e: DragEvent<HTMLAnchorElement>) => void; onDragEnd: () => void };
 
@@ -53,7 +54,7 @@ export function Card({ card, selected, terminal = false, drag, dragging = false 
           </div>
           <div className="text-sm font-medium leading-snug">{card.title}</div>
           <div className="flex flex-wrap items-center gap-1">
-            <Pill>{card.type}</Pill>
+            <Pill>{typeName(card.type)}</Pill>
             <StatusPill card={card} />
             <ExtraPills card={card} />
             {epic ? (

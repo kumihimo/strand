@@ -182,7 +182,7 @@ function Model(p: P) {
         <Text
           {...p}
           label="Model id"
-          line="The full id, as Claude Code takes it."
+          line="The id Claude Code knows it by."
           error={other ? store.errors[f.key] : ''}
           saved={false}
           onType={(text) => {

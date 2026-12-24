@@ -64,7 +64,7 @@ test('run with a missing cwd rejects with a plain Error naming the directory', a
   await assert.rejects(run(process.execPath, ['-e', '0'], { cwd: missing }), (e: unknown) => {
     assert.ok(e instanceof Error);
     assert.ok(!(e instanceof ToolMissingError));
-    assert.match(e.message, /working directory not found/);
+    assert.match(e.message, /The folder .* was not found/);
     assert.ok(e.message.includes(missing));
     return true;
   });
@@ -75,7 +75,7 @@ test('run rejects and kills the child when timeoutMs elapses', async () => {
   await assert.rejects(
     run(process.execPath, ['-e', 'setTimeout(()=>{}, 60000)'], { timeoutMs: 300 }),
     (err: Error) => {
-      assert.equal(err.message, `${process.execPath} did not answer within 0.3 s`);
+      assert.equal(err.message, `${process.execPath} did not answer within 0.3 s.`);
       return true;
     },
   );

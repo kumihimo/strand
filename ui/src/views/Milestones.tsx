@@ -35,12 +35,13 @@ import { useStay } from '../useStay.ts';
 import { useStoredSort } from '../useStoredView.ts';
 import { useApi } from '../useApi.ts';
 import { usePoll } from '../usePoll.ts';
+import { typeName } from '../../../src/core/names.ts';
 
 const POLL_MS = 15_000;
 
 function Due({ m }: { m: Milestone }) {
   const d = dueText(m);
-  if (!d) return <span className="text-muted-foreground">no due date</span>;
+  if (!d) return <span className="text-muted-foreground">No due date</span>;
   return <span className={d.overdue ? 'font-medium text-destructive' : 'text-muted-foreground'}>{d.text}</span>;
 }
 
@@ -54,7 +55,7 @@ function BeadRow({ c, onRemove, busy }: { c: BeadCard; onRemove: (pressed: HTMLE
       <TableCell><BeadLink id={c.id} row /></TableCell>
       <TableCell><PriorityPill priority={c.priority} /></TableCell>
       <TableCell className="whitespace-normal"><BeadHover id={c.id}><div className={TITLE_GIVES}>{c.title}</div></BeadHover></TableCell>
-      <TableCell><Pill>{c.type}</Pill></TableCell>
+      <TableCell><Pill>{typeName(c.type)}</Pill></TableCell>
       <TableCell className={PILL_WRAPS}><StatusPill card={c} /></TableCell>
       <TableCell className="whitespace-nowrap">{stageLabel(c.stage)}</TableCell>
       <TableCell className="@max-[900px]:whitespace-normal"><ShortDate iso={c.createdAt} /></TableCell>
@@ -114,7 +115,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat, onDir
     <section aria-label="Milestones" aria-busy={!data}>
       <h2 className="mb-1 text-lg font-semibold">Milestones</h2>
       <p className="mb-3.5 text-muted-foreground">
-        A milestone is a release target, such as MVP. It takes beads from any epic and leaves their priority alone. On the Board, Group by milestone shows one lane per milestone.
+        A milestone is a release target, such as MVP.
       </p>
       <Button ref={newBtn} type="button" className="mb-3.5" aria-haspopup="dialog" onClick={(e) => onNew(e.currentTarget)}>
         <PlusIcon aria-hidden="true" />
@@ -133,7 +134,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat, onDir
                       <div className="flex items-center gap-1 pr-20 text-xs">
                         <FlagIcon aria-hidden="true" className="size-3.5 flex-none text-muted-foreground" />
                         <b className="min-w-0 text-sm">{x.title}</b>
-                        {x.status === 'closed' && <Pill>closed</Pill>}
+                        {x.status === 'closed' && <Pill>Closed</Pill>}
                       </div>
                       <div className="text-xs"><Due m={x} /></div>
                       <Progress m={x} />
@@ -154,7 +155,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat, onDir
               <h3 className="text-base font-semibold">{m.title}</h3>
               <BeadLink id={m.id} />
               <PriorityPill priority={m.priority} />
-              {m.status === 'closed' && <Pill>closed</Pill>}
+              {m.status === 'closed' && <Pill>Closed</Pill>}
               <span className="text-xs"><Due m={m} /></span>
             </div>
             <div className="my-2 flex flex-wrap items-center gap-2" key={m.id}>
@@ -195,7 +196,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat, onDir
             </div>
             {msg?.on === m.id && <Notice kind={msg.kind}>{msg.text}</Notice>}
             {m.children.length === 0 ? (
-              <Nothing>No beads yet. Add some with Add beads, or pick this milestone in New bead or Edit.</Nothing>
+              <Nothing>No beads yet. Add some with Add beads.</Nothing>
             ) : (
               <DataTable table={MILESTONE_TABLE} sort={sort} onSort={setSort} className="[&_td]:align-top">
                 {sortTable(MILESTONE_TABLE, m.children, sort).map((c) => (
@@ -212,7 +213,7 @@ export function MilestonesView({ selected, onError, liveChats, onOpenChat, onDir
                       <EpicDot epic={e} />
                       <BeadLink id={e.id} row />
                       <BeadHover id={e.id}><span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{e.title}</span></BeadHover>
-                      {e.status === 'closed' && <Pill>closed</Pill>}
+                      {e.status === 'closed' && <Pill>Closed</Pill>}
                       <Button type="button" variant="outline" size="xs" disabled={busy} onClick={(x) => remove(e.id, e.type, x.currentTarget)} aria-label={`Remove ${e.id} from the milestone`}>
                         Remove
                       </Button>

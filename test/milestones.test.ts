@@ -73,17 +73,17 @@ test('null takes them out; a bead already right is left alone', async () => {
 test('an id that is not an open milestone is refused, and nothing is written', async () => {
   for (const bad of ['x-1', 'x-gone', 'bad id', '--help', 'x-mc']) {
     const { ctx, updates } = fake([M_A, row({ id: 'x-mc', issue_type: 'milestone', status: 'closed' }), row({ id: 'x-1' })]);
-    await assert.rejects(setMilestone(ctx, ['x-1'], bad), (e) => e instanceof ActionError && e.code === 'invalid' && /milestone/.test(e.message));
+    await assert.rejects(setMilestone(ctx, ['x-1'], bad), (e) => e instanceof ActionError && e.code === 'invalid' && /[Mm]ilestone|bead id/.test(e.message));
     assert.equal(updates.length, 0);
   }
 });
 
 test('bad bead ids, unknown beads, a milestone put in a milestone and an empty list are refused', async () => {
   const cases: [unknown, RegExp][] = [
-    [[], /no beads/],
-    ['x-1', /no beads/],
-    [['bad id'], /invalid bead id/],
-    [['x-gone'], /not found/],
+    [[], /Choose at least one bead/],
+    ['x-1', /Choose at least one bead/],
+    [['bad id'], /is not a bead id/],
+    [['x-gone'], /was not found/],
     [['x-ma'], /milestone cannot/],
   ];
   for (const [ids, msg] of cases) {
@@ -114,9 +114,9 @@ test('a milestone takes a due date, a story and a priority, and no parent and no
     [{ due: '15/01/2027' }, /due date/],
     [{ due: '2027-02-30' }, /due date/],
     [{ due: 5 }, /due date/],
-    [{ parent: 'x-e' }, /a milestone has no parent epic/],
-    [{ milestone: 'x-ma' }, /cannot be put in a milestone/],
-    [{ type: 'epic', due: '2027-01-15' }, /only a milestone has a due date/],
+    [{ parent: 'x-e' }, /A milestone cannot be in an epic/],
+    [{ milestone: 'x-ma' }, /cannot be in a milestone/],
+    [{ type: 'epic', due: '2027-01-15' }, /Only a milestone has a due date\./],
   ] as const) {
     await assert.rejects(createBead(ctx, { title: 'MVP', type: 'milestone', ...more }), msg);
   }
@@ -127,7 +127,7 @@ test('the parent of an epic is an open epic', async () => {
   const { ctx, created } = fake([M_A, row({ id: 'x-e', issue_type: 'epic' }), row({ id: 'x-c', issue_type: 'epic', status: 'closed' }), row({ id: 'x-1' })]);
   await createBead(ctx, { title: 'Under it', type: 'epic', parent: 'x-e', milestone: 'x-ma' });
   assert.deepEqual([created[0]!.parent, created[0]!.labels], ['x-e', ['milestone:x-ma']]);
-  for (const [parent, msg] of [['x-1', /x-1 is not an epic/], ['x-ma', /x-ma is a milestone, not an epic/], ['x-c', /epic x-c is closed/], ['x-gone', /not found/], ['--force', /invalid parent/]] as const) {
+  for (const [parent, msg] of [['x-1', /x-1 is not an epic\. Choose an epic\./], ['x-ma', /x-ma is a milestone\. Choose an epic\./], ['x-c', /Epic x-c is closed/], ['x-gone', /not found/], ['--force', /is not a bead id/]] as const) {
     await assert.rejects(createBead(ctx, { title: 'Under it', type: 'epic', parent }), msg);
   }
   assert.equal(created.length, 1);

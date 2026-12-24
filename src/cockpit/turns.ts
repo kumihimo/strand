@@ -2,8 +2,8 @@
 export type Turns = <T>(key: string, f: () => Promise<T>) => Promise<T>;
 
 /**
- * One turn at a time per epic, milestone or chat: a start, a release, a close and a delete of the same one never meet
- * half way.
+ * One turn at a time per bead, epic, milestone or chat: a start, a release, a close, a delete and a change of the
+ * review tier of the same one never meet half way.
  */
 export function createTurns(): Turns {
   const turns = new Map<string, Promise<unknown>>();

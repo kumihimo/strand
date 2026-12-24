@@ -5,7 +5,7 @@ description: Use when writing or changing code in a repo that uses the strand pl
 
 # Engineering practices
 
-These apply to every code change made in Build. The bead's acceptance criteria say what to build; this file says how the code should look when it is done.
+These apply to every code change made in Build. The bead's criteria say what to build; this file says how the code should look when it is done.
 
 ## Test first, where it pays
 

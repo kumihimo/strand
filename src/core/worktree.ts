@@ -25,7 +25,7 @@ const isFolderName = (id: string): boolean =>
 
 /** `<workspace>/wt/<bead id>`. */
 export function worktreeDir(workspaceRoot: string, id: string): string {
-  if (!isFolderName(id)) throw new Error(`bead id ${id} cannot name a worktree folder`);
+  if (!isFolderName(id)) throw new Error(`Bead ${id} cannot have a worktree. Its id cannot be a folder name.`);
   return join(worktreesRoot(workspaceRoot), id);
 }
 

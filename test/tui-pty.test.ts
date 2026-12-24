@@ -147,7 +147,7 @@ for (const [cols, rows] of [[80, 24], [40, 14]] as const) {
       await t.see(new RegExp(`${name}!`));
       if (kind === 'epic') {
         t.type('D');
-        await flat(/Has 1 child bead/);
+        await flat(/1 bead is under it/);
       }
       // The bead under it: out again.
       t.type('\x1b');
@@ -200,7 +200,7 @@ test('a session that fails leaves its message to read first', { skip }, async ()
   t.type('3\r');
   await t.see(/ended with exit code 3\. Press any key/);
   t.type(' ');
-  await t.see(/Verify · in progress/);
+  await t.see(/Verify · In progress/);
   t.type('q');
   assert.equal(await t.code, 0);
 });
@@ -212,7 +212,7 @@ test('a resize repaints, down to a size too small and back; NO_COLOR sends no co
   await t.see(/Strand needs 40x12/);
   t.p.resize(100, 30);
   await t.see(/Backlog \d/);
-  await t.see(/^.{80,}read \d\d:\d\d:\d\d/m, 'the wider status line');
+  await t.see(/^.{80,}Read \d\d:\d\d:\d\d/m, 'the wider status line');
   assert.doesNotMatch(t.vt.raw, /\x1b\[[0-9;]*3[0-7]m/);
   t.type('q');
   assert.equal(await t.code, 0);
@@ -239,8 +239,8 @@ const onVerify = async (o: Parameters<typeof tui>[0] = {}): Promise<Pty> => {
 /** Start a session, also beside one the index still lists. */
 const start = async (t: Pty) => {
   t.type('s');
-  await t.see(/ready>|already has a live session/);
-  if (/already has/.test(t.vt.text)) t.type('y');
+  await t.see(/ready>|has a live session already/);
+  if (/session already/.test(t.vt.text)) t.type('y');
   await t.see(/ready>/);
 };
 /** Another stand-in for claude, for one test. */
@@ -358,8 +358,8 @@ test('when the terminal goes, the TUI goes, also while a session has it', { skip
   u.type('/Page\r\r');
   await u.see(/return pages/);
   u.type('s');
-  await u.see(/ready>|already has a live session/);
-  if (/already has/.test(u.vt.text)) {
+  await u.see(/ready>|has a live session already/);
+  if (/session already/.test(u.vt.text)) {
     u.type('y');
     await u.see(/ready>/);
   }

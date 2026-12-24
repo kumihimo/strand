@@ -28,7 +28,7 @@ export function SetupView({ tools, branches, choice }: { tools: Tools; branches?
 
   return (
     <div aria-busy={!setup} className="mb-6">
-      <p className="mb-3.5 text-muted-foreground">Strand can install a missing tool, once you accept its licence.</p>
+      <p className="mb-3.5 text-muted-foreground">Strand can install some of what is missing.</p>
       {!setup && <Loading>Checking your tools…</Loading>}
       {setup && (
         <>

@@ -1,7 +1,7 @@
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { constants } from 'node:os';
 import spawn from 'cross-spawn';
-import { ToolMissingError } from '../core/exec.ts';
+import { ToolMissingError, installHint } from '../core/exec.ts';
 
 export type SpawnFn = (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess;
 
@@ -39,7 +39,7 @@ export function launchInteractive(
     };
     child.on('error', (e: NodeJS.ErrnoException) => {
       if (!cleanup()) return;
-      reject(e.code === 'ENOENT' ? new ToolMissingError(cmd, `Install ${cmd} and make sure it is on PATH`) : e);
+      reject(e.code === 'ENOENT' ? new ToolMissingError(cmd, installHint(cmd)) : e);
     });
     child.on('close', (code, signal) => {
       if (!cleanup()) return;

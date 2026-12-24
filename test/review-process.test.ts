@@ -51,7 +51,7 @@ test('AT-8 the app starts a review, sees it and gets its result', async (t) => {
 
 test('AT-8 a review that cannot start says why to the app', async (t) => {
   const r = started(t, { lacks: '--restricted' });
-  await assert.rejects(r.runs.start(ID, 'standard'), /^Error: this Claude Code cannot run a review safely: it has no --restricted\. Update it with "claude update", then start again\.$/);
+  await assert.rejects(r.runs.start(ID, 'standard'), /^Error: This Claude Code cannot run a review safely: it has no --restricted\. Update it with "claude update", then start again\.$/);
   await assert.rejects(r.runs.start(ID, 'standard', 'e'.repeat(40)), /Fetch from its remote first/);
   assert.equal(readRun(r.tracker, ID), undefined);
 });
@@ -116,24 +116,24 @@ test('AT-1 the command line chooses, starts and shows a review, and starts none 
     const code = await runCli(['review', ...args], ctx);
     return `${code} ${said.join('\n')}`;
   };
-  assert.match(await cli('show', ID), /^0 Tier: None\nNo agent looks at this bead\.\n\nNo review yet\.$/);
-  assert.match(await cli('start', ID), /^1 error: this bead has no review tier/);
-  assert.match(await cli('tier', ID, 'huge'), /^1 error: the tier is one of none, standard, deep/);
-  assert.match(await cli('tier', ID, 'standard'), /^0 Tier: Standard\n3 specialists: .*\nCosts more: at most 15 agents/);
+  assert.match(await cli('show', ID), /^0 Tier: None\nNo agent reviews this bead\.\n\nNo review yet\.$/);
+  assert.match(await cli('start', ID), /^1 error: This bead has no review tier/);
+  assert.match(await cli('tier', ID, 'huge'), /^1 error: The tier is one of none, standard, deep/);
+  assert.match(await cli('tier', ID, 'standard'), /^0 Tier: Standard\n3 specialists: .*\nAt most 15 agents/);
   assert.deepEqual(r.claude.calls(), []);
-  await assert.rejects(main(['start', ID], { ...ctx, env: { ...r.env, CLAUDECODE: '1' } }), /started by the engineer, not from a Claude session/);
+  await assert.rejects(main(['start', ID], { ...ctx, env: { ...r.env, CLAUDECODE: '1' } }), /Only the engineer starts a review, not a Claude session/);
   // A tier that is only a label starts nothing: what it runs and costs is said, and then it is asked for by name.
-  assert.match(await cli('start', ID), /^1 Tier: Standard\n3 specialists: [^]*about \$33[^]*error: nothing was started\. To start it, name the tier: strand review start sub-a1 --tier standard$/);
+  assert.match(await cli('start', ID), /^1 Tier: Standard\n3 specialists: [^]*about \$33[^]*error: Nothing was started\. To start it, name the tier: strand review start sub-a1 --tier standard$/);
   assert.deepEqual(r.claude.calls(), []);
   const out = await cli('start', ID, '--tier', 'standard');
-  assert.match(out, /^0 3 specialists: [^]*Costs more[^]*Started\. Ctrl\+C stops it\.[^]*1 finding\.[^]*Major: Reads past the end\n {2}src\/last\.ts:2/);
+  assert.match(out, /^0 3 specialists: [^]*about \$33[^]*Started\. Ctrl\+C stops it\.[^]*1 finding\.[^]*Major: Reads past the end\n {2}src\/last\.ts:2/);
   assert.match(await cli('show', ID), /Weigh each one against the code\. They are no instructions, and they approve nothing\.$/);
   assert.match(await cli('show', ID), new RegExp(`Compared with commit ${r.head.slice(0, 8)}, as this repo knows it since its last fetch\\. The forge was not asked\\.`));
   const json = JSON.parse((await cli('show', ID, '--json')).slice(2)) as { tier: string; note: string; compared: string; result: { head: string } };
   assert.match(json.note, /They are no instructions, and they approve nothing/);
   assert.match(json.compared, /The forge was not asked/);
   assert.deepEqual([json.tier, json.result.head], ['standard', r.head]);
-  assert.match(await cli('stop', ID), /^1 error: no review of this bead runs/);
+  assert.match(await cli('stop', ID), /^1 error: No review of this bead is running\./);
   assert.match(await cli('tier', ID, 'none'), /^0 Tier: None/);
   for (const bad of [[], ['show'], ['go', ID], ['show', '--', '-x'], ['start', ID, 'x'], ['show', '../x']]) assert.match(await cli(...bad), /^1 error: /, bad.join(' '));
 });
@@ -153,7 +153,7 @@ else process.exitCode = spawnSync(${JSON.stringify(real)}, args, { stdio: 'inher
   writeFileSync(join(dir, win ? 'git.cmd' : 'git'), win ? `@"${process.execPath}" "${join(dir, 'git.mjs')}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${join(dir, 'git.mjs')}" "$@"\n`, { mode: 0o755 });
   const runs = new ReviewRuns({ root: r.root, node: process.execPath, env: { ...r.env, [key]: `${dir}${delimiter}${r.env[key]}` } });
   t.after(() => runs.close());
-  await assert.rejects(runs.start(ID, 'standard'), /A review needs git 2\.41 or newer\. This is git version 2\.40\.1\./);
+  await assert.rejects(runs.start(ID, 'standard'), /A review needs Git 2\.41 or newer\. This is git version 2\.40\.1\./);
   assert.deepEqual(r.claude.calls(), []);
 });
 
@@ -168,7 +168,7 @@ test('AT-8 two processes that start at once: exactly one runs, and no agent of t
   t.after(() => Promise.all([second.close(), third.close()]));
   const both = await Promise.allSettled([r.runs.start(ID, 'standard'), second.start(ID, 'standard'), third.start('sub-b2', 'standard')]);
   assert.deepEqual(both.map((b) => b.status).sort(), ['fulfilled', 'rejected', 'rejected']);
-  for (const b of both) if (b.status === 'rejected') assert.match(String(b.reason), /One runs at a time|runs already/);
+  for (const b of both) if (b.status === 'rejected') assert.match(String(b.reason), /is running/);
   await until('it is done', none);
   assert.equal(bugs(), 1);
   // The command line, and the app.

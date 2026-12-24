@@ -189,7 +189,7 @@ test('an unknown value is ignored with a warning: the next source counts, and wi
   p.put(p.file, '{"branches":"Worktree"}');
   assert.equal(p.branches(), 'gitbutler', 'someone who has a file');
   assert.equal(saveFirstRun(p.opts), false);
-  assert.match(said.join('\n'), /STRAND_BRANCHES "svn" is not one of worktree, gitbutler; ignored/);
+  assert.match(said.join('\n'), /STRAND_BRANCHES "svn" is not one of worktree, gitbutler, so it is not used\./);
   assert.match(said.join('\n'), /branches "Worktree" in .*config\.json is not one of/);
   p.env.STRAND_BRANCHES = 'gitbutler';
   p.put(p.file, '{"branches":"worktree"}');
@@ -200,9 +200,9 @@ test('a config that cannot be read is reported, and never written over', () => {
   const p = pc();
   for (const text of ['', '{ nope', '[]']) {
     p.put(p.file, text);
-    assert.throws(() => p.branches(), /Malformed config file/);
+    assert.throws(() => p.branches(), /is not valid JSON/);
     assert.equal(saveFirstRun(p.opts), false);
-    assert.throws(() => writeSettings({ 'wip.build': 2 }, p.opts), /Malformed config file/);
+    assert.throws(() => writeSettings({ 'wip.build': 2 }, p.opts), /is not valid JSON/);
     assert.equal(readFileSync(p.file, 'utf8'), text);
   }
 });

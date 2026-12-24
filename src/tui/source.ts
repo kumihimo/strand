@@ -13,7 +13,7 @@ import { configPath, homeDir } from '../core/config.ts';
 import { BEAD_ID, createBead } from '../core/create-bead.ts';
 import { StaleEditError, editBead } from '../core/edit-bead.ts';
 import { isContainerType } from '../core/facts.ts';
-import { tierName } from '../core/review.ts';
+import { tierName, NO_REVIEW_RUNS } from '../core/review.ts';
 import { askStop } from '../core/review-store.ts';
 import { queueFile, readQueue } from '../core/queue-store.ts';
 import { listRepos } from '../core/repos.ts';
@@ -28,6 +28,8 @@ import { changedText } from '../../ui/src/lib/detail.ts';
 import { takenOutText } from '../../ui/src/lib/containers.ts';
 import { localMinute } from '../../ui/src/lib/date.ts';
 import type { Data, Effect, Event, Opened } from './state.ts';
+import { NO_SUCH_ID, closedBead, noBead } from '../core/bead-rules.ts';
+import { sentence } from '../core/names.ts';
 
 type Write = Extract<Effect, { do: 'approve' | 'changes' | 'create' | 'start' | 'edit-form' | 'edit' | 'end' | 'reopen' | 'place' | 'review' }>;
 /** What the TUI needs of the desktop app's session host. It never starts one. */
@@ -64,25 +66,25 @@ export function createSource(
   const repos = () => listRepos(workspaceRoot, [trackerDir].filter(Boolean));
 
   async function start(e: Extract<Write, { do: 'start' }>): Promise<Event | HandOver> {
-    if (!BEAD_ID.test(e.id)) throw new Error('bead not found');
+    if (!BEAD_ID.test(e.id)) throw new Error(NO_SUCH_ID);
     // The screen can be 15 s old: look again.
     const bead = (await loadSnapshot(ctx.beads)).beads.get(e.id);
-    if (!bead) throw new Error(`bead ${e.id} not found`);
-    if (bead.status === 'closed') throw new Error(`bead ${e.id} is closed`);
+    if (!bead) throw new Error(noBead(e.id));
+    if (bead.status === 'closed') throw new Error(closedBead(e.id));
     const problem = e.start.mode === 'specify' ? specifyProblem(bead) : undefined;
     if (problem) throw new Error(problem);
     repoDirFor(workspaceRoot, bead);
     // A host that cannot be asked is no reason to refuse: the tracker's index below lists its sessions too.
     if (await host.liveFor(e.id).catch(() => undefined)) {
-      throw new Error('A session of this bead runs in the desktop app. Work with it there, or stop it there first.');
+      throw new Error('A session of this bead runs in the cockpit. Work with it there, or stop it there first.');
     }
     const live = liveSessions(trackerDir).filter((x) => x.beadId === e.id);
     if (live.length > 0 && !e.sure) {
       return {
         type: 'ask',
-        title: `${e.id} already has a live session`,
+        title: `${e.id} has a live session already`,
         lines: [
-          'It runs in another terminal, or was killed there. Two sessions on one bead get in each other\'s way.',
+          'It runs in another terminal, or ended there unseen. Two sessions on one bead get in each other\'s way.',
           '',
           ...live.map((x) => `${localMinute(x.startedAt)}  ${x.sessionId}`),
         ],
@@ -117,7 +119,7 @@ export function createSource(
         const r = await approveShown(ctx, e.id, e.version);
         const typed = await typeInto(ctx, host, e.id, APPROVED_LINE);
         const text = `Spec approved.${typed ? ' The running session was told.' : ''}`;
-        return r.warn ? { type: 'done', text: `${text} ${r.warn}.`, warn: true } : { type: 'done', text };
+        return r.warn ? { type: 'done', text: `${text} ${r.warn}`, warn: true } : { type: 'done', text };
       }
       case 'changes': {
         await requestChanges(ctx, e.id, e.note);
@@ -156,7 +158,7 @@ export function createSource(
         return start(e);
       case 'review': {
         if (e.act === 'stop') {
-          if (!askStop(trackerDir, e.id)) throw new Error('No review of this bead runs.');
+          if (!askStop(trackerDir, e.id)) throw new Error(NO_REVIEW_RUNS);
           return { type: 'done', text: 'Stopping the review.' };
         }
         if ('set' in e.act) {
@@ -164,7 +166,7 @@ export function createSource(
           return { type: 'done', text: `Tier: ${tierName(e.act.set)}.` };
         }
         await runs.start(e.id, e.act.start, await model.pullHead(e.id).catch(() => undefined));
-        return { type: 'done', text: 'The review runs. It ends when you quit.' };
+        return { type: 'done', text: 'The review is running. It stops when you quit.' };
       }
     }
   }
@@ -181,9 +183,9 @@ export function createSource(
       const terminals = host.list().then(
         async (list) => {
           const state = await host.host();
-          return { terminals: list, hostProblem: 'notAnswering' in state && state.notAnswering ? `${state.message}. Its sessions may be missing here.` : undefined };
+          return { terminals: list, hostProblem: 'notAnswering' in state && state.notAnswering ? `${sentence(state.message)} Its sessions may be missing here.` : undefined };
         },
-        (e) => ({ terminals: [], hostProblem: `The desktop app's sessions could not be read: ${oneLine(e)}` }),
+        (e) => ({ terminals: [], hostProblem: `The sessions of the cockpit could not be read. ${sentence(oneLine(e))}` }),
       );
       const [detail, t] = await Promise.all([model.detail(id), terminals]);
       if (isContainerType(detail.type)) return { detail, ...t };
@@ -196,9 +198,9 @@ export function createSource(
       const said: string[] = [];
       try {
         const r = await write({ ...ctx, err: (l) => void said.push(l.replace(/^cockpit: /, '')) }, e);
-        return 'type' in r && r.type === 'done' && said.length > 0 ? { ...r, text: [r.text, ...said.map((l) => `${l}.`)].join(' '), warn: true } : r;
+        return 'type' in r && r.type === 'done' && said.length > 0 ? { ...r, text: [r.text, ...said.map(sentence)].join(' '), warn: true } : r;
       } catch (err) {
-        if (err instanceof StaleEditError) return { type: 'failed', text: `${STALE} Not approved: check the newer spec, then approve again.` };
+        if (err instanceof StaleEditError) return { type: 'failed', text: `${STALE} Not approved. Check the newer spec, then approve again.` };
         return { type: 'failed', text: messageOf(err) };
       } finally {
         model.invalidate();

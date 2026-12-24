@@ -72,14 +72,14 @@ export function appMenus(o: { platform: Platform; desktop: boolean; devBuild: bo
   const d = o.desktop;
   const item = (label: string, action: MenuAction, shortcut?: string): MenuItem => (d && shortcut ? { label, action, shortcut } : { label, action });
   const file = tidy([
-    item('New Bead…', 'new-bead', 'Ctrl+N'),
+    item('New bead…', 'new-bead', 'Ctrl+N'),
     item('Settings…', 'settings', 'Ctrl+,'),
     'separator',
-    d && item('Close Window', 'close', 'Ctrl+W'),
+    d && item('Close window', 'close', 'Ctrl+W'),
     d && (o.platform === 'win32' ? item('Exit', 'quit') : item('Quit', 'quit', 'Ctrl+Q')),
   ]);
   const view = tidy([
-    item('Toggle Sidebar', 'toggle-sidebar', 'Ctrl+B'),
+    item('Toggle sidebar', 'toggle-sidebar', 'Ctrl+B'),
     'separator',
     item('Reload', 'reload', 'Ctrl+R'),
     'separator',
@@ -87,13 +87,13 @@ export function appMenus(o: { platform: Platform; desktop: boolean; devBuild: bo
       label: 'Theme',
       choices: THEMES.map((t) => item(THEME_NAMES[t], `theme:${t}`)),
     },
-    d && o.devBuild && item('Toggle Developer Tools', 'devtools', 'Ctrl+Shift+I'),
+    d && o.devBuild && item('Toggle developer tools', 'devtools', 'Ctrl+Shift+I'),
     'separator',
-    d && item('Actual Size', 'zoom-reset', 'Ctrl+0'),
-    d && item('Zoom In', 'zoom-in', 'Ctrl+='),
-    d && item('Zoom Out', 'zoom-out', 'Ctrl+-'),
+    d && item('Actual size', 'zoom-reset', 'Ctrl+0'),
+    d && item('Zoom in', 'zoom-in', 'Ctrl+='),
+    d && item('Zoom out', 'zoom-out', 'Ctrl+-'),
     'separator',
-    d && item('Toggle Full Screen', 'fullscreen', 'F11'),
+    d && item('Toggle full screen', 'fullscreen', 'F11'),
   ]);
   const go = tidy([
     item('Board', 'go:board', 'Ctrl+1'),
@@ -107,11 +107,11 @@ export function appMenus(o: { platform: Platform; desktop: boolean; devBuild: bo
   ]);
   const help = tidy([
     item('Strand on GitHub', 'open:repo'),
-    item('Report an Issue…', 'open:issues'),
+    item('Report a problem…', 'open:issues'),
     'separator',
     d && item('Licences', 'licences'),
     'separator',
-    d && o.updateReady && item('Restart to Update', 'restart-to-update'),
+    d && o.updateReady && item('Restart to update', 'restart-to-update'),
     'separator',
     d && item('About Strand', 'about'),
   ]);

@@ -27,23 +27,23 @@ test('AT-2 the desktop app on macOS has no in-window menu bar (the OS menu bar h
 test('AT-3 File, View, Go and Help items and their shortcuts', () => {
   const win = desk('win32');
   const linux = desk('linux');
-  assert.deepEqual(labels(items(win, 'file')), ['New Bead…', 'Settings…', 'Close Window', 'Exit']);
-  assert.deepEqual(labels(items(linux, 'file')), ['New Bead…', 'Settings…', 'Close Window', 'Quit']);
-  assert.deepEqual(labels(items(win, 'view')), ['Toggle Sidebar', 'Reload', 'Theme', 'Actual Size', 'Zoom In', 'Zoom Out', 'Toggle Full Screen']);
+  assert.deepEqual(labels(items(win, 'file')), ['New bead…', 'Settings…', 'Close window', 'Exit']);
+  assert.deepEqual(labels(items(linux, 'file')), ['New bead…', 'Settings…', 'Close window', 'Quit']);
+  assert.deepEqual(labels(items(win, 'view')), ['Toggle sidebar', 'Reload', 'Theme', 'Actual size', 'Zoom in', 'Zoom out', 'Toggle full screen']);
   assert.deepEqual(labels(items(win, 'go')), ['Board', 'Epics', 'Milestones', 'Sessions…', 'Back', 'Forward']);
-  assert.deepEqual(labels(items(win, 'help')), ['Strand on GitHub', 'Report an Issue…', 'Licences', 'About Strand']);
+  assert.deepEqual(labels(items(win, 'help')), ['Strand on GitHub', 'Report a problem…', 'Licences', 'About Strand']);
   const sc = (m: MenuDef[], l: string) => [entry(m, l)?.action, entry(m, l)?.shortcut];
-  assert.deepEqual(sc(win, 'New Bead…'), ['new-bead', 'Ctrl+N']);
+  assert.deepEqual(sc(win, 'New bead…'), ['new-bead', 'Ctrl+N']);
   assert.deepEqual(sc(win, 'Settings…'), ['settings', 'Ctrl+,']);
-  assert.deepEqual(sc(win, 'Close Window'), ['close', 'Ctrl+W']);
+  assert.deepEqual(sc(win, 'Close window'), ['close', 'Ctrl+W']);
   assert.deepEqual(sc(win, 'Exit'), ['quit', undefined]);
   assert.deepEqual(sc(linux, 'Quit'), ['quit', 'Ctrl+Q']);
-  assert.deepEqual(sc(win, 'Toggle Sidebar'), ['toggle-sidebar', 'Ctrl+B']);
+  assert.deepEqual(sc(win, 'Toggle sidebar'), ['toggle-sidebar', 'Ctrl+B']);
   assert.deepEqual(sc(win, 'Reload'), ['reload', 'Ctrl+R']);
-  assert.deepEqual(sc(win, 'Actual Size'), ['zoom-reset', 'Ctrl+0']);
-  assert.deepEqual(sc(win, 'Zoom In'), ['zoom-in', 'Ctrl+=']);
-  assert.deepEqual(sc(win, 'Zoom Out'), ['zoom-out', 'Ctrl+-']);
-  assert.deepEqual(sc(win, 'Toggle Full Screen'), ['fullscreen', 'F11']);
+  assert.deepEqual(sc(win, 'Actual size'), ['zoom-reset', 'Ctrl+0']);
+  assert.deepEqual(sc(win, 'Zoom in'), ['zoom-in', 'Ctrl+=']);
+  assert.deepEqual(sc(win, 'Zoom out'), ['zoom-out', 'Ctrl+-']);
+  assert.deepEqual(sc(win, 'Toggle full screen'), ['fullscreen', 'F11']);
   assert.deepEqual(sc(win, 'Board'), ['go:board', 'Ctrl+1']);
   assert.deepEqual(sc(win, 'Epics'), ['go:epics', 'Ctrl+2']);
   assert.deepEqual(sc(win, 'Milestones'), ['go:milestones', 'Ctrl+3']);
@@ -61,15 +61,15 @@ test('AT-3 every action the page sends to main is one the main process and the p
   assert.deepEqual(JSON.parse(m[1].replaceAll("'", '"')).sort(), [...MAIN_COMMANDS].sort());
 });
 
-test('AT-5 Restart to Update only after update-ready, in Help before About', () => {
-  assert.equal(entry(desk('win32'), 'Restart to Update'), undefined);
+test('AT-5 Restart to update only after update-ready, in Help before About', () => {
+  assert.equal(entry(desk('win32'), 'Restart to update'), undefined);
   const help = labels(items(desk('linux', { updateReady: true }), 'help'));
-  assert.deepEqual(help, ['Strand on GitHub', 'Report an Issue…', 'Licences', 'Restart to Update', 'About Strand']);
+  assert.deepEqual(help, ['Strand on GitHub', 'Report a problem…', 'Licences', 'Restart to update', 'About Strand']);
 });
 
-test('AT-5 Toggle Developer Tools only in a dev build', () => {
-  assert.equal(entry(desk('win32'), 'Toggle Developer Tools'), undefined);
-  assert.deepEqual([entry(desk('win32', { devBuild: true }), 'Toggle Developer Tools')?.shortcut], ['Ctrl+Shift+I']);
+test('AT-5 Toggle developer tools only in a dev build', () => {
+  assert.equal(entry(desk('win32'), 'Toggle developer tools'), undefined);
+  assert.deepEqual([entry(desk('win32', { devBuild: true }), 'Toggle developer tools')?.shortcut], ['Ctrl+Shift+I']);
 });
 
 test('AT-5 a browser tab has no desktop-only items and shows no shortcuts', () => {
@@ -80,9 +80,9 @@ test('AT-5 a browser tab has no desktop-only items and shows no shortcuts', () =
       assert.ok(!(MAIN_ACTIONS as readonly string[]).includes(e.action), `${e.action} is desktop only`);
       assert.equal(e.shortcut, undefined, e.label);
     }
-    assert.deepEqual(labels(items(m, 'file')), ['New Bead…', 'Settings…']);
-    assert.deepEqual(labels(items(m, 'view')), ['Toggle Sidebar', 'Reload', 'Theme']);
-    assert.deepEqual(labels(items(m, 'help')), ['Strand on GitHub', 'Report an Issue…']);
+    assert.deepEqual(labels(items(m, 'file')), ['New bead…', 'Settings…']);
+    assert.deepEqual(labels(items(m, 'view')), ['Toggle sidebar', 'Reload', 'Theme']);
+    assert.deepEqual(labels(items(m, 'help')), ['Strand on GitHub', 'Report a problem…']);
   }
 });
 

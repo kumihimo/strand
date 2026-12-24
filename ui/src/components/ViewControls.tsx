@@ -25,6 +25,7 @@ import { Input } from './ui/input.tsx';
 import { Label } from './ui/label.tsx';
 import { NativeSelect, NativeSelectOption } from './ui/native-select.tsx';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover.tsx';
+import { statusName, typeName } from '../../../src/core/names.ts';
 
 type P = {
   view: ViewState;
@@ -53,8 +54,8 @@ const SORT_LABELS: Record<SortKey, string> = {
   updated: 'Last updated',
   created: 'Date created',
   title: 'Title',
-  id: 'Child',
-  blockedBy: 'Blocked by',
+  id: 'Bead',
+  blockedBy: 'Waits for',
   queue: 'Queue',
 };
 
@@ -118,9 +119,9 @@ export function ViewControls({ view, options, onChange, onClear, sortKeys = SORT
 
   const rest = (
     <>
-      {group('Status', 'status', STATUS_ORDER.map((s) => ({ value: s, text: s.replace('_', ' ') })))}
+      {group('Status', 'status', STATUS_ORDER.map((s) => ({ value: s, text: statusName(s) })))}
       {group('Stage', 'stage', STAGE_ORDER.map((s) => ({ value: s, text: stageLabel(s) })))}
-      {group('Type', 'type', plain(options.types))}
+      {group('Type', 'type', options.types.map((t) => ({ value: t, text: typeName(t) })))}
       {group('Repo', 'repo', plain(options.repos))}
       {group('Label', 'label', plain(options.labels))}
       {showEpic && (
@@ -180,7 +181,7 @@ export function ViewControls({ view, options, onChange, onClear, sortKeys = SORT
           variant="outline"
           size="xs"
           onClick={() => set({ dir: view.dir === 'asc' ? 'desc' : 'asc' })}
-          aria-label={`Sort direction: ${view.dir === 'asc' ? 'ascending' : 'descending'}. Activate to reverse.`}
+          aria-label={`Sort direction: ${view.dir === 'asc' ? 'ascending' : 'descending'}`}
         >
           <Arrow aria-hidden="true" />
           {view.dir === 'asc' ? 'Asc' : 'Desc'}
@@ -189,7 +190,7 @@ export function ViewControls({ view, options, onChange, onClear, sortKeys = SORT
           type="search"
           className="h-7 w-[150px] text-xs md:text-xs"
           aria-label="Filter by id or title"
-          placeholder="Filter id or title"
+          placeholder="Filter by id or title"
           value={view.text}
           onChange={(e) => set({ text: e.target.value })}
         />

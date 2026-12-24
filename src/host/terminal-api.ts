@@ -27,7 +27,7 @@ export const MAX_INPUT_BYTES = 64 * 1024;
 
 export class TerminalLimitError extends Error {
   constructor(max: number) {
-    super(`terminal limit reached (${max})`);
+    super(`The limit of sessions is reached (${max}). Stop one, or change it under Settings > Claude Code.`);
     this.name = 'TerminalLimitError';
   }
 }
@@ -42,7 +42,7 @@ export class TerminalInputError extends Error {
 
 export class TerminalBusyError extends Error {
   constructor(what: 'bead' | 'chat' = 'bead') {
-    super(`this ${what} already has a live terminal`);
+    super(`This ${what} has a live session already.`);
     this.name = 'TerminalBusyError';
   }
 }

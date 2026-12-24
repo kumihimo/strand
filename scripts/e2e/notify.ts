@@ -142,7 +142,7 @@ async function main(): Promise<void> {
     await bd('update', specify, '--title=Export <b>orders</b> as CSV', '--design=SECRET Given orders\nWhen I export\nThen a file is made');
     await bd('update', bug, '--status=in_progress', '--description=As a user, I want it fixed, so that SECRET works', '--acceptance=- [ ] It works (check: npm test)');
     const first = await next('the approval', 1);
-    if (first.title !== 'Waits for your approval' || first.body !== `${specify} Export ‹b›orders‹/b› as CSV`) fail(`it said ${JSON.stringify(first)}`);
+    if (first.title !== 'Awaiting approval' || first.body !== `${specify} Export ‹b›orders‹/b› as CSV`) fail(`it said ${JSON.stringify(first)}`);
     if (!memory().some((f) => f.startsWith(`${bug}~approval~`))) fail('the bead in view was not seen');
     ok('a spec that waits is told, and not the one in view');
 
@@ -283,7 +283,7 @@ async function main(): Promise<void> {
     ({ app, page } = launched);
     proc = app.process();
     const both = await next('the two specs', before + 1);
-    if (both.title !== '2 beads need you' || ![decision, blocked].every((b) => both.body.includes(`Waits for your approval: ${b} `))) fail(`it said ${JSON.stringify(both)}`);
+    if (both.title !== '2 beads need you' || ![decision, blocked].every((b) => both.body.includes(`Awaiting approval: ${b} `))) fail(`it said ${JSON.stringify(both)}`);
     await page.evaluate(() => void (location.hash = '#/epics'));
     d.act(`press ${both.notification}`);
     await until('the Board', 10_000, () => (page.url().endsWith('#/board') ? true : undefined));

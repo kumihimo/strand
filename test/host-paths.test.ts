@@ -79,7 +79,7 @@ test('ensurePrivateDir refuses a symlink, a file and a folder another user owns'
   const file = join(root, 'file');
   writeFileSync(file, '');
   assert.throws(() => ensurePrivateDir(file));
-  assert.throws(() => ensurePrivateDir(real, { uid: process.getuid!() + 1 }), /owned by you/i);
+  assert.throws(() => ensurePrivateDir(real, { uid: process.getuid!() + 1 }), /belongs to another user/);
   ensurePrivateDir(real, { uid: process.getuid!() });
 });
 

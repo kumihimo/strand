@@ -95,9 +95,9 @@ export function RelationsDialog({ d, cards, onChanged, onDirty }: { d: BeadDetai
         <div className={cn(LONG_FORM_BODY, 'min-h-24')} aria-busy={busy}>
           {linkGroups(d.relations).map((g) => (
             <section key={g.kind} className="mb-2" aria-label={g.label}>
-              <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.label}</h3>
+              <h3 className="mb-1 text-xs font-medium text-muted-foreground">{g.label}</h3>
               {g.ids.length === 0 ? (
-                <Nothing>None.</Nothing>
+                <Nothing>None yet.</Nothing>
               ) : (
                 <ItemGroup className="gap-1!">
                   {g.ids.map((id) => {
@@ -109,7 +109,7 @@ export function RelationsDialog({ d, cards, onChanged, onDirty }: { d: BeadDetai
                           <ItemContent className="min-w-0"><span className="truncate">{card?.title}</span></ItemContent>
                           <ItemActions>
                             {card && <StatusPill card={card} />}
-                            <Button type="button" variant="outline" size="xs" disabled={busy} aria-label={`Remove ${g.label.toLowerCase()} link to ${id}`} onClick={() => remove(g.kind, id)}>
+                            <Button type="button" variant="outline" size="xs" disabled={busy} aria-label={`Remove ${id} from ${g.label}`} onClick={() => remove(g.kind, id)}>
                               Remove
                             </Button>
                           </ItemActions>

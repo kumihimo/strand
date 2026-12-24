@@ -5,7 +5,7 @@ import { rowOf, type SetupRow } from './setup.ts';
 /** The ways to make branches, as first-run setup and Settings offer them. The first is the default for someone new. */
 export const BRANCH_CHOICES: readonly { value: BranchMode; title: string; line: string }[] = [
   { value: 'worktree', title: 'Git worktrees', line: 'Each bead works in a folder of its own. Nothing to install.' },
-  { value: 'gitbutler', title: 'GitButler', line: 'Beads share the repo folder. Needs GitButler.' },
+  { value: 'gitbutler', title: 'GitButler', line: 'Beads share the repo folder.' },
 ];
 
 export type BranchStep = {
@@ -27,7 +27,7 @@ export function branchStep(current: BranchMode, picked: BranchMode | undefined, 
   const missing = tool?.status === 'missing';
   if (picked !== undefined && picked !== current) {
     if (picked !== 'gitbutler' || (tool && !missing)) return { save: picked };
-    return tool && setup ? { but: rowOf(tool, setup), note: 'GitButler is not installed. Beads use git worktrees until it is.' } : {};
+    return tool && setup ? { but: rowOf(tool, setup), note: 'GitButler is not installed. Until it is, beads use git worktrees.' } : {};
   }
-  return current === 'gitbutler' && missing ? { note: 'GitButler is not installed, so beads cannot make branches. Install it under Settings > Tools.' } : {};
+  return current === 'gitbutler' && missing ? { note: 'Install GitButler under Settings > Tools. Beads cannot make branches without it.' } : {};
 }

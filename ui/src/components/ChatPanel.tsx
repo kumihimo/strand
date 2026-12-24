@@ -109,7 +109,7 @@ export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, c
       .then(
         (r) => {
           for (const t of terminals) if (t.chat === scope && t.exited) released.add(t.id);
-          setNotice(r.warning ?? 'Released. Start chat begins a new conversation.');
+          setNotice(r.warning ?? 'Released. Start chat begins a new chat.');
         },
         (e) => setProblem(messageOf(e)),
       )
@@ -145,7 +145,7 @@ export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, c
       </div>
       <div className="chatbody">
       {!list && <Loading>Checking…</Loading>}
-      {list && !list.available && (command ? <CopyCommand command={command} what="this chat" reason={list.reason} /> : <Notice>Terminal unavailable: {list.reason}</Notice>)}
+      {list && !list.available && (command ? <CopyCommand command={command} what="this chat" reason={list.reason} /> : <Notice>{list.reason}</Notice>)}
       {list?.available && (
         <>
           <div className={actions} data-actions>
@@ -181,7 +181,7 @@ export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, c
               </Suspense>
             </TerminalBoundary>
           ) : (
-            <p className="text-muted-foreground">This chat plans, files and edits beads and messages their sessions. It edits no files and approves nothing.</p>
+            <p className="text-muted-foreground">This chat plans and files beads. It edits no files.</p>
           )}
         </>
       )}

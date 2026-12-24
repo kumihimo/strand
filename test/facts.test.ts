@@ -96,9 +96,9 @@ const good = {
 test('captureProblems: a title and a parent are all a bead needs', () => {
   assert.deepEqual(captureProblems({ title: 'Short title', type: 'task', parent: 'p-1' }), []);
   assert.deepEqual(captureProblems({ title: 'x'.repeat(60), type: 'feature', parent: 'p-1' }), []);
-  assert.deepEqual(captureProblems({ title: 'x'.repeat(61), type: 'task', parent: 'p-1' }), ['title is over 60 characters']);
-  assert.deepEqual(captureProblems({ title: 't', type: 'task' }), ['needs a parent epic']);
-  assert.deepEqual(captureProblems({ title: 't', type: 'chore' }), ['needs a parent epic']);
+  assert.deepEqual(captureProblems({ title: 'x'.repeat(61), type: 'task', parent: 'p-1' }), ['The title is over 60 characters. Shorten it.']);
+  assert.deepEqual(captureProblems({ title: 't', type: 'task' }), ['Choose an epic.']);
+  assert.deepEqual(captureProblems({ title: 't', type: 'chore' }), ['Choose an epic.']);
   assert.deepEqual(captureProblems({ title: 't', type: 'epic' }), []);
 });
 
@@ -119,7 +119,7 @@ test('specProblems accepts the skill tick format, where the evidence replaces th
 });
 
 test('specProblems: the story line, except for a chore or an epic', () => {
-  assert.deepEqual(specProblems({ ...good, description: 'do the thing' }), ['description must open "As <role>, I want ..., so that ..."']);
+  assert.deepEqual(specProblems({ ...good, description: 'do the thing' }), ['Write the story in this form: As <role>, I want ..., so that ...']);
   // The three parts, in order, after "As " with a space.
   for (const d of ['As a dev, I want x', 'As a dev so that y, I want x', 'Asking for x, I want y, so that z', 'as a dev, I want x, so that y']) {
     assert.equal(specProblems({ ...good, description: d }).length, 1, d);
@@ -130,17 +130,17 @@ test('specProblems: the story line, except for a chore or an epic', () => {
 
 test('specProblems: at least one criterion, except for a chore', () => {
   for (const type of ['task', 'feature', 'bug', 'decision']) {
-    assert.deepEqual(specProblems({ ...good, type, acceptance: undefined }), ['needs at least one acceptance criterion'], type);
+    assert.deepEqual(specProblems({ ...good, type, acceptance: undefined }), ['Add at least one criterion: - [ ] <text> (check: <command>)'], type);
   }
-  assert.deepEqual(specProblems({ type: 'epic' }), ['needs at least one acceptance criterion']);
+  assert.deepEqual(specProblems({ type: 'epic' }), ['Add at least one criterion: - [ ] <text> (check: <command>)']);
   assert.deepEqual(specProblems({ type: 'chore' }), [], 'a chore needs neither story nor criteria');
 });
 
 test('specProblems: every acceptance line must be a criterion with a check, counted in one message', () => {
-  const form = 'not in the form "- [ ] <text> (check: <command>)"';
-  assert.deepEqual(specProblems({ ...good, acceptance: '- [ ] It works' }), [`1 acceptance line is ${form}`]);
-  assert.deepEqual(specProblems({ ...good, acceptance: '- [ ] A (check: t)\nplain line\n- B\n* [ ] C (check: t)' }), [`3 acceptance lines are ${form}`]);
-  assert.deepEqual(specProblems({ type: 'chore', acceptance: 'free text' }), [`1 acceptance line is ${form}`]);
+  const form = 'in this form: - [ ] <text> (check: <command>)';
+  assert.deepEqual(specProblems({ ...good, acceptance: '- [ ] It works' }), [`Write 1 criterion ${form}`]);
+  assert.deepEqual(specProblems({ ...good, acceptance: '- [ ] A (check: t)\nplain line\n- B\n* [ ] C (check: t)' }), [`Write 3 criteria ${form}`]);
+  assert.deepEqual(specProblems({ type: 'chore', acceptance: 'free text' }), [`Write 1 criterion ${form}`]);
   assert.deepEqual(specProblems({ type: 'task', description: 'x', acceptance: 'prose' }).length, 2);
 });
 

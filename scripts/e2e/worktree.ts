@@ -130,7 +130,7 @@ async function main(): Promise<void> {
       await section(where);
       const at = choice;
       const names = await at.getByRole('radio').evaluateAll((els) => els.map((e) => (e as HTMLButtonElement & { labels: NodeListOf<HTMLLabelElement> }).labels[0]!.innerText.replace(/\s+/g, ' ')));
-      const want = ['Git worktrees Default Each bead works in a folder of its own. Nothing to install.', 'GitButler Beads share the repo folder. Needs GitButler.'];
+      const want = ['Git worktrees Default Each bead works in a folder of its own. Nothing to install.', 'GitButler Beads share the repo folder.'];
       if (names.join('|') !== want.join('|')) fail(`${where} offers ${names.join(' | ')}`);
       if (!(await radio('Git worktrees', at).isChecked())) fail(`${where}: git worktrees is not chosen`);
       await at.getByText('Applies to beads you start from now on.').waitFor();
@@ -195,7 +195,7 @@ async function main(): Promise<void> {
     const uncommitted = async () => {
       await page.getByRole('tab', { name: 'Diff', exact: true }).click();
       await page.getByRole('radio', { name: 'Uncommitted', exact: true }).click();
-      await page.getByText("All uncommitted changes in this bead's own worktree of app.").waitFor({ timeout: 20_000 });
+      await page.getByText("Uncommitted changes in this bead's worktree of app.").waitFor({ timeout: 20_000 });
       const files = await page.locator('[data-diff-file]').evaluateAll((els) => els.map((e) => e.getAttribute('data-diff-file')));
       if (files.join() !== 'mine.ts') fail(`Uncommitted lists ${files.join()}`);
     };
@@ -236,14 +236,14 @@ async function main(): Promise<void> {
       const n = await page.getByText(text).count();
       if (n !== 1) fail(`${what}: "${text}" is on the page ${n} times`);
     };
-    const missing = 'GitButler is not installed. Beads use git worktrees until it is.';
+    const missing = 'GitButler is not installed. Until it is, beads use git worktrees.';
     await section('tools');
     // Both sections have it while a tool is missing. They show the same pick, and what it leads to.
     await radio('GitButler').click();
     for (const where of ['tools', 'git'] as const) {
       await section(where);
       await once(choice, missing, 'the offer');
-      await once(choice, 'I accept the GitButler licence', 'the consent box');
+      await once(choice, 'I accept the licence of GitButler', 'the consent box');
       if (!(await radio('GitButler').isChecked())) fail(`${where} has lost the pick`);
     }
     const install = choice.getByRole('button', { name: 'Install GitButler' });

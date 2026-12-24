@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { SettingField } from '../src/core/settings.ts';
-import { CHOICE_NAMES, CONTROLS, SETTINGS_SECTIONS, choiceValue, chosenOf, fileText, lineOf, badLine, optionsOf, placeholderOf, sentence, typedValue } from '../ui/src/lib/settings.ts';
+import { CHOICE_NAMES, CONTROLS, SETTINGS_SECTIONS, choiceValue, chosenOf, fileText, lineOf, badLine, optionsOf, placeholderOf, typedValue } from '../ui/src/lib/settings.ts';
+import { sentence } from '../src/core/names.ts';
 import { BRANCH_CHOICES, branchStep } from '../ui/src/lib/branches.ts';
 import { BRANCH_MODES, DEFAULT_BRANCHES, NEWS_MODES } from '../src/core/config.ts';
 import { THEMES, THEME_NAMES } from '../src/core/theme.ts';
@@ -79,9 +80,9 @@ test('AT-5 the line says that a variable sets it, that it needs a restart, and t
   assert.equal(lineOf(real('claudeModel', { envVar: 'STRAND_CLAUDE_MODEL' })), 'Set by STRAND_CLAUDE_MODEL.');
   for (const x of ALL) assert.equal(/restart/.test(lineOf(x) ?? ''), x.restart, x.key);
   assert.equal(lineOf(real('trackerDir', { waits: true })), 'Sessions use it already. Quit and reopen Strand now.');
-  assert.equal(lineOf(real('giteaUrl'), true), 'Its token is kept in the keychain (in use). Needs a restart.');
-  assert.match(lineOf(real('giteaUrl'))!, /keychain \(none in use\)/);
-  assert.match(lineOf(real('tray'))!, /no tray icons, closing the window quits/);
+  assert.equal(lineOf(real('giteaUrl'), true), 'A token is in use. Needs a restart.');
+  assert.match(lineOf(real('giteaUrl'))!, /No token is in use\./);
+  assert.match(lineOf(real('tray'))!, /Without a tray, closing the window quits Strand/);
 });
 
 test('a choice shows what applies, marks the default, and picking the default takes the setting out of the file', () => {
@@ -100,9 +101,9 @@ test('AT-2 a value of the file that is not on the list stays and shows', () => {
   assert.deepEqual(optionsOf(id).at(-1), { value: 'claude-x-1', name: 'claude-x-1' });
   const odd = real('claudeEffort', { file: 'huge', effective: 'high' });
   assert.deepEqual(optionsOf(odd).at(-1), { value: 'huge', name: 'huge (not known, High applies)' });
-  const bad = real('wip.mode', { file: 'shout', effective: 'warn', bad: 'must be one of warn, refuse' });
+  const bad = real('wip.mode', { file: 'shout', effective: 'warn', bad: 'Use one of warn, refuse.' });
   assert.deepEqual(optionsOf(bad).at(-1), { value: 'shout', name: 'shout (not known)' });
-  assert.equal(badLine(bad), '"shout" in the config file must be one of warn, refuse.');
+  assert.equal(badLine(bad), 'The config file has "shout". Use one of warn, refuse.');
   assert.equal(badLine(real('wip.mode')), undefined);
   // An id that was in use while the page is open can be picked again.
   assert.deepEqual(optionsOf(real('claudeModel'), ['claude-x-1']).map((o) => o.value), ['opus', 'sonnet', 'haiku', 'fable', 'default', 'claude-x-1']);
@@ -133,7 +134,7 @@ test('typedValue sends a number as one, and as typed when it is none, so the ser
   // A folder can end in a space on Linux and macOS. An address, a prefix and a model cannot.
   assert.equal(typedValue(real('workspaceRoot'), '/a b '), '/a b ');
   assert.deepEqual(['giteaUrl', 'branchPrefix', 'claudeModel'].map((k) => typedValue(real(k), ' x ')), ['x', 'x', 'x']);
-  assert.equal(sentence('must be an absolute path'), 'Must be an absolute path.');
+  assert.equal(sentence('must be a path.'), 'Must be a path.');
 });
 
 test('AT-7 the theme has the names of the View menu, in the page and on macOS', () => {
@@ -145,9 +146,9 @@ test('AT-7 the theme has the names of the View menu, in the page and on macOS', 
 });
 
 test('errorFromResponse keeps per-field messages', () => {
-  const e = errorFromResponse(400, JSON.stringify({ error: 'invalid settings', fields: { 'wip.mode': 'must be one of warn, refuse', bad: 3 } }));
-  assert.equal(e.message, 'invalid settings');
-  assert.deepEqual(e.fields, { 'wip.mode': 'must be one of warn, refuse' });
+  const e = errorFromResponse(400, JSON.stringify({ error: 'A setting has a value Strand cannot use.', fields: { 'wip.mode': 'Use one of warn, refuse', bad: 3 } }));
+  assert.equal(e.message, 'A setting has a value Strand cannot use.');
+  assert.deepEqual(e.fields, { 'wip.mode': 'Use one of warn, refuse' });
   assert.equal(errorFromResponse(400, '{"error":"x"}').fields, undefined);
 });
 
@@ -166,7 +167,7 @@ test('AT-5 branchStep: GitButler waits for its install, and everything else is s
   const waits = branchStep('worktree', 'gitbutler', setup('missing'));
   assert.equal(waits.save, undefined);
   assert.equal(waits.but!.install, true);
-  assert.match(waits.note!, /not installed. Beads use git worktrees until it is/);
+  assert.match(waits.note!, /not installed\. Until it is, beads use git worktrees/);
   assert.deepEqual(branchStep('worktree', 'gitbutler', undefined), {}, 'not known yet');
   assert.deepEqual(branchStep('worktree', 'gitbutler', setup('ok')), { save: 'gitbutler' });
   assert.deepEqual(branchStep('worktree', 'gitbutler', setup('old')), { save: 'gitbutler' });
@@ -186,7 +187,7 @@ test('a read or a save of the settings ends after a while, and says so', async (
   });
   for (const ask of [getSettings, () => saveSettings({ tray: 'on' })]) {
     signal = undefined;
-    await assert.rejects(ask, /^ApiError: Strand did not answer in time$/);
+    await assert.rejects(ask, /^ApiError: Strand did not answer in time\. Try again\.$/);
     assert.ok(signal, 'it has a limit');
   }
 });

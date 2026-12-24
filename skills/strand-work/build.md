@@ -28,7 +28,7 @@ To see a change working in the browser, do it yourself: bring the stack up with 
 
 Follow red-green-refactor (superpowers:test-driven-development):
 
-1. Red: write one failing test per acceptance criterion (AT-n, EARS ID, checklist item, or repro step). Run it and watch it fail for the right reason.
+1. Red: write one failing test per criterion (AT-n, EARS ID, checklist item, or repro step). Run it and watch it fail for the right reason.
 2. Green: write the least code that passes. Run it.
 3. Refactor with tests green. Repeat for the next criterion.
 
@@ -54,7 +54,7 @@ When you find work outside the spec, do not do it. File it as a new bead and lin
 1. `$STRAND new "<title>" --type <t> --parent <epic-id> --description "..." --acceptance "..."` (rules in `filing.md`). It prints the new id.
 2. `bd -C "<tracker dir>" link <new-id> <id> --type discovered-from`.
 
-Do not use `--parent <id>` with this bead to express it: that is parent-child, the wrong relation. Mention the new bead to the engineer. Do not claim it in this session.
+Do not use `--parent <id>` with this bead to express it: that puts it in the bead, the wrong relation. Mention the new bead to the engineer. Do not claim it in this session.
 
 ## Commits
 

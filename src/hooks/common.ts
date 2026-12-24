@@ -20,6 +20,7 @@ import { titleState } from '../core/stage.ts';
 import type { Stage } from '../core/stage.ts';
 import { beadMode, keepMode, worktreeLines } from '../core/worktree.ts';
 import { buildGateDeps } from './runtime.ts';
+import { noBead } from '../core/bead-rules.ts';
 
 export { sameFolder };
 export { DEADLINE_MS, runHook } from './runtime.ts';
@@ -248,7 +249,7 @@ export async function describeBead(
   env: NodeJS.ProcessEnv,
 ): Promise<{ bead: ListedBead; stage: Stage; context: string }> {
   const bead = findBead(s, id);
-  if (!bead) throw new Error(`bead ${id} not found`);
+  if (!bead) throw new Error(noBead(id));
   const stage = localStage(bead);
   const format = env.STRAND_SPEC_FORMAT || defaultSpecFormat(bead.issue_type);
   const branch = beadBranch(bead);
@@ -268,7 +269,7 @@ export async function describeBead(
     `Run tests only via the Test command in this repo's CLAUDE.md (ADR 0008).`,
   ];
   const criteria = bead.acceptance_criteria?.trim();
-  if (criteria) lines.push('', 'Acceptance criteria:', criteria);
+  if (criteria) lines.push('', 'Criteria:', criteria);
   const spec = bead.design?.trim();
   if (spec) lines.push('', 'Spec:', spec.length > SPEC_LIMIT ? spec.slice(0, SPEC_LIMIT) + '\n[spec truncated]' : spec);
   return { bead, stage, context: lines.join('\n') };

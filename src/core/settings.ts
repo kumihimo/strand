@@ -35,10 +35,10 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 const BRANCH_PREFIX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 
 function absPath(v: unknown, p: typeof path.posix): string | undefined {
-  if (typeof v !== 'string') return 'must be text';
-  if (v.length > MAX_PATH) return `must be at most ${MAX_PATH} characters`;
-  if (CONTROL.test(v)) return 'must not contain control characters';
-  if (!p.isAbsolute(v)) return 'must be an absolute path';
+  if (typeof v !== 'string') return 'Give a text.';
+  if (v.length > MAX_PATH) return `Use at most ${MAX_PATH} characters.`;
+  if (CONTROL.test(v)) return 'Remove the control characters.';
+  if (!p.isAbsolute(v)) return 'Give the full path, from the root or the drive.';
   return undefined;
 }
 
@@ -47,30 +47,30 @@ function existingFile(v: unknown, p: typeof path.posix): string | undefined {
   if (bad) return bad;
   try {
     if (statSync(v as string).isFile()) return undefined;
-    return 'must name a file, not a folder';
+    return 'This is a folder. Give the path of the file.';
   } catch {
-    return 'no file at that path';
+    return 'There is no file at this path.';
   }
 }
 
 function httpUrl(v: unknown): string | undefined {
-  if (typeof v !== 'string' || v.length > 2048 || CONTROL.test(v)) return 'must be an http or https address';
+  if (typeof v !== 'string' || v.length > 2048 || CONTROL.test(v)) return 'Give an address that starts with http:// or https://.';
   let u: URL;
   try {
     u = new URL(v);
   } catch {
-    return 'must be an http or https address';
+    return 'Give an address that starts with http:// or https://.';
   }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'must be an http or https address';
-  if (u.username || u.password) return 'must not carry a user name or password';
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'Give an address that starts with http:// or https://.';
+  if (u.username || u.password) return 'Leave the user name and password out of the address.';
   return undefined;
 }
 
 const wholeNumber = (min: number, max: number) => (v: unknown) =>
-  typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? undefined : `must be a whole number from ${min} to ${max}`;
+  typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? undefined : `Give a whole number from ${min} to ${max}.`;
 
 const oneOf = (choices: readonly string[]) => (v: unknown) =>
-  typeof v === 'string' && choices.includes(v) ? undefined : `must be one of ${choices.join(', ')}`;
+  typeof v === 'string' && choices.includes(v) ? undefined : `Use one of ${choices.join(', ')}.`;
 
 const EFFORTS = [...CLAUDE_EFFORTS, CLAUDE_DEFAULT];
 
@@ -93,7 +93,7 @@ const SPECS: readonly Spec[] = [
   { key: 'branches', label: 'Branches', kind: 'choice', choices: BRANCH_MODES, env: 'BRANCHES', restart: false, check: oneOf(BRANCH_MODES), effective: (c) => c.branches },
   {
     key: 'branchPrefix', label: 'Branch prefix', kind: 'text', env: 'BRANCH_PREFIX', restart: false,
-    check: (v) => (typeof v === 'string' && BRANCH_PREFIX.test(v) ? undefined : 'must be letters, digits, ".", "_" or "-", starting with a letter or digit, at most 40'),
+    check: (v) => (typeof v === 'string' && BRANCH_PREFIX.test(v) ? undefined : 'Start with a letter or digit, then letters, digits, ".", "_" or "-". At most 40.'),
     effective: (c) => c.branchPrefix,
   },
   { key: 'prNews', label: 'Pull request news', kind: 'choice', default: 'on', choices: NEWS_MODES, env: 'PR_NEWS', restart: false, check: oneOf(NEWS_MODES), effective: (c) => c.prNews },
@@ -102,12 +102,12 @@ const SPECS: readonly Spec[] = [
   { key: 'ghPath', label: 'GitHub CLI path', kind: 'path', env: 'GH_PATH', restart: false, check: existingFile, effective: (c) => c.ghPath },
   {
     key: 'claudeModel', label: 'Model', kind: 'text', default: DEFAULT_CLAUDE_MODEL, env: 'CLAUDE_MODEL', restart: false,
-    check: (v) => (isClaudeModel(v) ? undefined : 'must be a model alias or id, or default'),
+    check: (v) => (isClaudeModel(v) ? undefined : 'Give a model alias or id, or default.'),
     effective: (c) => c.claudeModel,
   },
   {
     key: 'claudeEffort', label: 'Effort', kind: 'choice', default: DEFAULT_CLAUDE_EFFORT, choices: EFFORTS, env: 'CLAUDE_EFFORT', restart: false,
-    check: (v) => (isClaudeEffort(v) ? undefined : `must be one of ${EFFORTS.join(', ')}`),
+    check: (v) => (isClaudeEffort(v) ? undefined : `Use one of ${EFFORTS.join(', ')}.`),
     effective: (c) => c.claudeEffort,
   },
   {
@@ -210,7 +210,7 @@ function badValues(raw: Record<string, unknown>, opts: ConfigOptions): Record<st
     try {
       configOf(only, opts);
     } catch {
-      bad[s.key] = s.check(value, p) ?? 'cannot be used';
+      bad[s.key] = s.check(value, p) ?? 'Strand cannot use this value.';
     }
   }
   return bad;
@@ -258,11 +258,11 @@ export function readSettings(opts: ConfigOptions = {}): SettingsView {
  * Emptied, it is written as the default. The first file of someone new has what is in force.
  */
 export function writeSettings(patch: Record<string, unknown>, opts: ConfigOptions = {}): SettingsView {
-  if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) throw new SettingsError('settings must be an object');
+  if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) throw new SettingsError('The settings must be an object.');
   const { env, file, p } = where(opts);
   const specs = new Map(SPECS.map((s) => [s.key, s]));
   // Never echo an unknown key: it is whatever the caller sent.
-  if (Object.keys(patch).some((k) => !specs.has(k))) throw new SettingsError('unknown setting in body');
+  if (Object.keys(patch).some((k) => !specs.has(k))) throw new SettingsError('Unknown setting.');
 
   const problems: Record<string, string> = {};
   const changes: [string, unknown][] = [];
@@ -270,7 +270,7 @@ export function writeSettings(patch: Record<string, unknown>, opts: ConfigOption
     const spec = specs.get(key) as Spec;
     const envVar = envVarOf(spec, env);
     if (envVar) {
-      problems[key] = `set by ${envVar}; unset it to change it here`;
+      problems[key] = `${envVar} sets this. Unset it to change it here.`;
       continue;
     }
     if (value === '' || value === null) {
@@ -281,7 +281,7 @@ export function writeSettings(patch: Record<string, unknown>, opts: ConfigOption
     if (bad) problems[key] = bad;
     else changes.push([key, value]);
   }
-  if (Object.keys(problems).length) throw new SettingsError('invalid settings', problems);
+  if (Object.keys(problems).length) throw new SettingsError('A setting has a value Strand cannot use.', problems);
 
   // Asked before the read: the app may save the choice and make a tracker between the two.
   const firstRun = isFirstRun(opts);

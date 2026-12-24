@@ -26,6 +26,7 @@
     "test:browser": "npm run build:ui && node scripts/e2e/detail.ts",
     "test:containers": "npm run build:ui && node scripts/e2e/containers.ts",
     "test:colour": "npm run build:ui && node scripts/e2e/colour.ts",
+    "test:wording": "npm run build:ui && node scripts/e2e/wording.ts",
     "test:chats": "npm run build:ui && node scripts/e2e/chats.ts",
     "test:hover": "npm run build:ui && node scripts/e2e/hover.ts",
     "test:drawer": "npm run build:ui && node scripts/e2e/drawer.ts",

@@ -32,7 +32,7 @@ function harness(beads: ListedBead[], queue: string[], o: { limit?: number; star
     limit: () => o.limit ?? 3,
     beads: async () => state.beads,
     cwdFor: (b) => {
-      if (!b.labels.includes('repo:app')) throw new Error(`bead ${b.id} has no repo: label`);
+      if (!b.labels.includes('repo:app')) throw new Error(`Bead ${b.id} has no repo. Choose one in its Edit form first.`);
       return `/ws/app`;
     },
     terminals: {
@@ -139,7 +139,7 @@ test('AT-7 dropping beads that left Backlog happens even when there is no room',
 test('AT-8 a failed start removes the bead, comments the reason, and tries the next', async () => {
   const h = harness([bead('A', 'open', { labels: [] }), bead('B', 'open')], ['A', 'B'], { limit: 1 });
   assert.deepEqual(await h.wq.tick(), ['B']);
-  assert.deepEqual(h.comments, [{ id: 'A', text: 'queue: could not start: bead A has no repo: label' }]);
+  assert.deepEqual(h.comments, [{ id: 'A', text: 'queue: could not start: Bead A has no repo. Choose one in its Edit form first.' }]);
   assert.deepEqual(h.wq.ids(), []);
 });
 
@@ -157,7 +157,7 @@ test('the terminal cap is not a failed start: the bead stays at the front and th
 });
 
 test('a session host that is unavailable is not a failed start: the bead stays at the front and the tick stops', async () => {
-  const h = harness([bead('A', 'open'), bead('B', 'open')], ['A', 'B'], { startFails: () => new HostUnavailableError('the session host connection closed') });
+  const h = harness([bead('A', 'open'), bead('B', 'open')], ['A', 'B'], { startFails: () => new HostUnavailableError('The connection to the session host was closed.') });
   assert.deepEqual(await h.wq.tick(), []);
   assert.deepEqual(h.wq.ids(), ['A', 'B']);
   assert.deepEqual(h.comments, []);
@@ -187,7 +187,7 @@ test('a host that cannot start warns once per outage and keeps the bead queued',
   assert.deepEqual(h.wq.ids(), ['B']);
 });
 
-test('a busy start (the bead already has a live terminal) drops it without a comment and tries the next', async () => {
+test('a busy start (the bead has a live session) drops it without a comment and tries the next', async () => {
   const h = harness([bead('A', 'open'), bead('B', 'open')], ['A', 'B'], { startFails: (id) => (id === 'A' ? new TerminalBusyError() : undefined) });
   assert.deepEqual(await h.wq.tick(), ['B']);
   assert.deepEqual(h.comments, []);
@@ -219,7 +219,7 @@ test('ticks never overlap: a second tick waits for the first', async () => {
 test('add, reorder and remove edit the stored queue; add takes Backlog beads only', async () => {
   const h = harness([bead('A', 'open'), bead('B', 'open'), bead('C', 'open'), bead('W', 'in_progress')], [], { limit: 0 });
   assert.deepEqual(await h.wq.add(['B', 'A']), { ids: ['B', 'A'] });
-  await assert.rejects(h.wq.add(['C', 'W']), (e: Error & { code?: string }) => e.code === 'not-backlog' && /W is not in Backlog/.test(e.message));
+  await assert.rejects(h.wq.add(['C', 'W']), (e: Error & { code?: string }) => e.code === 'not-backlog' && /W is not in Backlog, so it cannot be queued\./.test(e.message));
   await assert.rejects(h.wq.add(['nope']), (e: Error & { code?: string }) => e.code === 'not-found');
   assert.deepEqual(h.wq.ids(), ['B', 'A']);
   assert.deepEqual(await h.wq.add(['C', 'B']), { ids: ['B', 'A', 'C'] });

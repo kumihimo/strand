@@ -2,6 +2,8 @@
 // strict reading of what an agent answers. Pure, with no Node imports: the server, the CLI, the TUI and the UI all read
 // the tiers from here. What agents say comes from code that others wrote, so all of it is data to be checked and cleaned.
 
+import { sentence } from './names.ts';
+
 export const SPECIALISTS = ['bugs', 'security', 'criteria', 'tests', 'rules'] as const;
 export type Specialist = (typeof SPECIALISTS)[number];
 
@@ -61,12 +63,12 @@ const list = (words: string[]): string => (words.length < 2 ? words.join('') : `
 
 /** What the engineer is told before a review starts: who looks, how many agents, and that it costs more. */
 export function tierLines(t: ReviewTier): string[] {
-  if (t === 'none') return ['No agent looks at this bead.'];
-  const { specialists, findings, minutes } = TIERS[t];
+  if (t === 'none') return ['No agent reviews this bead.'];
+  const { specialists, minutes } = TIERS[t];
   const most = tierMost(t);
   return [
-    `${specialists.length} specialists: ${list(specialists.map((s) => SPECIALIST_NAMES[s].toLowerCase()))}. Up to ${findings} findings each, and another agent tries to prove each one wrong.`,
-    `Costs more: at most ${most.agents} agents, ${CAPS.atOnce} at once, about $${most.usd} at API prices and ${minutes} minutes.`,
+    `${specialists.length} specialists: ${list(specialists.map((s) => SPECIALIST_NAMES[s].toLowerCase()))}. Another agent checks each finding.`,
+    `At most ${most.agents} agents, about $${most.usd} at API prices and ${minutes} minutes.`,
   ];
 }
 
@@ -264,6 +266,7 @@ export type ReviewView = {
 
 /** The reason of a review that the engineer stopped. */
 export const STOPPED = 'Stopped.';
+export const NO_REVIEW_RUNS = 'No review of this bead is running.';
 
 export const shortSha = (sha: string): string => sha.slice(0, 8);
 
@@ -315,13 +318,16 @@ export const leftOutLines = (r: ReviewResult): string[] => [
 ];
 
 /** Why the last review has no result. The engineer's own stop needs no reason. */
-export const endedLine = (r: ReviewRun): string => `The last review ${r.state === 'failed' ? 'failed' : 'was stopped'}${r.why && r.why !== STOPPED ? `: ${r.why.replace(/\.$/, '')}.` : '.'} It has no result.${r.usd > 0 ? ` The agents that ended cost about $${r.usd.toFixed(2)} at API prices.` : ''}`;
+export const endedLine = (r: ReviewRun): string => `The last review ${r.state === 'failed' ? 'failed' : 'was stopped'}.${r.why && r.why !== STOPPED ? ` ${sentence(r.why)}` : ''} It has no result.${r.usd > 0 ? ` The agents that ended cost about $${r.usd.toFixed(2)} at API prices.` : ''}`;
+
+/** What a specialist of a running review is at. */
+export const STEP_NAMES: Readonly<Record<ReviewRun['specialists'][number]['state'], string>> = { waiting: 'Waiting', running: 'At work', done: 'Done', skipped: 'Skipped' };
 
 /** A review as lines of text, for the command line and the text UI. */
 export function reviewLines(v: ReviewView): string[] {
   const out = [`Tier: ${tierName(v.tier)}`, ...tierLines(v.tier)];
   const { run, result } = v;
-  if (run?.state === 'running') out.push('', `A ${tierName(run.tier)} review of commit ${shortSha(run.head)} runs. ${progressLine(run)}`, ...run.specialists.map((s) => `  ${SPECIALIST_NAMES[s.key]}: ${s.state}`));
+  if (run?.state === 'running') out.push('', `A ${tierName(run.tier)} review of commit ${shortSha(run.head)} is running. ${progressLine(run)}`, ...run.specialists.map((s) => `  ${SPECIALIST_NAMES[s.key]}: ${STEP_NAMES[s.state]}`));
   else if (run) out.push('', endedLine(run));
   if (result && run?.state !== 'running') {
     out.push('', `${run ? 'The last finished review' : 'Review'} of commit ${shortSha(result.head)}, ${result.finishedAt.slice(0, 16).replace('T', ' ')} UTC`);

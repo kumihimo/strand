@@ -30,16 +30,16 @@ export function columnsFor(cards: BeadCard[], queue: readonly string[] = []): Re
 
 export const wipState = (n: number, limit: number): 'ok' | 'full' => (n >= limit ? 'full' : 'ok');
 
-export type StatusPillText = 'closed' | 'on hold' | 'blocked' | 'awaiting approval' | 'ready' | 'in progress';
+export type StatusPillText = 'Closed' | 'On hold' | 'Blocked' | 'Awaiting approval' | 'Ready' | 'In progress';
 
-/** The one status pill a card shows. A held bead (blocked or deferred status) reads "on hold". */
+/** The one status pill a card shows. A held bead (blocked or deferred status) reads "On hold". */
 export function statusPill(c: BeadCard): StatusPillText {
-  if (c.status === 'closed' || c.stage === 'done') return 'closed';
-  if (c.held) return 'on hold';
-  if (c.blockedBy.length > 0) return 'blocked';
-  if (c.awaitingApproval) return 'awaiting approval';
-  if (c.ready) return 'ready';
-  return 'in progress';
+  if (c.status === 'closed' || c.stage === 'done') return 'Closed';
+  if (c.held) return 'On hold';
+  if (c.blockedBy.length > 0) return 'Blocked';
+  if (c.awaitingApproval) return 'Awaiting approval';
+  if (c.ready) return 'Ready';
+  return 'In progress';
 }
 
 export type SessionLight = { state: 'working' | 'waiting'; label: string };
@@ -50,16 +50,16 @@ export type SessionLight = { state: 'working' | 'waiting'; label: string };
  * No light: no session.
  */
 export function sessionLight(c: Pick<BeadCard, 'live' | 'needsYou'>, terminal = false): SessionLight | undefined {
-  if (c.needsYou) return { state: 'waiting', label: 'Claude is waiting for you' };
-  if (terminal) return { state: 'working', label: 'Claude session live, terminal open here' };
-  if (c.live) return { state: 'working', label: 'Claude session live' };
+  if (c.needsYou) return { state: 'waiting', label: 'Claude needs you' };
+  if (terminal) return { state: 'working', label: 'Session live, terminal open here' };
+  if (c.live) return { state: 'working', label: 'Session live' };
   return undefined;
 }
 
 /** The board's legend for the light, in the order shown. */
 export const SESSION_LEGEND: { state: SessionLight['state']; text: string }[] = [
-  { state: 'working', text: 'session live' },
-  { state: 'waiting', text: 'needs you' },
+  { state: 'working', text: 'Session live' },
+  { state: 'waiting', text: 'Needs you' },
 ];
 
 export type ExtraPill ={ label: string; className: string; title: string };
@@ -67,8 +67,8 @@ export type ExtraPill ={ label: string; className: string; title: string };
 /** Pills shown next to the status pill. */
 export function extraPills(c: BeadCard): ExtraPill[] {
   return [
-    ...(c.reviewing ? [{ label: 'reviewing', className: 'st-reviewing', title: 'Agents review its pull request' }] : []),
-    ...(c.ciUnknown ? [{ label: 'CI unknown', className: 'st-ci-unknown', title: 'The forge did not report CI for this PR' }] : []),
+    ...(c.reviewing ? [{ label: 'Reviewing', className: 'st-reviewing', title: 'Agents review its pull request' }] : []),
+    ...(c.ciUnknown ? [{ label: 'CI unknown', className: 'st-ci-unknown', title: 'Strand could not read CI for this PR' }] : []),
     ...newsLabels(c).map((label) => ({ label, className: label === CI_FAILED ? 'st-ci-failed' : 'st-comments', title: newsNote(c)! })),
   ];
 }

@@ -72,7 +72,7 @@ test('closing an epic with open beads names them, sub-epics too, and leaves them
   assert.deepEqual([(await bead(a)).status, (await bead(a)).parent, (await bead(sub)).status], ['open', e, 'open']);
   assert.equal(readBinding(dir, 's-close').bead, undefined);
 
-  await assert.rejects(closeContainer(ctx, e, { live: OFF }), { code: 'refused', message: 'Already closed.' });
+  await assert.rejects(closeContainer(ctx, e, { live: OFF }), { code: 'refused', message: 'It is closed already.' });
   await reopenBead(ctx, e);
   assert.equal((await bead(e)).status, 'open');
 });
@@ -95,7 +95,7 @@ test('closing an epic that is blocked says by what, and closes only after a yes'
   await closeContainer(ctx, done, { live: OFF });
   const plan = await asks(closeContainer(ctx, e, { live: OFF }));
   assert.deepEqual([plan.beads, plan.blockers.map((b) => b.id).sort()], [[], [open, soft].sort()]);
-  assert.match(containerQuestion(plan).text, new RegExp(`It is still blocked by 2 open beads: .*${open} Must be first`));
+  assert.match(containerQuestion(plan).text, new RegExp(`It still waits for 2 open beads: .*${open} Must be first`));
   assert.equal((await bead(e)).status, 'open');
   await closeContainer(ctx, soft, { live: OFF });
   const again = await asks(closeContainer(ctx, e, { token: plan.token, live: OFF }));
@@ -108,7 +108,7 @@ test('a parent is open and no milestone, for a bead of any type; an old one does
   const [e, shut, m] = [await make('epic', 'Open parent'), await make('epic', 'Shut parent'), await make('milestone', 'No parent')];
   const t = await make('task', 'Has a parent', { parent: shut });
   await closeContainer(ctx, shut, { token: (await asks(closeContainer(ctx, shut, { live: OFF }))).token, live: OFF });
-  for (const [parent, message] of [[shut, `epic ${shut} is closed`], [m, `${m} is a milestone, not an epic`], ['t-nope', 'bead t-nope not found']] as const) {
+  for (const [parent, message] of [[shut, `Epic ${shut} is closed. Reopen it, or choose another.`], [m, `${m} is a milestone. Choose an epic.`], ['t-nope', 'Bead t-nope was not found. It may be deleted, or the id is wrong.']] as const) {
     await assert.rejects(make('task', 'New one', { parent }), { message });
     await assert.rejects(edit(await make('bug', `Moves to ${parent}`, { parent: e }), { parent }), { message });
   }
@@ -133,7 +133,7 @@ test('an epic with children, open or closed, is not deleted, and its children st
   const a = await make('task', 'Child', { parent: e });
   const sub = await make('epic', 'Sub', { parent: e });
   await beads.close(a, 'done');
-  await assert.rejects(deleteContainer(ctx, e, { live: OFF }), { code: 'refused', message: 'Has 2 child beads. Move them to another epic or take them out first, closed ones too.' });
+  await assert.rejects(deleteContainer(ctx, e, { live: OFF }), { code: 'refused', message: '2 beads are under it. Move them to another epic first, closed ones too.' });
   await placeBeads(ctx, 'epic', { ids: [a], into: other, from: { [a]: e } });
   await assert.rejects(deleteContainer(ctx, e, { live: OFF }), { code: 'refused' });
   await placeBeads(ctx, 'epic', { ids: [sub], into: null, from: { [sub]: e } });
@@ -243,14 +243,14 @@ test('an epic goes under no bead below it, and a closed epic takes no beads', { 
   const mid = await make('epic', 'Mid', { parent: top });
   const low = await make('epic', 'Low', { parent: mid });
   const m = await make('milestone', 'No epic');
-  await assert.rejects(placeBeads(ctx, 'epic', { ids: [top], into: low }), { message: `${low} is under ${top}, so it cannot be its parent` });
-  await assert.rejects(placeBeads(ctx, 'epic', { ids: [top], into: top }), { message: 'a bead cannot be its own parent' });
-  await assert.rejects(placeBeads(ctx, 'epic', { ids: [m], into: top }), { message: 'a milestone cannot be put in an epic' });
-  await assert.rejects(edit(top, { parent: low }), { message: `${low} is under ${top}, so it cannot be its parent` });
-  await assert.rejects(edit(top, { parent: m }), { message: `${m} is a milestone, not an epic` });
+  await assert.rejects(placeBeads(ctx, 'epic', { ids: [top], into: low }), { message: `${low} is under ${top}, so it cannot be its parent.` });
+  await assert.rejects(placeBeads(ctx, 'epic', { ids: [top], into: top }), { message: 'A bead cannot be its own parent.' });
+  await assert.rejects(placeBeads(ctx, 'epic', { ids: [m], into: top }), { message: 'A milestone cannot be in an epic.' });
+  await assert.rejects(edit(top, { parent: low }), { message: `${low} is under ${top}, so it cannot be its parent.` });
+  await assert.rejects(edit(top, { parent: m }), { message: `${m} is a milestone. Choose an epic.` });
   assert.deepEqual((await edit(mid, { parent: '' })).changed, ['parent']);
   await closeContainer(ctx, mid, { token: (await asks(closeContainer(ctx, mid, { live: OFF }))).token, live: OFF });
-  await assert.rejects(placeBeads(ctx, 'epic', { ids: [top], into: mid }), { message: `epic ${mid} is closed` });
+  await assert.rejects(placeBeads(ctx, 'epic', { ids: [top], into: mid }), { message: `Epic ${mid} is closed. Reopen it, or choose another.` });
   assert.equal((await bead(top)).parent, undefined);
 });
 
@@ -266,11 +266,11 @@ test('an edit takes the fields of its kind, checks them, and is refused when the
   assert.equal((await beads.show(m)).due_at ?? undefined, undefined);
   for (const [id, bad, msg] of [
     [m, { due: 'soon' }, /due date/],
-    [m, { parent: e }, /a milestone has no parent epic/],
-    [m, { milestone: m }, /cannot be put in a milestone/],
-    [m, { type: 'task' }, /its type cannot change/],
-    [e, { type: 'milestone' }, /its type cannot change/],
-    [e, { due: '2027-01-15' }, /only a milestone has a due date/],
+    [m, { parent: e }, /A milestone cannot be in an epic/],
+    [m, { milestone: m }, /cannot be in a milestone/],
+    [m, { type: 'task' }, / and cannot change to /],
+    [e, { type: 'milestone' }, / and cannot change to /],
+    [e, { due: '2027-01-15' }, /Only a milestone has a due date\./],
   ] as const) await assert.rejects(edit(id, bad), msg);
 
   // The milestone label and the due date do not move bd's own time stamp, so the version covers them.

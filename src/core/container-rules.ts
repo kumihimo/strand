@@ -39,7 +39,7 @@ export function containerQuestion(p: ContainerPlan, again = false): ContainerQue
   if (p.action === 'close') {
     if (n) text.push(`${count(n, 'bead')} in it ${n === 1 ? 'is' : 'are'} still open. Closing it does not close or change ${n === 1 ? 'that bead' : 'them'}.`);
     const b = p.blockers.length;
-    if (b) text.push(`It is still blocked by ${count(b, 'open bead')}: ${p.blockers.slice(0, NAMED_MAX).map((x) => `${x.id} ${x.title}`).join(', ')}${b > NAMED_MAX ? ` and ${b - NAMED_MAX} more` : ''}.`);
+    if (b) text.push(`It still waits for ${count(b, 'open bead')}: ${p.blockers.slice(0, NAMED_MAX).map((x) => `${x.id} ${x.title}`).join(', ')}${b > NAMED_MAX ? ` and ${b - NAMED_MAX} more` : ''}.`);
   } else {
     if (n) text.push(`${count(n, 'bead')} will be in no milestone. ${n === 1 ? 'It is' : 'They are'} not deleted.`);
     text.push('This cannot be undone.');

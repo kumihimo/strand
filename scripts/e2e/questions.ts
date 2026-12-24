@@ -284,7 +284,7 @@ async function main(): Promise<void> {
       await page.getByRole('dialog').waitFor({ state: 'detached' });
       await page.getByRole('tab', { name: 'Criteria' }).click();
       await button('Request changes').click();
-      await back('Request changes', page.getByLabel('Change request note'), 'Split it');
+      await back('Request changes', page.getByLabel('What should change'), 'Split it');
       await button('Edit').click();
       const title = page.locator('#eb-title');
       const was = await title.inputValue();
@@ -591,11 +591,11 @@ async function main(): Promise<void> {
       await start(build);
       await page.evaluate(() => void dispatchEvent(new Event('strand:changed')));
       await page.getByRole('button', { name: 'Sessions (1)' }).click();
-      const end = page.getByRole('menuitem', { name: 'End host' });
+      const end = page.getByRole('menuitem', { name: 'End session host' });
       await end.click();
       await asked('End 1 session?', 'Cancel');
       await start(verify);
-      await button('End host').click();
+      await button('End session host').click();
       await question.getByText('End 2 sessions?').waitFor({ timeout: 5_000 });
       await asked('End 2 sessions?', 'Cancel');
       await page.keyboard.press('Enter');

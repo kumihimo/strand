@@ -86,7 +86,7 @@ test('in_progress beads with no branch, no tick and no approval are listed as st
   ]);
   const p = planMigration(s, none);
   assert.deepEqual(p.staysInSpecify, ['sub-a']);
-  assert.match(formatPlan(p, s), /^in_progress, stays in Specify: approve it or claim it again \(1\)\n {2}sub-a {2}title sub-a$/m);
+  assert.match(formatPlan(p, s), /^In progress, stays in Specify: approve it or claim it again \(1\)\n {2}sub-a {2}title sub-a$/m);
 });
 
 test('old bindings: unknown beads are skipped, none and epic are kept', () => {
@@ -111,11 +111,11 @@ test('formatPlan groups by rule and ends with the dry-run line', () => {
   const s = snap([bead('sub-a', { labels: ['in-review'] })]);
   const plan: MigrationPlan = { ...planMigration(s, none), addRepo: [{ id: 'sub-a', repo: 'r1' }] };
   const out = formatPlan(plan, s);
-  assert.match(out, /^repo: labels to add \(1\)\n {2}sub-a {2}title sub-a {2}-> repo:r1$/m);
-  assert.match(out, /^needs a repo: label, assign by hand \(0\)$/m);
-  assert.match(out, /^in-review labels to remove \(1\)\n {2}sub-a {2}title sub-a {2}-> remove in-review$/m);
-  assert.match(out, /^plan-approved to write \(0\)$/m);
-  assert.match(out, /^session bindings to import \(0\)$/m);
+  assert.match(out, /^Labels repo: to add \(1\)\n {2}sub-a {2}title sub-a {2}-> repo:r1$/m);
+  assert.match(out, /^Needs a label repo:, assign by hand \(0\)$/m);
+  assert.match(out, /^Labels in-review to remove \(1\)\n {2}sub-a {2}title sub-a {2}-> remove in-review$/m);
+  assert.match(out, /^Approvals to write \(plan-approved\) \(0\)$/m);
+  assert.match(out, /^Session bindings to import \(0\)$/m);
   assert.ok(out.endsWith('Dry run. Nothing was changed. Rerun with --apply to make these changes.'));
 });
 
@@ -258,13 +258,13 @@ test('migrate without --apply prints the plan and makes no write', async () => {
   assert.ok(!existsSync(path.join(r.tracker, '.strand')));
   assert.equal(r.out[0], `Tracker: ${r.tracker} (3 beads)`);
   const text = r.out.join('\n');
-  assert.match(text, /repo: labels to add \(2\)/);
+  assert.match(text, /Labels repo: to add \(2\)/);
   assert.match(text, /sub-a {2}title sub-a {2}-> repo:orders-service/);
   assert.match(text, /sub-b {2}title sub-b {2}-> repo:other/);
-  assert.match(text, /needs a repo: label, assign by hand \(1\)/);
-  assert.match(text, /in-review labels to remove \(1\)/);
-  assert.match(text, /plan-approved to write \(1\)/);
-  assert.match(text, /session bindings to import \(2\)/);
+  assert.match(text, /Needs a label repo:, assign by hand \(1\)/);
+  assert.match(text, /Labels in-review to remove \(1\)/);
+  assert.match(text, /Approvals to write \(plan-approved\) \(1\)/);
+  assert.match(text, /Session bindings to import \(2\)/);
   assert.match(text, /With --apply, a safety export is written first to .*backups/);
   assert.ok(text.endsWith('Dry run. Nothing was changed. Rerun with --apply to make these changes.'));
 });
@@ -319,7 +319,7 @@ test('an export that throws stops everything with zero writes, and says so', asy
   assert.equal(await main(['--apply'], r.ctx), 1);
   assert.deepEqual(r.calls, ['export']);
   assert.ok(!existsSync(path.join(r.tracker, '.strand', 'bindings')));
-  assert.match(r.out.join('\n'), /^repo labels: 0 of 2 applied$/m);
+  assert.match(r.out.join('\n'), /^Repo labels: 0 of 2 applied$/m);
   assert.equal(r.errs.length, 1);
   assert.match(r.errs[0]!, /^Could not write a safety export to .*pre-migrate-\d{8}-\d{6}\.jsonl: disk full\. Nothing was changed\.$/);
 });
@@ -349,10 +349,10 @@ test('migrate --apply prints per-group counts on success', async () => {
   assert.equal(await main(['--apply'], r.ctx), 0);
   assert.equal(r.out[0], `Tracker: ${r.tracker} (3 beads)`);
   const text = r.out.join('\n');
-  assert.match(text, /^repo labels: 2 of 2 applied$/m);
-  assert.match(text, /^in-review removals: 1 of 1 applied$/m);
-  assert.match(text, /^plan-approved notes: 1 of 1 applied$/m);
-  assert.match(text, /^session bindings: 2 of 2 applied$/m);
+  assert.match(text, /^Repo labels: 2 of 2 applied$/m);
+  assert.match(text, /^Labels in-review to remove: 1 of 1 applied$/m);
+  assert.match(text, /^Approvals to write: 1 of 1 applied$/m);
+  assert.match(text, /^Session bindings: 2 of 2 applied$/m);
 });
 
 test('a bd error part way through --apply names what was and was not applied, and a rerun finishes', async () => {
@@ -361,19 +361,19 @@ test('a bd error part way through --apply names what was and was not applied, an
   r.failAddOn.call = 2;
   assert.equal(await main(['--apply'], r.ctx), 1);
   const text = r.out.join('\n');
-  assert.match(text, /^repo labels: 1 of 2 applied$/m);
-  assert.match(text, /^in-review removals: 0 of 1 applied$/m);
-  assert.match(text, /^plan-approved notes: 0 of 1 applied$/m);
-  assert.match(text, /^session bindings: 0 of 2 applied$/m);
+  assert.match(text, /^Repo labels: 1 of 2 applied$/m);
+  assert.match(text, /^Labels in-review to remove: 0 of 1 applied$/m);
+  assert.match(text, /^Approvals to write: 0 of 1 applied$/m);
+  assert.match(text, /^Session bindings: 0 of 2 applied$/m);
   assert.match(text, /^Safety export: /m);
-  assert.deepEqual(r.errs, ['Stopped: boom. Nothing was lost. Rerun strand migrate --apply to finish.']);
+  assert.deepEqual(r.errs, ['Stopped. Boom. Nothing was lost. Rerun strand migrate --apply to finish.']);
   assert.deepEqual(r.calls.filter((c) => c.startsWith('add ')), ['add sub-a repo:orders-service']);
 
   r.failAddOn.call = 0;
   r.out.length = 0;
   r.errs.length = 0;
   assert.equal(await main(['--apply'], r.ctx), 0);
-  assert.match(r.out.join('\n'), /^repo labels: 1 of 1 applied$/m);
+  assert.match(r.out.join('\n'), /^Repo labels: 1 of 1 applied$/m);
   assert.ok(r.calls.includes('add sub-b repo:other'));
   assert.equal(r.calls.filter((c) => c === 'add sub-a repo:orders-service').length, 1);
   assert.deepEqual(r.errs, []);
@@ -443,7 +443,7 @@ test('migrate --apply lists an imported session on its bead when its transcript 
   assert.ok(entries[0]!.endedAt, 'an imported session is not live');
   // s2 is bound to no bead; s3 has no transcript to resume.
   assert.deepEqual(readdirSync(path.join(r.tracker, '.strand', 'sessions')), ['s1.json']);
-  assert.match(r.out.join('\n'), /^sessions listed: 1 of 1 applied$/m);
+  assert.match(r.out.join('\n'), /^Sessions listed: 1 of 1 applied$/m);
 });
 
 test('a rerun lists sessions whose binding was imported before, and then has nothing left', async () => {
@@ -454,8 +454,8 @@ test('a rerun lists sessions whose binding was imported before, and then has not
   writeBinding(r.tracker, 's2', { none: true });
   assert.equal(await main([], r.ctx), 0);
   const dry = r.out.join('\n');
-  assert.match(dry, /^session bindings to import \(0\)$/m);
-  assert.match(dry, /^sessions to list on their bead \(1\)$/m);
+  assert.match(dry, /^Session bindings to import \(0\)$/m);
+  assert.match(dry, /^Sessions to list on their bead \(1\)$/m);
   assert.match(dry, /sub-b {2}title sub-b {2}-> session s1/);
   assert.ok(!existsSync(path.join(r.tracker, '.strand', 'sessions')));
 
@@ -466,7 +466,7 @@ test('a rerun lists sessions whose binding was imported before, and then has not
 
   r.out.length = 0;
   assert.equal(await main([], r.ctx), 0);
-  assert.match(r.out.join('\n'), /^sessions to list on their bead \(0\)$/m);
+  assert.match(r.out.join('\n'), /^Sessions to list on their bead \(0\)$/m);
 });
 
 test('migrate --apply leaves a session that is already in the index alone', async () => {

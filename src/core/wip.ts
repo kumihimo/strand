@@ -19,8 +19,8 @@ export function wipCounts(items: { stage: Stage; status: string }[]): WipCounts 
  */
 export function checkBuild(c: WipCounts, l: WipCounts, mode: WipMode): { ok: boolean; reason?: string } {
   let reason: string | undefined;
-  if (c.review >= l.review) reason = `Review is at its WIP limit (${c.review}/${l.review})`;
-  else if (c.build >= l.build) reason = `Build is at its WIP limit (${c.build}/${l.build})`;
+  if (c.review >= l.review) reason = `Review is at its WIP limit (${c.review}/${l.review}).`;
+  else if (c.build >= l.build) reason = `Build is at its WIP limit (${c.build}/${l.build}).`;
   if (reason === undefined) return { ok: true };
   return { ok: mode !== 'refuse', reason };
 }

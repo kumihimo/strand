@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { sentence } from './names.ts';
 
 const SERVICE = 'strand';
 /** The keychain service before the rename to Strand (ADR 0021): read when `strand` has no entry. */
@@ -28,7 +29,7 @@ export function osKeyring(load: () => Binding = loadBinding): Keyring {
         binding = load();
       } catch (e) {
         throw new Error(
-          `The OS keychain could not load: ${e instanceof Error ? e.message : String(e)}. ` +
+          `The keychain of this computer cannot be used. ${sentence(e instanceof Error ? e.message : String(e))} ` +
             'On Windows, install the Microsoft Visual C++ 2015-2022 x64 Redistributable (the Strand installer offers it).',
           { cause: e },
         );

@@ -58,9 +58,11 @@ export async function collectBrief(ctx: Pick<Ctx, 'beads' | 'config'>): Promise<
   return { waiting, ready, blocked, wip, sessions };
 }
 
+const ACTION_NAMES = { 'approve spec': 'Approve spec', review: 'Review' } as const;
+
 function section(ctx: Ctx, title: string, lines: string[]): void {
   ctx.out(title);
-  for (const l of lines.length ? lines : ['(none)']) ctx.out(`  ${l}`);
+  for (const l of lines.length ? lines : ['None']) ctx.out(`  ${l}`);
   ctx.out('');
 }
 
@@ -72,7 +74,7 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
     ctx.out(JSON.stringify(b));
     return 0;
   }
-  section(ctx, 'Waiting on you', b.waiting.map((w) => `${w.id}  ${w.action}  ${w.title}`));
+  section(ctx, 'Needs you', b.waiting.map((w) => `${w.id}  ${ACTION_NAMES[w.action]}  ${w.title}`));
   section(ctx, 'Ready', b.ready.map((r) => `${r.id}  P${r.priority}  ${r.title}`));
   section(ctx, 'Blocked', b.blocked.map((x) => `${x.id}  ${x.title}${x.blockers.length ? `  (by ${x.blockers.join(', ')})` : ''}`));
   section(ctx, 'WIP', [

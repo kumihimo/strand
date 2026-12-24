@@ -76,16 +76,16 @@ test('AT-9 an unknown id is 404 and a bead not in Backlog is 409, and nothing is
   const s = await setup();
   let r = await s.send('POST', '/api/queue', { ids: ['t-1', 'nope'] });
   assert.equal(r.statusCode, 404);
-  assert.match(r.json().error, /nope not found/);
+  assert.match(r.json().error, /nope was not found/);
   r = await s.send('POST', '/api/queue', { ids: ['t-1', 't-wip'] });
   assert.equal(r.statusCode, 409);
-  assert.match(r.json().error, /t-wip is not in Backlog/);
+  assert.match(r.json().error, /t-wip is not in Backlog, so it cannot be queued\./);
   assert.deepEqual(s.queue.ids(), []);
   // A PUT may only reorder or drop queued ids: anything else is a stale client.
   await s.send('POST', '/api/queue', { ids: ['t-1'] });
   r = await s.send('PUT', '/api/queue', { ids: ['t-1', 't-2'] });
   assert.equal(r.statusCode, 409);
-  assert.match(r.json().error, /not queued: t-2/);
+  assert.match(r.json().error, /t-2 is not in the queue any more/);
   r = await s.send('DELETE', '/api/queue/--help');
   assert.equal(r.statusCode, 404);
 });
@@ -124,7 +124,7 @@ test('a Beads outage is 503', async () => {
   const s = await setup({ beadsDown: true });
   const r = await s.send('POST', '/api/queue', { ids: ['t-1'] });
   assert.equal(r.statusCode, 503);
-  assert.match(r.json().error, /Beads unavailable/);
+  assert.match(r.json().error, /^Beads had a problem\. Try again\./);
 });
 
 test('when a session in the host ends, the cockpit work queue ticks within 1 s', async (t) => {

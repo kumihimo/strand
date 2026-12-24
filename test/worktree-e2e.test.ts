@@ -142,17 +142,17 @@ test('AC2 the merge closes the bead, and strand archive removes the worktree onc
   git(w.repo, 'fetch', '-q', w.origin, '+refs/heads/*:refs/remotes/origin/*');
   const start = await hook('session-start', { source: 'resume' });
   assert.match(start.systemMessage, new RegExp(`Closed bead ${id}: acme/app#9 merged`));
-  assert.match(await strand('archive'), new RegExp(`kept worktree .*: session ${sid.slice(0, 8)} is live`));
+  assert.match(await strand('archive'), new RegExp(`Kept worktree .*: session ${sid.slice(0, 8)} is live`));
   // /clear in the merged worktree: the next session has no bead, and its start runs the archive under it.
   await hook('stop-entry', {});
   await hook('session-end', { reason: 'clear' });
-  assert.match(await strand('archive'), /kept worktree .* is live/);
+  assert.match(await strand('archive'), /Kept worktree .* is live/);
   const next = '22222222-2222-4222-8222-222222222222';
   await hook('session-start', { source: 'clear', session_id: next });
   assert.equal(sessionsFor(w.tracker, id).some((e) => e.sessionId === next), false, 'it is in no index');
   // The session before the /clear counts for a minute more. That minute is over: the new one alone holds the folder.
   utimesSync(join(w.tracker, '.strand', 'worktrees', `${sid}@${id}`), 0, 0);
-  assert.match(await strand('archive'), /kept worktree .*: session 22222222 is live/);
+  assert.match(await strand('archive'), /Kept worktree .*: session 22222222 is live/);
   await hook('session-end', { reason: 'exit', session_id: next });
   // The archive the hook started may get there first.
   await strand('archive');

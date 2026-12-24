@@ -26,16 +26,16 @@ test('AT-2 move and remove edit the order', () => {
   assert.deepEqual(move(q, 'A', 99), ['B', 'C', 'A']);
   assert.deepEqual(move(q, 'Z', 0), ['A', 'B', 'C']);
   assert.deepEqual(remove(q, 'Z'), ['A', 'B', 'C']);
-  assert.throws(() => move(q, 'A', -1), /index/);
-  assert.throws(() => move(q, 'A', 1.5), /index/);
+  assert.throws(() => move(q, 'A', -1), /whole number/);
+  assert.throws(() => move(q, 'A', 1.5), /whole number/);
 });
 
 test('reorder takes an order of some or all of the queued ids, and nothing else', () => {
   const q = ['A', 'B', 'C'];
   assert.deepEqual(reorder(q, ['C', 'A']), ['C', 'A']);
   assert.deepEqual(reorder(q, []), []);
-  assert.throws(() => reorder(q, ['A', 'A']), /more than once/);
-  assert.throws(() => reorder(q, ['A', 'Z']), /not queued: Z/);
+  assert.throws(() => reorder(q, ['A', 'A']), /in the list twice/);
+  assert.throws(() => reorder(q, ['A', 'Z']), /Z is not in the queue any more/);
 });
 
 test('prune keeps the ids that pass, in order', () => {

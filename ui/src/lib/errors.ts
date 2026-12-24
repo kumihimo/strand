@@ -1,3 +1,4 @@
+import { sentence } from '../../../src/core/names.ts';
 export class ApiError extends Error {
   status: number;
   /** Per-field messages from a refused form (the Settings PUT), when the server sent them. */
@@ -10,12 +11,12 @@ export class ApiError extends Error {
   }
 }
 
-export const SESSION_EXPIRED = 'Session expired: quit and reopen the Strand app';
+export const SESSION_EXPIRED = 'Strand no longer knows this window. Quit and reopen Strand.';
 
 /** Map a failed HTTP response (or network failure, status 0) to an ApiError. */
 export function errorFromResponse(status: number, bodyText: string): ApiError {
   if (status === 401) return new ApiError(401, SESSION_EXPIRED);
-  if (status === 0) return new ApiError(0, `Cannot reach the cockpit server: ${bodyText}`);
+  if (status === 0) return new ApiError(0, `Strand does not answer. Quit and reopen it. ${sentence(bodyText)}`);
   let err: unknown;
   let rawFields: unknown;
   try {
@@ -30,7 +31,7 @@ export function errorFromResponse(status: number, bodyText: string): ApiError {
     fields = {};
     for (const [k, v] of Object.entries(rawFields)) if (typeof v === 'string') fields[k] = v;
   }
-  return new ApiError(status, typeof err === 'string' && err ? err : `request failed (${status})`, fields);
+  return new ApiError(status, typeof err === 'string' && err ? err : `Something went wrong in Strand (${status}). Try again.`, fields);
 }
 
 /** The message to show for a failed call. */

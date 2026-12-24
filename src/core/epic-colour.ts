@@ -27,10 +27,10 @@ export function colourEdit(labels: readonly string[], colour: EpicColour | ''): 
 }
 
 /** What is wrong with a colour in a form, if anything. Empty is automatic. */
-export const colourProblem = (v: unknown): string | undefined => (v === undefined || v === '' || isEpicColour(v) ? undefined : `unknown colour ${String(v)}`);
+export const colourProblem = (v: unknown): string | undefined => (v === undefined || v === '' || isEpicColour(v) ? undefined : `${String(v)} is not a colour of an epic. Choose one of ${EPIC_COLOURS.join(', ')}.`);
 
 /** Why a bead of this type cannot have a colour. */
-export const ONLY_EPIC = 'only an epic has a colour';
+export const ONLY_EPIC = 'Only an epic has a colour.';
 
 /** A colour in the words of the forms: `Red`, or `Automatic` for an empty one. */
 export const colourName = (c: string): string => (c ? c[0]!.toUpperCase() + c.slice(1) : 'Automatic');

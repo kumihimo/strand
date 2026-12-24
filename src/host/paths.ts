@@ -79,11 +79,11 @@ export function ensurePrivateDir(dir: string, o: { uid?: number } = {}): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (process.platform === 'win32') return;
   const st = lstatSync(dir);
-  if (st.isSymbolicLink()) throw new Error(`${dir} must be a folder, not a symbolic link`);
-  if (!st.isDirectory()) throw new Error(`${dir} must be a folder`);
+  if (st.isSymbolicLink()) throw new Error(`${dir} is a symbolic link. It must be a folder.`);
+  if (!st.isDirectory()) throw new Error(`${dir} is no folder. It must be one.`);
   const uid = o.uid ?? process.getuid!();
-  if (st.uid !== uid) throw new Error(`${dir} must be owned by you (uid ${uid}), but its owner is uid ${st.uid}`);
+  if (st.uid !== uid) throw new Error(`${dir} belongs to another user (uid ${st.uid}). It must be yours (uid ${uid}).`);
   if (st.mode & 0o077) {
-    throw new Error(`${dir} must be private to you (mode 0700), but its mode is ${(st.mode & 0o777).toString(8)}`);
+    throw new Error(`${dir} can be read by others (mode ${(st.mode & 0o777).toString(8)}). Run chmod 700 on it.`);
   }
 }

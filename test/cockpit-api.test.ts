@@ -31,12 +31,12 @@ const fake = (over: Partial<Record<keyof CockpitModel, unknown>> = {}) =>
   ({
     board: async () => board,
     detail: async (id: string) => {
-      if (id === 'nope') throw Object.assign(new Error('bead nope not found'), { code: 'NOT_FOUND' });
+      if (id === 'nope') throw Object.assign(new Error('Bead nope was not found. It may be deleted, or the id is wrong.'), { code: 'NOT_FOUND' });
       return { id, title: 'T' };
     },
     epics: async () => [{ id: 'e-1' }],
     epicTree: async (id: string) => {
-      if (id === 'nope') throw Object.assign(new Error('bead nope not found'), { code: 'NOT_FOUND' });
+      if (id === 'nope') throw Object.assign(new Error('Bead nope was not found. It may be deleted, or the id is wrong.'), { code: 'NOT_FOUND' });
       return { id, nodes: [], links: [], lost: 0, gates: 0 };
     },
     milestones: async () => [{ id: 'm-1' }],
@@ -88,7 +88,7 @@ test('unknown bead is 404', async () => {
   const s = await app(fake());
   const r = await s.inject({ url: '/api/beads/nope', headers: H });
   assert.equal(r.statusCode, 404);
-  assert.deepEqual(r.json(), { error: 'bead nope not found' });
+  assert.deepEqual(r.json(), { error: 'Bead nope was not found. It may be deleted, or the id is wrong.' });
   await s.close();
 });
 
@@ -97,7 +97,7 @@ test('Beads unavailable is 503 with its message; anything else is 500 and logged
   const s = await app(
     fake({
       board: async () => {
-        throw new Error('Beads unavailable: x');
+        throw new Error('Beads had a problem. Try again. x');
       },
       epics: async () => {
         throw new Error('secret detail');
@@ -107,10 +107,10 @@ test('Beads unavailable is 503 with its message; anything else is 500 and logged
   );
   const a = await s.inject({ url: '/api/board', headers: H });
   assert.equal(a.statusCode, 503);
-  assert.deepEqual(a.json(), { error: 'Beads unavailable: x' });
+  assert.deepEqual(a.json(), { error: 'Beads had a problem. Try again. x' });
   const b = await s.inject({ url: '/api/epics', headers: H });
   assert.equal(b.statusCode, 500);
-  assert.deepEqual(b.json(), { error: 'internal error' });
+  assert.deepEqual(b.json(), { error: 'Something went wrong in Strand. Try again, or restart Strand.' });
   assert.ok(errs.some((e) => e === 'cockpit: GET /api/epics failed: secret detail'));
   await s.close();
 });
@@ -143,7 +143,7 @@ test('malformed bead ids are 404 without reaching the model or being echoed', as
   for (const id of ['--help', 'a%2Fb', '%00', 'x'.repeat(200)]) {
     const r = await s.inject({ url: `/api/beads/${id}`, headers: H });
     assert.equal(r.statusCode, 404, id);
-    assert.deepEqual(r.json(), { error: 'bead not found' });
+    assert.deepEqual(r.json(), { error: 'No bead has this id.' });
   }
   assert.deepEqual(seen, []);
   await s.close();
@@ -158,7 +158,7 @@ test('no-store is on every /api response: 401, 403, 404, 500, 503', async () => 
   const s = await app(
     fake({
       board: async () => {
-        throw new Error('Beads unavailable: x');
+        throw new Error('Beads had a problem. Try again. x');
       },
       epics: async () => {
         throw new Error('boom');
@@ -198,7 +198,7 @@ test('a non-Fastify error carrying statusCode 404 is still a 500 with no leak', 
   });
   const r = await s.inject({ url: '/api/leak', headers: H });
   assert.equal(r.statusCode, 500);
-  assert.deepEqual(r.json(), { error: 'internal error' });
+  assert.deepEqual(r.json(), { error: 'Something went wrong in Strand. Try again, or restart Strand.' });
   assert.ok(!r.body.includes('secret'));
   assert.equal(errs.length, 1);
   await s.close();
@@ -290,7 +290,7 @@ test('every bead action route is 404 for a malformed or unknown id, and runs no 
     for (const [method, tail, body] of routes) {
       const r = await x.call(method, `/api/beads/${id}${tail}`, body);
       assert.equal(r.statusCode, 404, `${method} ${id}${tail}`);
-      assert.ok(/not found/.test(r.json().error), `${method} ${id}${tail}`);
+      assert.ok(/was not found|No bead has this id/.test(r.json().error), `${method} ${id}${tail}`);
     }
   }
   assert.deepEqual(x.writes, []);
@@ -316,20 +316,20 @@ test('links, close and reopen routes map the core answers to 200, 400 and 409', 
   assert.deepEqual([add.statusCode, add.json()], [200, { ok: true }]);
   assert.deepEqual(x.writes, ['dep t-2 t-1']);
   const self = await x.call('POST', '/api/beads/t-1/links', { action: 'add', kind: 'blocks', target: 't-1' });
-  assert.deepEqual([self.statusCode, self.json()], [400, { error: 'a bead cannot link to itself' }]);
+  assert.deepEqual([self.statusCode, self.json()], [400, { error: 'A bead cannot link to itself.' }]);
   const missing = await x.call('POST', '/api/beads/t-1/links', { action: 'remove', kind: 'related', target: 't-2' });
-  assert.deepEqual([missing.statusCode, missing.json()], [409, { error: 'No such link.' }]);
+  assert.deepEqual([missing.statusCode, missing.json()], [409, { error: 'This link is gone already.' }]);
   const blank = await x.call('POST', '/api/beads/t-1/close', { reason: '' });
   assert.equal(blank.statusCode, 400);
   const branch = await x.call('POST', '/api/beads/t-br/close', { reason: 'dupe' });
-  assert.deepEqual([branch.statusCode, branch.json()], [409, { error: 'Has a branch.' }]);
+  assert.deepEqual([branch.statusCode, branch.json()], [409, { error: 'It has a branch. It closes when its PR merges.' }]);
   const closed = await x.call('POST', '/api/beads/t-1/close', { reason: 'dupe' });
   assert.deepEqual([closed.statusCode, closed.json()], [200, { closed: true }]);
   assert.deepEqual(readQueue(x.file), [], 'closed: off the queue');
   const reopened = await x.call('POST', '/api/beads/t-cl/reopen', {});
   assert.deepEqual([reopened.statusCode, reopened.json()], [200, { status: 'open' }]);
   const notClosed = await x.call('POST', '/api/beads/t-2/reopen', {});
-  assert.deepEqual([notClosed.statusCode, notClosed.json()], [409, { error: 'Not closed.' }]);
+  assert.deepEqual([notClosed.statusCode, notClosed.json()], [409, { error: 'It is not closed.' }]);
   assert.deepEqual(x.writes, ['dep t-2 t-1', "close t-1 won't do: dupe", 'reopen t-cl']);
   await x.s.close();
 });
@@ -388,7 +388,7 @@ test('an epic or a milestone goes only through its own routes, which refuse a li
   assert.equal((await x.call('DELETE', '/api/beads/t-e')).statusCode, 409);
   assert.equal((await x.call('POST', '/api/beads/t-m/close', { reason: 'dupe' })).statusCode, 409);
   const kids = await x.call('POST', '/api/containers/t-e/delete', {});
-  assert.deepEqual([kids.statusCode, kids.json().error], [409, 'Has 1 child bead. Move them to another epic or take them out first, closed ones too.']);
+  assert.deepEqual([kids.statusCode, kids.json().error], [409, '1 bead is under it. Move it to another epic first.']);
   for (const id of ['--help', 't-nope']) assert.equal((await x.call('POST', `/api/containers/${id}/delete`, {})).statusCode, 404);
   assert.equal((await x.call('POST', '/api/containers/t-1/close', {})).statusCode, 400);
   const ask = await x.call('POST', '/api/containers/t-m/delete', {});

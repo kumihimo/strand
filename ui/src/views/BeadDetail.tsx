@@ -68,6 +68,7 @@ import { useApi } from '../useApi.ts';
 import { useStoredSort } from '../useStoredView.ts';
 import { useOnChanged } from '../changes.ts';
 import { usePoll } from '../usePoll.ts';
+import { formatName, modeName, typeName } from '../../../src/core/names.ts';
 
 // xterm is about 340 KB: it loads when the first terminal is shown, not with the board.
 const TerminalPane = lazy(() => import('../components/TerminalPane.tsx').then((m) => ({ default: m.TerminalPane })));
@@ -201,7 +202,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
         <div className="flex items-center justify-center">
           {failed === id ? (
             <Notice kind="error" className="w-auto" action={<Button type="button" variant="outline" size="xs" onClick={(e) => (keepFocus(e.currentTarget, () => section.current), reload())}>Retry</Button>}>
-              Could not load {id}.
+              {id} could not be read. It may be deleted.
             </Notice>
           ) : (
             <Loading>Loading {id}…</Loading>
@@ -219,7 +220,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
           <CopyId key={id} id={id} />
           {termOpen && <SessionLight state="terminal" label="Terminal open" />}
           <span className="pbtitle text-xs font-medium" title={data.title}>{data.title}</span>
-          <Pill>stage: {stageLabel(data.stage)}</Pill>
+          <Pill>{stageLabel(data.stage)}</Pill>
         </div>
         <div className="pbtools ml-auto">
           {data.pr && <PrButton pr={data.pr} label="Open PR" onError={onError} />}
@@ -230,7 +231,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
           )}
           {/* Hide details gives the session the width. This gives the drawer the height. */}
           {!drawers.panel && (
-            <Hint text={drawers.wide ? 'Give this drawer the height it had' : 'Make this drawer as tall as it can be'}>
+            <Hint text={drawers.wide ? 'Back to the height it had' : 'As tall as it can be'}>
               <Button type="button" variant="outline" size="xs" aria-pressed={drawers.wide} onClick={() => toggleDrawer('wide')}>
                 {drawers.wide ? 'Shrink' : 'Expand'}
               </Button>
@@ -258,13 +259,13 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
             <CopyId key={id} id={id} variant="outline" className="h-5 rounded-4xl px-2" />
             <PriorityPill priority={data.priority} />
             <StatusPill card={data} />
-            {data.needsYou && <Pill variant="warning-solid" className="font-semibold" title="Claude is waiting for you">needs you</Pill>}
-            <Pill>stage: {stageLabel(data.stage)}</Pill>
+            {data.needsYou && <Pill variant="warning-solid" className="font-semibold" title="Claude needs you">Needs you</Pill>}
+            <Pill>{stageLabel(data.stage)}</Pill>
             <ExtraPills card={data} />
-            <Pill>{data.type}</Pill>
+            <Pill>{typeName(data.type)}</Pill>
             {data.branch && <Pill className="font-mono" title="Branch">⎇ {data.branch}</Pill>}
             {data.due && <Pill>{dueText(data)!.text}</Pill>}
-            {data.repo && <Pill className="font-mono" title="Primary repo">repo: {data.repo}</Pill>}
+            {data.repo && <Pill className="font-mono" title="Primary repo">{data.repo}</Pill>}
             {data.milestone && (
               <BeadHover id={data.milestone} named>
                 <a href={milestoneHref(route, data.milestone)} className="no-underline">
@@ -277,7 +278,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
             {data.context.map((c) => (
               <Pill key={c} className="border-dashed font-mono" title="Context folder">+ {c}</Pill>
             ))}
-            {data.live && <SessionLight state="working" label="Claude Code session live" />}
+            {data.live && <SessionLight state="working" label="Session live" />}
           </div>
         </div>
         {data.news && <Notice kind="warning" className="mx-3.5 w-auto">{newsNote(data)}</Notice>}
@@ -336,7 +337,7 @@ export function BeadDetail({ id, cards, terminals, onTerminalStarted, drawers, o
 }
 
 const preBox = 'm-0 whitespace-pre-wrap rounded-lg border bg-muted px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere]';
-const sectionHead = 'mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
+const sectionHead = 'mb-1.5 text-xs font-semibold text-muted-foreground';
 const actions = 'flex flex-wrap items-center gap-2 py-2';
 
 /**
@@ -361,7 +362,7 @@ function Clamped({ text, lines, pre }: { text: string; lines: number; pre?: bool
 }
 
 const CRIT_MARK = { verified: '✓', unverified: '!', open: '○' } as const;
-const CRIT_LABEL = { verified: 'verified', unverified: 'ticked, no evidence', open: 'open' } as const;
+const CRIT_LABEL = { verified: 'Verified', unverified: 'Ticked, no evidence', open: 'Open' } as const;
 
 /**
  * The Story, Criteria and Spec tabs: the bead's text, Edit (in the tab row) and, on Criteria, Approve spec and Request
@@ -392,7 +393,7 @@ function BeadText({ d, tab, slot, onApproved, onError, onDirty }: { d: Detail; t
     setEditing(false);
     setWarn(o?.warn);
     setApproveError(o?.notApproved === undefined ? undefined : `Saved. Not approved: ${o.notApproved}`);
-    setSaved(o?.saved ? `Saved${o.changed.length ? `: ${changedText(o.changed)}` : ''}${o.approved ? '. Approved.' : ''}` : undefined);
+    setSaved(o?.saved ? `Saved${o.changed.length ? `: ${changedText(o.changed)}` : ''}.${o.approved ? ' Approved.' : ''}` : undefined);
     if (o?.saved) onApproved();
     requestAnimationFrame(() => editBtn.current?.focus());
   };
@@ -413,7 +414,7 @@ function BeadText({ d, tab, slot, onApproved, onError, onDirty }: { d: Detail; t
         },
         (e) => {
           if (e instanceof StaleBeadError) {
-            setApproveError(`${e.message} Not approved: check the newer spec, then approve again.`);
+            setApproveError(`${e.message} Not approved. Check the newer spec, then approve again.`);
             onApproved();
           } else if (e instanceof ApiError && e.status === 409) setApproveError(e.message);
           else onError(e);
@@ -448,12 +449,12 @@ function BeadText({ d, tab, slot, onApproved, onError, onDirty }: { d: Detail; t
           <div className="mb-2">
             <h4 className={sectionHead}>
               Criteria
-              {d.planApprovedAt && <span className="normal-case"> · plan approved {localMinute(d.planApprovedAt)}</span>}
+              {d.planApprovedAt && <span className="font-normal"> · Spec approved {localMinute(d.planApprovedAt)}</span>}
             </h4>
             {d.criteriaChanged && (
-              <Notice kind="warning">The criteria no longer match the approved baseline. Claude should show you the change and ask before going on.</Notice>
+              <Notice kind="warning">The criteria changed after you approved them. Claude asks you about the change.</Notice>
             )}
-            {rows.length === 0 && !prose && <Nothing>No acceptance criteria written yet.</Nothing>}
+            {rows.length === 0 && !prose && <Nothing>No criteria written yet.</Nothing>}
             {prose && <Clamped text={d.acceptance ?? ''} lines={DESIGN_LINES} pre />}
             {rows.length > 0 && !prose && (
               <ul>
@@ -507,7 +508,7 @@ function BeadText({ d, tab, slot, onApproved, onError, onDirty }: { d: Detail; t
             )}
             {warn && <Notice kind="warning">{warn}</Notice>}
             {approveError && <Notice kind="error">{approveError}</Notice>}
-            {sent && <Notice kind="done">Change request sent</Notice>}
+            {sent && <Notice kind="done">Change request sent.</Notice>}
             {asking && (
               <RequestChanges
                 id={d.id}
@@ -525,7 +526,7 @@ function BeadText({ d, tab, slot, onApproved, onError, onDirty }: { d: Detail; t
         )}
         {tab === 'spec' && (
           <div className="mb-2">
-            <h4 className={sectionHead}>Spec · {d.specFormat}</h4>
+            <h4 className={sectionHead}>Spec <span className="font-normal">· {formatName(d.specFormat)}</span></h4>
             {d.design?.trim() ? <Clamped text={d.design} lines={DESIGN_LINES} /> : <Nothing>No spec written yet.</Nothing>}
           </div>
         )}
@@ -552,7 +553,7 @@ function RequestChanges({ id, note, onNote, onDone, onCancel }: { id: string; no
   return (
     <form onSubmit={submit} onFocus={discard.onFocus} noValidate aria-busy={busy}>
       <Field>
-        <FieldLabel htmlFor={field}>Change request note</FieldLabel>
+        <FieldLabel htmlFor={field}>What should change</FieldLabel>
         <Textarea
           className="field-sizing-fixed resize-y"
           id={field}
@@ -560,14 +561,14 @@ function RequestChanges({ id, note, onNote, onDone, onCancel }: { id: string; no
           onChange={(e) => (onNote(e.target.value), setError(undefined))}
           rows={4}
           maxLength={NOTE_MAX}
-          placeholder="What should change in the spec or the criteria"
+          placeholder="In the spec, the story or the criteria"
           aria-invalid={!!error}
           autoFocus
         />
         {error && <FieldError>{error}</FieldError>}
       </Field>
       <div className={actions}>
-        <Button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Submit'}</Button>
+        <Button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Send'}</Button>
         <Button type="button" variant="outline" onClick={discard.leave} disabled={busy}>Cancel</Button>
       </div>
     </form>
@@ -579,7 +580,7 @@ function ActivityTab({ d, text, onText, onCommented }: { d: Detail; text: string
     <>
       <section className="mb-3" aria-label="Sessions">
         <h4 className={sectionHead}>Sessions</h4>
-        {d.sessions.length === 0 ? <Nothing>No sessions recorded.</Nothing> : <SessionTable sessions={d.sessions} />}
+        {d.sessions.length === 0 ? <Nothing>No sessions yet.</Nothing> : <SessionTable sessions={d.sessions} />}
       </section>
       <section aria-label="Comments">
         <h4 className={sectionHead}>Comments</h4>
@@ -780,7 +781,7 @@ function SessionPane({
               // A press on Session goes on into a live terminal. The arrow keys only show the tab.
               <TabsTrigger key={k} value={k} className={TAB} onClick={() => k === 'session' && buttons.stop && aside.current?.querySelector<HTMLElement>('.xterm textarea')?.focus()}>
                 {label}
-                {k === 'session' && d.needsYou && <Pill variant="warning-solid" className="font-semibold">needs you</Pill>}
+                {k === 'session' && d.needsYou && <Pill variant="warning-solid" className="font-semibold">Needs you</Pill>}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -788,7 +789,7 @@ function SessionPane({
         {/* Both stay mounted once shown: the terminal keeps its socket, screen and size behind the diff. */}
         <TabsContent value="session" forceMount tabIndex={-1} className="sessiontab">
           {(!known || buttons.fallback !== undefined) && <CopyCommand command={d.command} reason={known ? buttons.fallback : undefined} />}
-          {known && liveElsewhere(d, list.terminals, d.id) && <Notice>The tracker lists a live session for this bead that is not in this cockpit.</Notice>}
+          {known && liveElsewhere(d, list.terminals, d.id) && <Notice>A session of this bead runs outside this cockpit.</Notice>}
           {(d.stage === 'specify' || (known && available)) && (
             <div className={actions} data-actions>
               {buttons.specify && (
@@ -842,10 +843,10 @@ function SessionPane({
               )}
               {problem && <Notice kind="error">{problem}</Notice>}
               {mine.length > 1 && (
-                <ToggleGroup ref={tabs} type="single" variant="outline" size="sm" className="mb-2 flex-wrap" aria-label="Terminals of this bead" value={active?.id} onValueChange={(v) => v && setPicked(v)}>
+                <ToggleGroup ref={tabs} type="single" variant="outline" size="sm" className="mb-2 flex-wrap" aria-label="Sessions of this bead" value={active?.id} onValueChange={(v) => v && setPicked(v)}>
                   {mine.map((t) => (
                     <ToggleGroupItem key={t.id} value={t.id} className={CHOICE}>
-                      {t.mode} {timeOf(t.startedAt)}
+                      {modeName(t.mode)} {timeOf(t.startedAt)}
                       {t.exited ? ' (ended)' : ''}
                     </ToggleGroupItem>
                   ))}
@@ -865,7 +866,7 @@ function SessionPane({
                   </Suspense>
                 </TerminalBoundary>
               ) : (
-                <Nothing>No terminal open for this bead.</Nothing>
+                <Nothing>No session is open here.</Nothing>
               )}
             </>
           )}

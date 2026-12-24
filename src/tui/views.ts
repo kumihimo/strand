@@ -15,6 +15,8 @@ import { ACCEPTANCE_PLACEHOLDER, DESCRIPTION_PLACEHOLDER, NEEDS_PRIMARY, NO_PARE
 import { cursorOf, editLines, type Edit } from './edit.ts';
 import { BINDINGS, MIN_COLS, MIN_ROWS, TABS, VIEWS, addPicker, formFields, isText, picked, tooSmall, type FormField, type Overlay, type Picker, type State, type Tab, type View } from './state.ts';
 import { cleanLine, lineText, marked, pad, truncate, width, wrap, type Line, type Span, type Style } from './text.ts';
+import { formatName, typeName } from '../core/names.ts';
+import { sessionState } from '../../ui/src/lib/tables.ts';
 
 /** `cursor` is set while text is typed: the only time the cursor shows. */
 export type Frame = { lines: Line[]; cursor?: { row: number; col: number } };
@@ -79,7 +81,7 @@ const heading = (text: string, count?: string | number, note?: string): Row => (
 });
 const note = (text: string): Row => ({ lines: [[dim(`  ${text}`)]] });
 
-const PILL: Partial<Record<string, Style>> = { 'awaiting approval': 'warn', ready: 'good', blocked: 'bad' };
+const PILL: Partial<Record<string, Style>> = { 'Awaiting approval': 'warn', Ready: 'good', Blocked: 'bad' };
 
 type Item = { key: string; id: string; title: string; priority?: number; card?: BeadCard; right?: Line; under?: string; folds?: string; indent?: number };
 
@@ -123,8 +125,8 @@ function boardRows(s: State, d: D): Row[] {
     const limit = wip && board.wip.limits[wip];
     const full = wip && wipState(board.wip[wip], limit!) === 'full';
     const count = wip ? `${board.wip[wip]}/${limit}${full ? ' at the limit' : ''}` : hidden ? `${shown.length} of ${total}` : total;
-    out.push(heading(label, count, key === 'queued' ? 'starts by itself while the desktop app runs' : sub.replace('◆ ', '').replaceAll(' → ', ', ')));
-    if (shown.length === 0) out.push(note(total === 0 ? 'Empty' : key === 'done' && s.filter.hideClosed && !s.filter.text ? 'Closed beads are hidden. x shows them.' : 'No matches'));
+    out.push(heading(label, count, key === 'queued' ? 'Starts while the cockpit is open' : sub.replace('◆ ', '')));
+    if (shown.length === 0) out.push(note(total === 0 ? 'No beads.' : key === 'done' && s.filter.hideClosed && !s.filter.text ? 'Closed beads are hidden. x shows them.' : 'No bead matches.'));
     out.push(...shown.map((c) => item(s, cols, { key: c.id, id: c.id, title: c.title, priority: c.priority, card: c, under: pullOf(c, s.cols - 4) })));
   }
   return out;
@@ -146,7 +148,7 @@ function children(s: State, parent: string, cards: BeadCard[], cols: number): Ro
   return cards.map((c) => {
     const pill = statusPill(c);
     // "Done closed" says it twice.
-    const right: Line = c.stage === 'done' ? [dim('done')] : [dim(`${stageLabel(c.stage)} · `), [pill, PILL[pill] ?? 'dim']];
+    const right: Line = c.stage === 'done' ? [dim('Done')] : [dim(`${stageLabel(c.stage)} · `), [pill, PILL[pill] ?? 'dim']];
     return item(s, cols, { key: `${parent}/${c.id}`, id: c.id, title: c.title, priority: c.priority, card: c, right, folds: parent, indent: 2 });
   });
 }
@@ -162,9 +164,9 @@ function epicRows(s: State, d: D): Row[] {
     const n = Object.fromEntries(epicSegments(e).map((x) => [x.key, x.n]));
     const percent = percentText(epicProgress(e), epicEmptyText(e));
     const counts = e.total === 0 ? percent : `${percent} · ${n.closed ?? 0}/${e.total} closed · ${n.inProgress ?? 0} in progress · ${n.ready ?? 0} ready · ${n.blocked ?? 0} blocked${n.other ? ` · ${n.other} other` : ''}`;
-    const head: Row = { key: e.id, bead: e.id, folds: e.id, lines: [[' ', foldMark(s, e.id), [e.id, 'accent'], ` P${e.priority} `, [e.title, 'bold'], ...(e.status === 'closed' ? [dim('  closed')] : [])], ['   ', dim(counts)]] };
+    const head: Row = { key: e.id, bead: e.id, folds: e.id, lines: [[' ', foldMark(s, e.id), [e.id, 'accent'], ` P${e.priority} `, [e.title, 'bold'], ...(e.status === 'closed' ? [dim('  Closed')] : [])], ['   ', dim(counts)]] };
     if (e.total === 0 || s.folded.includes(e.id)) return [head];
-    return [head, ...(e.children.length ? children(s, e.id, e.children, cols) : [note('  All children are closed. x shows them.')])];
+    return [head, ...(e.children.length ? children(s, e.id, e.children, cols) : [note('  All beads in it are closed. x shows them.')])];
   });
 }
 
@@ -175,11 +177,11 @@ function milestoneRows(s: State, d: D): Row[] {
     const due = dueText(m);
     const percent = percentText(milestoneProgress(m));
     const counts = m.total === 0 ? percent : [percent, `${m.done}/${m.total} done`, ...STAGE_ORDER.filter((x) => x !== 'done' && m.counts[x] > 0).map((x) => `${stageLabel(x)} ${m.counts[x]}`)].join(' · ');
-    const status: Line = m.status === 'closed' ? [dim('  closed')] : due ? [[`  ${due.text}`, due.overdue ? 'bad' : 'dim']] : [dim('  no due date')];
+    const status: Line = m.status === 'closed' ? [dim('  Closed')] : due ? [[`  ${due.text}`, due.overdue ? 'bad' : 'dim']] : [dim('  No due date')];
     const head: Row = { key: m.id, bead: m.id, folds: m.id, lines: [[' ', foldMark(s, m.id), [m.id, 'accent'], ' ', [m.title, 'bold'], ...status], ['   ', dim(counts)]] };
     if (s.folded.includes(m.id)) return [head];
     // An epic in it is not counted: its beads are in the milestone only by themselves.
-    const epics = m.epics.map((c) => item(s, cols, { key: `${m.id}/${c.id}`, id: c.id, title: c.title, priority: c.priority, card: c, right: [dim(`epic${c.status === 'closed' ? ' · closed' : ''}`)], folds: m.id, indent: 2 }));
+    const epics = m.epics.map((c) => item(s, cols, { key: `${m.id}/${c.id}`, id: c.id, title: c.title, priority: c.priority, card: c, right: [dim(`Epic${c.status === 'closed' ? ' · Closed' : ''}`)], folds: m.id, indent: 2 }));
     return [head, ...children(s, m.id, m.children, cols), ...epics];
   });
 }
@@ -204,48 +206,48 @@ export function detailLines(s: State): Line[] {
       for (const g of relationGroups(d.relations)) {
         out.push([], [[g.label, 'head']]);
         for (const id of g.ids) out.push(['  ', [id, 'accent'], ` ${titles.get(id) ?? ''}`]);
-        if (g.hidden) out.push([dim(`  and ${g.hidden} more`)]);
+        if (g.hidden) out.push([dim(`  And ${g.hidden} more`)]);
       }
       return out;
     }
     case 'criteria': {
-      if (d.planApprovedAt) out.push([dim(`Plan approved ${localMinute(d.planApprovedAt)}`)], []);
-      if (d.criteriaChanged) out.push(...told('The criteria no longer match the approved baseline. Claude should show you the change and ask before going on.', s.cols, 'warn'), []);
+      if (d.planApprovedAt) out.push([dim(`Spec approved ${localMinute(d.planApprovedAt)}`)], []);
+      if (d.criteriaChanged) out.push(...told('The criteria changed after you approved them. Claude asks you about the change.', s.cols, 'warn'), []);
       const rows = criteriaRows(d.criteria);
       // Before approval the criteria may be free text: show it as typed.
       if (!d.planApprovedAt && hasProseLines(d.acceptance)) out.push(...para(d.acceptance ?? '', s.cols));
-      else if (rows.length === 0) out.push([dim('No acceptance criteria written yet.')]);
+      else if (rows.length === 0) out.push([dim('No criteria written yet.')]);
       else {
         for (const r of rows) {
           const [box, style] = ({ verified: ['[x]', 'good'], unverified: ['[!]', 'warn'], open: ['[ ]', 'dim'] } as const)[r.state];
           const text = wrap(r.text, s.cols - 4);
           out.push([[box, style], ` ${text[0] ?? ''}`], ...text.slice(1).map((l): Line => [`    ${l}`]));
-          if (r.state === 'unverified') out.push([['    ticked, no evidence', 'warn']]);
-          if (r.check !== undefined) out.push(...wrap(`check: ${r.check}`, s.cols - 4).map((l): Line => [dim(`    ${l}`)]));
-          if (r.evidence !== undefined) out.push(...wrap(`verified: ${r.evidence}`, s.cols - 4).map((l): Line => [dim(`    ${l}`)]));
+          if (r.state === 'unverified') out.push([['    Ticked, no evidence', 'warn']]);
+          if (r.check !== undefined) out.push(...wrap(`Check: ${r.check}`, s.cols - 4).map((l): Line => [dim(`    ${l}`)]));
+          if (r.evidence !== undefined) out.push(...wrap(`Evidence: ${r.evidence}`, s.cols - 4).map((l): Line => [dim(`    ${l}`)]));
         }
       }
       const a = approveState(d);
       if (a.show) {
         out.push([]);
         if (a.disabled) out.push([['Approval needs:', 'warn']], ...a.reasons.flatMap((r) => para(r, s.cols, 2)));
-        else out.push([['Waits for you: a approves the spec, c requests changes.', 'warn']]);
+        else out.push([['Needs you: a approves the spec, c requests changes.', 'warn']]);
         if (d.wipWarning) out.push(...told(d.wipWarning, s.cols, 'warn'));
       }
       return out;
     }
     case 'spec':
-      out.push([dim(`Format: ${d.specFormat}`)], []);
+      out.push([dim(`Format: ${formatName(d.specFormat)}`)], []);
       out.push(...(d.design?.trim() ? para(d.design, s.cols) : [[dim('No spec written yet.')] as Line]));
       return out;
     case 'activity': {
       if (d.news) out.push(...told(newsNote(d)!, s.cols, 'warn'), []);
       out.push([['Sessions', 'head']]);
       if (hostProblem) out.push(...told(hostProblem, s.cols, 'warn'));
-      if (terminals.some((t) => t.beadId === d.id && !t.exited)) out.push([['A session runs in the desktop app.', 'good']]);
-      else if (liveElsewhere(d, terminals, d.id)) out.push(...told('The tracker lists a live session for this bead that is not in the desktop app.', s.cols, 'warn'));
-      if (d.sessions.length === 0) out.push([dim('No sessions recorded.')]);
-      for (const x of [...d.sessions].reverse()) out.push([`${localMinute(x.startedAt)} `, dim(x.sessionId), ' ', x.endedAt ? dim(x.archived ? 'archived' : 'ended') : ['live', 'good']]);
+      if (terminals.some((t) => t.beadId === d.id && !t.exited)) out.push([['A session runs in the cockpit.', 'good']]);
+      else if (liveElsewhere(d, terminals, d.id)) out.push(...told('A session of this bead runs outside the cockpit.', s.cols, 'warn'));
+      if (d.sessions.length === 0) out.push([dim('No sessions yet.')]);
+      for (const x of [...d.sessions].reverse()) out.push([`${localMinute(x.startedAt)} `, dim(x.sessionId), ' ', x.endedAt ? dim(sessionState(x)) : [sessionState(x), 'good']]);
       out.push([], [['Comments', 'head']]);
       if (d.comments.length === 0) out.push([dim('No comments yet.')]);
       for (const c of newestFirst(d.comments)) out.push([dim(`${localMinute(c.created_at)} ${c.author}`)], ...para(c.text, s.cols, 2));
@@ -253,7 +255,7 @@ export function detailLines(s: State): Line[] {
     }
     case 'review': {
       const { review } = b.opened;
-      if (!review) return [...out, [dim('Only a bead with code of its own has a review.')]];
+      if (!review) return [...out, [dim('Only a bead with a branch of its own can be reviewed.')]];
       // Cleaned already, and wrapped like any text of a bead: a finding cannot draw on the screen.
       out.push(...reviewLines(review).flatMap((l): Line[] => (l === '' ? [[]] : para(l.trimStart(), s.cols, l.length - l.trimStart().length))));
       if (d.status !== 'closed') out.push([], [dim(review.run?.state === 'running' ? 'v stops it. R reads it again.' : 'v chooses the tier and starts a review.')]);
@@ -266,11 +268,11 @@ function beadHead(s: State): Line[] {
   const b = s.bead!;
   const d = b.opened?.detail;
   const card = d ?? s.data?.board.cards.find((c) => c.id === b.id);
-  const facts: Span[] = card ? [`P${card.priority} ${card.type} · ${stageLabel(card.stage)} · `, [statusPill(card), PILL[statusPill(card)] ?? 'dim']] : [];
-  if (card?.needsYou) facts.push([' · needs you', 'warn']);
-  else if (card?.live) facts.push([' · session live', 'good']);
+  const facts: Span[] = card ? [`P${card.priority} ${typeName(card.type)} · ${stageLabel(card.stage)} · `, [statusPill(card), PILL[statusPill(card)] ?? 'dim']] : [];
+  if (card?.needsYou) facts.push([' · Needs you', 'warn']);
+  else if (card?.live) facts.push([' · Session live', 'good']);
   for (const x of card ? newsLabels(card) : []) facts.push([` · ${x}`, 'warn']);
-  if (s.data?.board.cards.find((c) => c.id === b.id)?.reviewing) facts.push([' · reviewing', 'accent']);
+  if (s.data?.board.cards.find((c) => c.id === b.id)?.reviewing) facts.push([' · Reviewing', 'accent']);
   for (const x of [card?.repo, card?.branch, card?.pr && prRef(card.pr).text, d?.milestoneTitle, d && dueText(d)?.text]) if (x) facts.push(dim(` · ${x}`));
   return [[[b.id, 'accent'], ' ', [card?.title ?? '', 'bold']], facts, tabLine(TABS.map((t) => (b.unread?.includes(t) ? `${TAB_LABEL[t]} *` : TAB_LABEL[t])), TABS.indexOf(b.tab), s.cols)];
 }
@@ -299,9 +301,9 @@ export function helpLines(s: State): Line[] {
     [['While typing', 'head']],
     ['  ', [pad('Ctrl+S', cols), 'accent'], 'Send or create'],
     ['  ', [pad('Tab Shift+Tab', cols), 'accent'], 'Next or previous field'],
-    ['  ', [pad('Esc', cols), 'accent'], 'Leave (asks if text would be lost)'],
+    ['  ', [pad('Esc', cols), 'accent'], 'Leave'],
     [],
-    ['  ', ['●', 'good'], ' a Claude session is live   ', ['!', 'warn'], ' it waits for you'],
+    ['  ', ['●', 'good'], ' Session live   ', ['!', 'warn'], ' Needs you'],
   ];
 }
 
@@ -322,7 +324,7 @@ function pickPage(s: State, p: Picker, ticked?: readonly string[], { marks = tru
   const items = picked(p);
   const rows = items.map((i, n): Line => {
     const at = ticked?.indexOf(i.value) ?? -1;
-    const line: Line = [n === p.index ? '> ' : '  ', ticked ? (at < 0 ? '[ ] ' : '[x] ') : '', i.label, marks && at === 0 ? dim('  primary') : ''];
+    const line: Line = [n === p.index ? '> ' : '  ', ticked ? (at < 0 ? '[ ] ' : '[x] ') : '', i.label, marks && at === 0 ? dim('  Primary') : ''];
     return n === p.index ? marked(line, s.cols) : line;
   });
   if (rows.length === 0) rows.push([dim(p.items.length ? '  No match.' : '  Nothing to pick.')]);
@@ -331,13 +333,13 @@ function pickPage(s: State, p: Picker, ticked?: readonly string[], { marks = tru
 }
 
 const FIELD_LABEL: Record<FormField, string> = {
-  title: 'Title', description: 'Story (optional)', due: 'Due date, YYYY-MM-DD (optional)', acceptance: 'Acceptance criteria (optional, free text for now)',
-  type: 'Type', priority: 'Priority', parent: 'Parent epic', milestone: 'Milestone', repos: 'Repos', colour: 'Colour', create: '',
+  title: 'Title', description: 'Story (optional)', due: 'Due date, YYYY-MM-DD (optional)', acceptance: 'Criteria (optional)',
+  type: 'Type', priority: 'Priority', parent: 'Epic', milestone: 'Milestone', repos: 'Repos', colour: 'Colour', create: '',
 };
 const HINT = {
   bead: { title: 'What needs doing', description: DESCRIPTION_PLACEHOLDER, acceptance: ACCEPTANCE_PLACEHOLDER, due: '' },
-  epic: { title: 'What the beads in it add up to', description: 'none', acceptance: ACCEPTANCE_PLACEHOLDER, due: '' },
-  milestone: { title: 'MVP', description: 'none', acceptance: '', due: 'none' },
+  epic: { title: 'What the beads in it add up to', description: 'None', acceptance: ACCEPTANCE_PLACEHOLDER, due: '' },
+  milestone: { title: 'MVP', description: 'None', acceptance: '', due: 'None' },
 };
 
 function formPage(s: State, o: Extract<Overlay, { kind: 'form' }>): Frame {
@@ -373,7 +375,7 @@ function formPage(s: State, o: Extract<Overlay, { kind: 'form' }>): Frame {
         parent: f.parent ? `${f.parent} ${epic?.title ?? ''}` : NO_PARENT_OPTION,
         milestone: f.milestone ? (milestone?.title ?? f.milestone) : 'No milestone',
         colour: colourName(f.colour),
-        repos: f.repos.length ? f.repos.map((r, n) => (n === 0 ? `${r} (primary)` : r)).join(', ') : 'none',
+        repos: f.repos.length ? f.repos.map((r, n) => (n === 0 ? `${r} (primary)` : r)).join(', ') : 'None',
       }[name];
       lines.push([[`${mark}${pad(FIELD_LABEL[name], 13)}`, on ? 'head' : 'bold'], on ? [` ${value} `, 'mark'] : ` ${value}`]);
       if (name === 'repos' && f.repos.length === 0) lines.push([dim(`    ${NO_REPO_NOTE}`)]);
@@ -414,7 +416,7 @@ function overlayPage(s: State, o: Overlay): Frame {
       return pickPage(s, o.pick);
     case 'note': {
       const t = field(o.edit, textCols(s), 0);
-      const top: Line[] = [[[`Request changes to ${o.id}`, 'head']], ...(o.error ? told(o.error, s.cols, 'bad').slice(0, ERROR_ROWS) : [[dim('What should change in the spec or the criteria')] as Line])];
+      const top: Line[] = [[[`Request changes to ${o.id}`, 'head']], ...(o.error ? told(o.error, s.cols, 'bad').slice(0, ERROR_ROWS) : [[dim('In the spec, the story or the criteria')] as Line])];
       const win = windowed(t.lines, t.row, pageRows(s) - top.length);
       return { lines: [...top, ...win.lines], cursor: { row: t.row - win.top + top.length, col: t.col } };
     }
@@ -458,8 +460,8 @@ function top(s: State): Line[] {
   const views: Line = width(lineText(all)) <= s.cols ? all : [[` ${labels[VIEWS.indexOf(s.view)]} `, 'mark'], dim('  1-3 views')];
   const wip = s.data?.board.wip;
   const left: Line = wip ? [dim(`Build ${wip.build}/${wip.limits.build} · Review ${wip.review}/${wip.limits.review}`)] : [];
-  const right: Line = s.problem ? [['not refreshed', 'bad']] : [dim(s.loading ? 'reading...' : s.data ? `read ${clock(s.data.at)}` : '')];
-  const filter: Line = s.filter.text && !s.over && (s.view === 'board' || s.view === 'epics') ? [[`  filter: ${s.filter.text}`, 'accent']] : [];
+  const right: Line = s.problem ? [['Not refreshed', 'bad']] : [dim(s.loading ? 'Reading...' : s.data ? `Read ${clock(s.data.at)}` : '')];
+  const filter: Line = s.filter.text && !s.over && (s.view === 'board' || s.view === 'epics') ? [[`  Filter: ${s.filter.text}`, 'accent']] : [];
   return [views, sides([...left, ...filter], right, s.cols)];
 }
 

@@ -27,10 +27,10 @@ test('AT-4 every folder starts open, and a closed one hides what is in it', () =
 
 test('AT-8 what a row says to a screen reader', () => {
   const say = (f: DiffFile) => nodeLabel(fileTree([f])[0]!);
-  assert.equal(say(file('a.ts', { added: 7, removed: 3 })), 'a.ts, modified, 7 added, 3 removed');
-  assert.equal(say(file('b.md', { status: 'renamed', from: 'docs/a.md', added: 0, patch: undefined })), 'b.md, renamed from docs/a.md, 0 added, 0 removed');
-  assert.equal(say(file('p.png', { status: 'added', binary: true, added: undefined, removed: undefined, patch: undefined })), 'p.png, added, binary');
-  assert.equal(say(file('big.ts', { status: 'deleted', tooLarge: true, added: 0, removed: 9000, patch: undefined })), 'big.ts, deleted, too large, 0 added, 9000 removed');
+  assert.equal(say(file('a.ts', { added: 7, removed: 3 })), 'a.ts, Modified, 7 added, 3 removed');
+  assert.equal(say(file('b.md', { status: 'renamed', from: 'docs/a.md', added: 0, patch: undefined })), 'b.md, Renamed from docs/a.md, 0 added, 0 removed');
+  assert.equal(say(file('p.png', { status: 'added', binary: true, added: undefined, removed: undefined, patch: undefined })), 'p.png, Added, Binary');
+  assert.equal(say(file('big.ts', { status: 'deleted', tooLarge: true, added: 0, removed: 9000, patch: undefined })), 'big.ts, Deleted, Too large, 0 added, 9000 removed');
   assert.equal(nodeLabel(fileTree([file('src/core/a.ts')])[0]!), 'src/core');
 });
 

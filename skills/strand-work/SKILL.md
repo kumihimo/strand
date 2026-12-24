@@ -15,13 +15,13 @@ Definitions used in every stage file:
 
 ## Context the hooks give you
 
-A session may also be started from the cockpit (a card dragged to Specify, or **Start session**). It runs `$STRAND work`, which starts the session in the bead's repo folder or its git worktree, so the same hooks, binding and context apply. Lines the engineer sends from the cockpit, such as `Spec approved. Start Build.` or `Changes requested: <note>`, arrive as prompts in this session.
+A session may also be started from the cockpit (a bead dragged to Specify, or **Start session**). It runs `$STRAND work`, which starts the session in the bead's repo folder or its git worktree, so the same hooks, binding and context apply. Lines the engineer sends from the cockpit, such as `Spec approved. Start Build.` or `Changes requested: <note>`, arrive as prompts in this session.
 
-- Bound to a bead: `Strand bead <id>: <title>`, then `Type: ...; stage: ...; spec format: ...`, a `WIP:` line, a `Commit with:` or `Branch: none yet` line (after a `Worktree:` line when the bead has a git worktree of its own), the `Tracker:` line, the acceptance criteria and the spec (`design`).
+- Bound to a bead: `Strand bead <id>: <title>`, then `Type: ...; stage: ...; spec format: ...`, a `WIP:` line, a `Commit with:` or `Branch: none yet` line (after a `Worktree:` line when the bead has a git worktree of its own), the `Tracker:` line, the criteria and the spec (`design`).
 - Every prompt: a `Bead workflow:` reminder with the stage. `Stage changed: specify -> build. The spec is approved. Start Build.` means the engineer approved the spec (in the cockpit or with `/strand:approve`).
 - News of the pull request: a line that starts with `Strand: news on pull request <number> of this work.` It says that CI failed or that somebody reviewed or commented, with a link. Strand typed it or a hook added it, not the engineer. Read `pr-news.md` before you act on it.
 - A review by agents: a line that starts with `Read the review of this bead's pull request with:`. The engineer pressed a button that typed it. Read `review.md` before you act on it.
-- Not bound: a `Bead workflow: no bead is bound` reminder. Questions and read-only work need no bead. For new work, enter plan mode before the first file edit and put one line in the plan: `Bead: <id>` for an existing bead (`bd -C "<tracker dir>" search <words>`, `bd -C "<tracker dir>" ready`, `bd -C "<tracker dir>" list --status=in_progress`), `Bead: new` to file one once the plan is approved, or `Bead: none`. A large feature: name its epic in the plan and list its child beads as the tasks. A one-line change may skip plan mode: confirm the bead with the engineer, then claim it with `bd -C "<tracker dir>" update <id> --claim`. If the engineer says no bead is needed, run `$STRAND none`.
+- Not bound: a `Bead workflow: no bead is bound` reminder. Questions and read-only work need no bead. For new work, enter plan mode before the first file edit and put one line in the plan: `Bead: <id>` for an existing bead (`bd -C "<tracker dir>" search <words>`, `bd -C "<tracker dir>" ready`, `bd -C "<tracker dir>" list --status=in_progress`), `Bead: new` to file one once the plan is approved, or `Bead: none`. A large feature: name its epic in the plan and list its beads as the tasks. A one-line change may skip plan mode: confirm the bead with the engineer, then claim it with `bd -C "<tracker dir>" update <id> --claim`. If the engineer says no bead is needed, run `$STRAND none`.
 
 ## Stages
 
@@ -40,7 +40,7 @@ Find the `stage:` in the context and follow its row.
 
 - One bead per session. Work only what the spec says. File anything else as a new bead (see `build.md`).
 - You never approve a spec. The engineer approves the plan in this session, presses **Approve spec** in the cockpit, or runs `/strand:approve <id>`. The hook refuses `$STRAND approve` from you.
-- A claim you run through the Bash tool (`bd -C "<tracker dir>" update <id> --claim`, or `--status in_progress`) writes the approval. Claim only after the engineer approved a `Bead: new` plan, confirmed a one-line change, or approved the epic whose next child you claim. Never claim a bead to get past Specify.
+- A claim you run through the Bash tool (`bd -C "<tracker dir>" update <id> --claim`, or `--status in_progress`) writes the approval. Claim only after the engineer approved a `Bead: new` plan, confirmed a one-line change, or approved the epic whose next bead you claim. Never claim a bead to get past Specify.
 - Never close a bead that has a branch or PR yourself: it closes itself when the merge is seen, and the hook refuses the close while the branch is unmerged. A bead with no branch closes itself once every criterion is verified, so a bead that changes a repo must have its branch before its last criterion is ticked.
 - The hooks deny an action only by a rule. When one denies, read the reason and follow it; do not work around it. If a hook fails, it allows the action and writes to stderr.
 - Tests run only via the repo's `Test command` (ADR 0008). Never start your own runner. A server starts only through the repo's `Run command`.

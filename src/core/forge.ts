@@ -168,7 +168,7 @@ export function silence(): { answered(): void; late(message: string): ForgeError
 
 /** The forge answered, but not with what was asked for. */
 export function odd(forge: string): never {
-  throw new ForgeError(`${forge} sent an answer that Strand cannot use`);
+  throw new ForgeError(`${forge} sent an answer that Strand cannot use. Try again later.`);
 }
 
 export function loginOf(v: unknown): string {

@@ -1,6 +1,6 @@
 import type { Ctx } from '../cli/ctx.ts';
 import type { ListedBead } from './bd.ts';
-import { ActionError, actionFacts, closeReasonProblem, closeVerdict, commentProblem, deleteVerdict, reopenVerdict, type ActionFacts, type Verdict } from './bead-rules.ts';
+import { ActionError, actionFacts, closeReasonProblem, closeVerdict, commentProblem, deleteVerdict, noBead, reopenVerdict, type ActionFacts, type Verdict } from './bead-rules.ts';
 import { unbindBead } from './binding.ts';
 import { isContainerType, planApprovedAt } from './facts.ts';
 import { forgetReview } from './review-store.ts';
@@ -14,7 +14,7 @@ type Live = { hasLiveTerminal: boolean };
 async function checked(ctx: ActionCtx, id: string, live: boolean, rule: (f: ActionFacts) => Verdict): Promise<ListedBead> {
   const s = await loadSnapshot(ctx.beads);
   const b = s.beads.get(id);
-  if (!b) throw new ActionError('not-found', `bead ${id} not found`);
+  if (!b) throw new ActionError('not-found', noBead(id));
   const v = rule(actionFacts(s.beads, b, live));
   if (!v.ok) throw new ActionError('refused', v.reason);
   return b;
@@ -22,7 +22,7 @@ async function checked(ctx: ActionCtx, id: string, live: boolean, rule: (f: Acti
 
 /** An epic or a milestone has beads in it, which these actions do not look at. */
 const notContainer = (rule: (f: ActionFacts) => Verdict) => (f: ActionFacts): Verdict =>
-  isContainerType(f.type) ? { ok: false, reason: `Close or delete ${f.type === 'epic' ? 'an epic' : 'a milestone'} with its own command.` } : rule(f);
+  isContainerType(f.type) ? { ok: false, reason: `Close or delete ${f.type === 'epic' ? 'an epic' : 'a milestone'} on its own page.` } : rule(f);
 
 /**
  * Delete a bead that nothing points at (`deleteVerdict`), then clear it from every session bound to it.

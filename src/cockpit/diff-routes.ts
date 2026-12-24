@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../cli/ctx.ts';
 import { repoPath } from '../cli/commands/work.ts';
-import { BdError } from '../core/bd.ts';
-import { BEAD_ID } from '../core/bead-rules.ts';
+import { BdError, beadsFailed } from '../core/bd.ts';
+import { BEAD_ID, NO_SUCH_ID, noBead } from '../core/bead-rules.ts';
 import { DIFF_KINDS, DiffError, beadDiff, type DiffKind } from '../core/diff.ts';
 import { branchesOf, repoOf } from '../core/facts.ts';
 import { beadMode, existingWorktree } from '../core/worktree.ts';
@@ -14,16 +14,16 @@ import { beadMode, existingWorktree } from '../core/worktree.ts';
 export function registerDiffRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.get('/api/beads/:id/diff/:which', async (req, reply) => {
     const { id, which } = req.params as { id: string; which: string };
-    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'bead not found' });
-    if (!(DIFF_KINDS as readonly string[]).includes(which)) return reply.code(404).send({ error: 'no such diff' });
+    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: NO_SUCH_ID });
+    if (!(DIFF_KINDS as readonly string[]).includes(which)) return reply.code(404).send({ error: 'There is no such diff.' });
     try {
       const bead = await ctx.beads.show(id);
       const worktree = beadMode(ctx.config, bead) === 'worktree' ? (existingWorktree(ctx.config, bead.id) ?? null) : undefined;
       return await beadDiff({ labels: bead.labels, repo: repoOf(bead), branches: branchesOf(bead.labels), dir: repoPath(ctx.config.workspaceRoot, bead), worktree }, which as DiffKind);
     } catch (e) {
       if (e instanceof BdError) {
-        if (/no issue found matching/.test(e.message + e.stderr)) return reply.code(404).send({ error: `bead ${id} not found` });
-        return reply.code(503).send({ error: `Beads unavailable: ${e.firstStderrLine}` });
+        if (/no issue found matching/.test(e.message + e.stderr)) return reply.code(404).send({ error: noBead(id) });
+        return reply.code(503).send({ error: beadsFailed(e.firstStderrLine) });
       }
       if (e instanceof DiffError) {
         ctx.err(`cockpit: diff of ${id}: ${e.message}`);

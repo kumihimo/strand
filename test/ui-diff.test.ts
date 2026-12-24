@@ -7,11 +7,11 @@ const file = (path: string, over: Partial<DiffFile> = {}): DiffFile => ({ path, 
 const diff = (over: Partial<ShownDiff> = {}): ShownDiff => ({ state: 'diff', repo: 'app', files: [file('a')], total: 1, ...over });
 
 test('AT-3 Uncommitted says that other beads in the folder share the changes', () => {
-  assert.deepEqual(diffNotes(diff()), ['All uncommitted changes in app. Other beads worked on in this folder share them.']);
+  assert.deepEqual(diffNotes(diff()), ['Uncommitted changes in app. All beads in this folder share them.']);
 });
 
 test("in worktree mode Uncommitted names the bead's own worktree, and shares nothing", () => {
-  assert.deepEqual(diffNotes(diff({ own: true })), ["All uncommitted changes in this bead's own worktree of app."]);
+  assert.deepEqual(diffNotes(diff({ own: true })), ["Uncommitted changes in this bead's worktree of app."]);
 });
 
 test('Branch names the branch, what it is compared with, and the branches it leaves out', () => {
@@ -23,7 +23,7 @@ test('Branch names the branch, what it is compared with, and the branches it lea
 
 test('AT-5 a diff too large to show says so, and says when the list is cut', () => {
   const d = diff({ branch: 'b', base: 'origin/main', tooLarge: true, files: [file('a', { patch: undefined })], total: 1200 });
-  assert.deepEqual(diffNotes(d).slice(1), ['This diff is too large to show here, so only its files are listed.', 'The first 1 of 1200 files are listed.']);
+  assert.deepEqual(diffNotes(d).slice(1), ['The changes are too large to show. Only the files are listed.', 'The first 1 of 1200 files are listed.']);
   assert.equal(diffTotals(d), '1200 files');
 });
 
@@ -37,7 +37,7 @@ test('AT-5 a file with no code says why', () => {
   assert.match(none({ added: 0, removed: 0, modeChanged: true })!, /mode/);
   // What cannot be explained is never explained away.
   for (const f of [none({}), none({ added: undefined, removed: undefined }), none({ added: 2, modeChanged: true }), none({ status: 'renamed' }), none({ status: 'added' }), none({ status: 'type' })]) assert.match(f!, /could not be shown/);
-  assert.equal(statusLabel(file('a', { status: 'type' })), 'type changed');
+  assert.equal(statusLabel(file('a', { status: 'type' })), 'Type changed');
 });
 
 test('AT-4 the totals add up every file', () => {

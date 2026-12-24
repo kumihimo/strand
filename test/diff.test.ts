@@ -310,8 +310,8 @@ test('AT-6 nothing to show is a plain message', async () => {
   // A folder that is no repo, alone or inside another repo.
   mkdirSync(join(ws, 'plain'));
   mkdirSync(join(dir, 'sub'));
-  assert.equal(message(await read(join(ws, 'plain'), 'uncommitted', ['repo:plain'])), 'plain is not a git repository.');
-  assert.equal(message(await read(join(dir, 'sub'), 'uncommitted', ['repo:sub'])), 'sub is not a git repository.');
+  assert.equal(message(await read(join(ws, 'plain'), 'uncommitted', ['repo:plain'])), 'plain is not a Git repo.');
+  assert.equal(message(await read(join(dir, 'sub'), 'uncommitted', ['repo:sub'])), 'sub is not a Git repo.');
 });
 
 test('AT-7 a branch label is only ever a ref name', async () => {
@@ -474,6 +474,6 @@ test('a git failure is an error with its reason, not an empty diff', async (t) =
   writeFileSync(join(dir, '.git', 'index'), 'broken');
   const r = await get('/api/beads/t-1/diff/uncommitted');
   assert.equal(r.statusCode, 500);
-  assert.match(r.json().error, /^git could not read the diff: .*index/);
+  assert.match(r.json().error, /^Git could not read the changes\. .*index/);
   assert.equal(errs.length, 1);
 });

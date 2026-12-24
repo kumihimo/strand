@@ -55,8 +55,8 @@ test('resolveArtefact refuses escapes and scripts, accepts kept files', (t) => {
     ['t-1', 'run.ps1'], ['t-1', 'RUN.PS1'], ['t-1', 'a\0b'], ['t-1', ''], ['t-1', 'missing.html'], ['t-1', 'scratch'],
     ['../t-1', 'mockup.html'], ['--help', 'mockup.html'],
   ];
-  for (const [id, rel] of bad) assert.throws(() => resolveArtefact(tracker, id, rel), /^Error: refused: /, `${id} ${rel}`);
-  if (symlinks) assert.throws(() => resolveArtefact(tracker, 't-1', 'link/secret.txt'), /refused: path escapes/);
+  for (const [id, rel] of bad) assert.throws(() => resolveArtefact(tracker, id, rel), /^Error: (No bead has this id|This file is gone|This file is outside the artefacts folder|This is not the name of an artefact|Strand does not open (this type of file|programs and scripts))\./, `${id} ${rel}`);
+  if (symlinks) assert.throws(() => resolveArtefact(tracker, 't-1', 'link/secret.txt'), /This file is outside the artefacts folder\./);
   else t.diagnostic('symlinks unavailable');
   for (const rel of ['mockup.html', 'scratch/v1.html', 'scratch\\v1.html', 'sessions/s1.jsonl.gz']) {
     assert.ok(resolveArtefact(tracker, 't-1', rel).includes('t-1'), rel);
@@ -65,7 +65,7 @@ test('resolveArtefact refuses escapes and scripts, accepts kept files', (t) => {
 
 test('checkUrl only allows http and https', () => {
   for (const u of ['file:///etc/passwd', 'javascript:alert(1)', 'ms-msdt:x', 'not a url', '']) {
-    assert.throws(() => checkUrl(u), /refused: only http and https links can be opened/, u);
+    assert.throws(() => checkUrl(u), /^Error: Only http and https links can be opened\./, u);
   }
   assert.equal(checkUrl('https://gitea.local/pr/1').href, 'https://gitea.local/pr/1');
 });
@@ -98,7 +98,7 @@ test('POST /api/open refuses bad targets without launching, opens good ones', as
     assert.equal(r.statusCode, 400, JSON.stringify(body));
     assert.ok(typeof r.json().error === 'string');
   }
-  assert.match((await post(s, '/api/open', { url: 'file:///x' })).json().error, /^refused: /);
+  assert.match((await post(s, '/api/open', { url: 'file:///x' })).json().error, /^(No bead has this id|This file is gone|This file is outside the artefacts folder|This is not the name of an artefact|Strand does not open (this type of file|programs and scripts)|Only http and https links can be opened)\./);
   assert.deepEqual(opened, []);
   assert.deepEqual((await post(s, '/api/open', { url: 'https://gitea.local/pr/1' })).json(), { ok: true });
   assert.deepEqual((await post(s, '/api/open', { path: 'scratch/v1.html', beadId: 't-1' })).json(), { ok: true });
@@ -169,7 +169,7 @@ test('approve in warn mode with a full WIP limit is 200 with the warning', async
   const s = await app(env, beads, [], { n: 0 }, [], { build: 1, review: 3, mode: 'warn' });
   const r = await post(s, '/api/beads/t-1/approve', {});
   assert.equal(r.statusCode, 200);
-  assert.deepEqual(r.json(), { approved: true, warn: 'Build is at its WIP limit (1/1)', typed: 0 });
+  assert.deepEqual(r.json(), { approved: true, warn: 'Build is at its WIP limit (1/1).', typed: 0 });
   assert.equal(notes.length, 2, 'approval still written');
   await s.close();
 });
@@ -177,11 +177,11 @@ test('approve in warn mode with a full WIP limit is 200 with the warning', async
 test('approve errors: closed, already approved, spec problems, refuse-mode WIP are 409; unknown or malformed id is 404', async () => {
   const { env } = setup();
   const cases: [string, ListedBead[], string][] = [
-    ['closed', [row('t-1', { status: 'closed' })], 'bead t-1 is closed'],
-    ['approved', [row('t-1', { notes: 'plan-approved 2026-11-01T10:00:00.000Z' })], 'bead t-1 is already approved'],
-    ['no criteria', [row('t-1', { acceptance_criteria: '' })], 'needs at least one acceptance criterion'],
-    ['free text', [row('t-1', { acceptance_criteria: 'it works\n- [ ] it is fast' })], '2 acceptance lines are not in the form "- [ ] <text> (check: <command>)"'],
-    ['no story', [row('t-1', { description: 'fix' })], 'description must open "As <role>, I want ..., so that ..."'],
+    ['closed', [row('t-1', { status: 'closed' })], 'Bead t-1 is closed. Reopen it if it has no branch, or file a new one.'],
+    ['approved', [row('t-1', { notes: 'plan-approved 2026-11-01T10:00:00.000Z' })], 'The spec of t-1 is approved already.'],
+    ['no criteria', [row('t-1', { acceptance_criteria: '' })], 'The spec is not ready. Add at least one criterion: - [ ] <text> (check: <command>)'],
+    ['free text', [row('t-1', { acceptance_criteria: 'it works\n- [ ] it is fast' })], 'The spec is not ready. Write 2 criteria in this form: - [ ] <text> (check: <command>)'],
+    ['no story', [row('t-1', { description: 'fix' })], 'The spec is not ready. Write the story in this form: As <role>, I want ..., so that ...'],
   ];
   for (const [name, rows, error] of cases) {
     const { beads, notes } = recorder(rows);
@@ -198,14 +198,14 @@ test('approve errors: closed, already approved, spec problems, refuse-mode WIP a
   const refuse = await app(env, beads, [], { n: 0 }, [], { build: 1, review: 3, mode: 'refuse' });
   const w = await post(refuse, '/api/beads/t-1/approve', {});
   assert.equal(w.statusCode, 409);
-  assert.deepEqual(w.json(), { error: 'Build is at its WIP limit (1/1)' });
+  assert.deepEqual(w.json(), { error: 'Build is at its WIP limit (1/1). Finish a bead first, or choose Warn under Settings > Work in progress.' });
   assert.deepEqual(notes, []);
   await refuse.close();
 
   const s = await app(env, recorder([row('t-1')]).beads);
   const missing = await post(s, '/api/beads/t-nope/approve', {});
   assert.equal(missing.statusCode, 404);
-  assert.deepEqual(missing.json(), { error: 'bead t-nope not found' });
+  assert.deepEqual(missing.json(), { error: 'Bead t-nope was not found. It may be deleted, or the id is wrong.' });
   assert.equal((await post(s, '/api/beads/--help/approve', {})).statusCode, 404);
   await s.close();
 });
@@ -265,7 +265,7 @@ test('approve and request-changes type nothing while a session of the bead shows
   assert.deepEqual([a.statusCode, a.json()], [200, { approved: true, typed: 0 }]);
   assert.equal(notes.length, 2, 'the approval is still written');
   assert.deepEqual(written, [], 'Enter would answer the dialog');
-  assert.match(errs.join('\n'), /t-1 shows a Claude Code dialog/);
+  assert.match(errs.join('\n'), /t-1 shows a question/);
   // The dialog is answered: lines are typed again.
   clearNeedsYou(trackerDir, 's-plan');
   await post(s, '/api/beads/t-1/request-changes', { note: 'again' });
@@ -293,7 +293,7 @@ test('a failed approve types nothing; a typeLine that throws still reports succe
   assert.deepEqual([c.statusCode, c.json()], [200, { ok: true, typed: 0 }]);
   assert.equal(comments.length, 1);
   assert.equal(errs.length, 2);
-  assert.match(errs[0]!, /could not type into the terminal: input too large/);
+  assert.match(errs[0]!, /The session was not told: input too large/);
   await b.close();
 });
 
@@ -327,7 +327,7 @@ test('release with a binding that cannot be cleared still releases, with a warni
     const s = await app(env, beads);
     const r = await post(s, '/api/beads/t-1/release', {});
     assert.equal(r.statusCode, 200);
-    assert.deepEqual(r.json(), { released: true, warning: 'Released. 1 session binding(s) could not be cleared.' });
+    assert.deepEqual(r.json(), { released: true, warning: 'Released. 1 session could not be told. End it if it still runs.' });
     assert.deepEqual(statuses, [['t-1', 'open']]);
     assert.equal(readBinding(trackerDir, 'free').bead, undefined);
     await s.close();
@@ -346,11 +346,11 @@ test('release errors: not in Specify and a live terminal are 409, unknown or mal
   };
   const s = await app(env, mk([row('t-1', { status: 'open' }), row('t-2', { notes: 'plan-approved 2026-11-01T10:00:00.000Z' })]));
   const open = await post(s, '/api/beads/t-1/release', {});
-  assert.deepEqual([open.statusCode, open.json()], [409, { error: 'bead t-1 is not in Specify' }]);
+  assert.deepEqual([open.statusCode, open.json()], [409, { error: 'Bead t-1 is not in Specify any more, so there is nothing to release.' }]);
   const built = await post(s, '/api/beads/t-2/release', {});
-  assert.deepEqual([built.statusCode, built.json()], [409, { error: 'bead t-2 is not in Specify' }]);
+  assert.deepEqual([built.statusCode, built.json()], [409, { error: 'Bead t-2 is not in Specify any more, so there is nothing to release.' }]);
   const missing = await post(s, '/api/beads/t-nope/release', {});
-  assert.deepEqual([missing.statusCode, missing.json()], [404, { error: 'bead t-nope not found' }]);
+  assert.deepEqual([missing.statusCode, missing.json()], [404, { error: 'Bead t-nope was not found. It may be deleted, or the id is wrong.' }]);
   assert.equal((await post(s, '/api/beads/--help/release', {})).statusCode, 404);
   await s.close();
 
@@ -358,7 +358,7 @@ test('release errors: not in Specify and a live terminal are 409, unknown or mal
   const { terminals } = liveTerminals();
   const live = await appWith(env, mk([row('t-1')]), terminals);
   const r = await post(live, '/api/beads/t-1/release', {});
-  assert.deepEqual([r.statusCode, r.json()], [409, { error: 'bead t-1 has a live session' }]);
+  assert.deepEqual([r.statusCode, r.json()], [409, { error: 'Bead t-1 has a live session. Stop it first.' }]);
   assert.deepEqual(statuses, []);
   await live.close();
 });
@@ -387,7 +387,7 @@ test('request-changes writes a comment and invalidates; a bad note is 400; an un
   for (const body of [{}, { note: '' }, { note: 'x'.repeat(2001) }, { note: 5 }, { note: null }]) {
     const bad = await post(s, '/api/beads/t-1/request-changes', body);
     assert.equal(bad.statusCode, 400, JSON.stringify(body));
-    assert.deepEqual(bad.json(), { error: 'note must be 1 to 2000 characters' });
+    assert.deepEqual(bad.json(), { error: 'Write what needs to change, in at most 2000 characters.' });
   }
   assert.equal(comments.length, 1);
   assert.equal((await post(s, '/api/beads/--help/request-changes', { note: 'x' })).statusCode, 404);
@@ -458,8 +458,8 @@ test('PUT /api/beads/:id: bad bodies and filing problems are 400, nothing is wri
     assert.equal(r.statusCode, 400, JSON.stringify(body));
     assert.equal(typeof r.json().error, 'string');
   }
-  assert.equal((await put(s, '/api/beads/t-1', { version: V, title: 'x'.repeat(61) })).json().error, 'title is over 60 characters');
-  assert.equal((await put(s, '/api/beads/t-1', { version: V, repo: 'nope' })).json().error, 'unknown repo nope');
+  assert.equal((await put(s, '/api/beads/t-1', { version: V, title: 'x'.repeat(61) })).json().error, 'The title is over 60 characters. Shorten it.');
+  assert.equal((await put(s, '/api/beads/t-1', { version: V, repo: 'nope' })).json().error, 'There is no repo folder nope in the workspace.');
   assert.deepEqual(e.writes, []);
   assert.equal(inv.n, bad.length + 2, 'every attempt invalidates');
   await s.close();
@@ -492,7 +492,7 @@ test('PUT /api/beads/:id: before approval the acceptance text is free; repos rep
   const b = editable({ labels: ['repo:app', 'branch:ada/x'] });
   const s2 = await app(env, b.beads);
   const moved = await put(s2, '/api/beads/t-1', { version: b.version, repo: 'docs' });
-  assert.deepEqual([moved.statusCode, moved.json()], [409, { error: 'bead t-1 has a branch in app' }]);
+  assert.deepEqual([moved.statusCode, moved.json()], [409, { error: 'This bead has a branch in app, so its primary repo cannot change.' }]);
   assert.deepEqual(b.writes, []);
   await s2.close();
 });
@@ -523,7 +523,7 @@ test('PUT /api/beads/:id: an unknown or malformed id is 404', async () => {
   assert.equal((await put(s, '/api/beads/--help', { version: V, title: 'x' })).statusCode, 404);
   const gone = await put(s, '/api/beads/t-nope', { version: V, title: 'x' });
   assert.equal(gone.statusCode, 404);
-  assert.deepEqual(gone.json(), { error: 'bead t-nope not found' });
+  assert.deepEqual(gone.json(), { error: 'Bead t-nope was not found. It may be deleted, or the id is wrong.' });
   await s.close();
 });
 
@@ -569,7 +569,7 @@ test('PUT /api/beads/:id: a closed bead is 409 with a plain error', async () => 
   const s = await app(env, e.beads);
   const r = await put(s, '/api/beads/t-1', { version: V, title: 'x' });
   assert.equal(r.statusCode, 409);
-  assert.deepEqual(r.json(), { error: 'bead t-1 is closed' });
+  assert.deepEqual(r.json(), { error: 'Bead t-1 is closed. Reopen it if it has no branch, or file a new one.' });
   assert.deepEqual(e.writes, []);
   await s.close();
 });
@@ -602,7 +602,7 @@ test('PUT /api/beads/:id: any other bd failure is a 503 Beads unavailable, not a
   const s = await app(env, e.beads);
   const r = await put(s, '/api/beads/t-1', { version: V, title: 'y' });
   assert.equal(r.statusCode, 503);
-  assert.deepEqual(r.json(), { error: 'Beads unavailable: Error: database is locked' });
+  assert.deepEqual(r.json(), { error: 'Beads had a problem. Try again. Error: database is locked.' });
   await s.close();
 });
 
@@ -615,7 +615,7 @@ test('PUT /api/beads/:id: a failed note after the write is a 200 with the warnin
   const s = await app(env, e.beads);
   const r = await put(s, '/api/beads/t-1', { version: V, acceptance: '- [ ] It works (check: node --test)\n- [ ] More (check: x)' });
   assert.equal(r.statusCode, 200);
-  assert.deepEqual(r.json(), { changed: ['acceptance'], rebaselined: false, warning: 'Saved. The criteria baseline or the comment was not recorded: disk full' });
+  assert.deepEqual(r.json(), { changed: ['acceptance'], rebaselined: false, warning: 'Saved. The change of the criteria was not noted, so the session may ask about it. Disk full.' });
   await s.close();
 });
 
@@ -647,13 +647,13 @@ test('POST /api/beads: each capture rule and repo check comes back as a 400 with
   const s = await app(env, { create: async (i) => (made.push(i), {}) });
   const base = { title: 'X', type: 'task', parent: 't-1' };
   const cases: [Record<string, unknown>, string][] = [
-    [{ title: 'x'.repeat(61) }, 'title is over 60 characters'],
-    [{ parent: undefined }, 'needs a parent epic'],
-    [{ repo: 'nope' }, 'unknown repo nope'],
-    [{ repo: 'app', context: ['docs', 'gone'] }, 'unknown repo gone'],
-    [{ context: ['docs'] }, 'a bead with context folders needs a primary repo'],
-    [{ repo: 'app', context: 'docs' }, 'invalid context'],
-    [{ repo: 'app', context: ['../x'] }, 'invalid repo name ../x'],
+    [{ title: 'x'.repeat(61) }, 'The title is over 60 characters. Shorten it.'],
+    [{ parent: undefined }, 'Choose an epic.'],
+    [{ repo: 'nope' }, 'There is no repo folder nope in the workspace.'],
+    [{ repo: 'app', context: ['docs', 'gone'] }, 'There is no repo folder gone in the workspace.'],
+    [{ context: ['docs'] }, 'Choose a primary repo too. A bead with context folders needs one.'],
+    [{ repo: 'app', context: 'docs' }, 'The context folders must be a list.'],
+    [{ repo: 'app', context: ['../x'] }, '../x is not the name of a repo folder.'],
   ];
   for (const [over, error] of cases) {
     const r = await post(s, '/api/beads', { ...base, ...over });
@@ -668,7 +668,7 @@ test('POST /api/beads: an empty repo name is refused by name', async () => {
   const { env } = setup();
   const s = await app(env, { create: async () => ({}) });
   const r = await post(s, '/api/beads', { title: 'X', type: 'task', parent: 't-1', repo: '' });
-  assert.deepEqual([r.statusCode, r.json()], [400, { error: 'invalid repo name: empty' }]);
+  assert.deepEqual([r.statusCode, r.json()], [400, { error: 'Give the name of the repo folder.' }]);
   await s.close();
 });
 
@@ -702,7 +702,7 @@ test('GET artefact streams with type, nosniff, sandbox for html; refused rel is 
   for (const rel of refused) {
     const r = await s.inject({ url: `/api/beads/t-1/artefact?rel=${encodeURIComponent(rel)}`, headers: H });
     assert.equal(r.statusCode, 400, rel);
-    assert.match(r.json().error, /^refused: /);
+    assert.match(r.json().error, /^(No bead has this id|This file is gone|This file is outside the artefacts folder|This is not the name of an artefact|Strand does not open (this type of file|programs and scripts)|Only http and https links can be opened)\./);
   }
   assert.equal((await s.inject({ url: '/api/beads/t-1/artefact', headers: H })).statusCode, 400);
   assert.equal((await s.inject({ url: '/api/beads/t-1/artefact?rel=mockup.html' })).statusCode, 401);
@@ -718,7 +718,7 @@ test('primitive and null throws are 500 internal error and logged', async () => 
     const s = await createServer({ ctx, token: TOKEN, allowedHosts: 'any', model });
     const r = await s.inject({ url: '/api/board', headers: H });
     assert.equal(r.statusCode, 500);
-    assert.deepEqual(r.json(), { error: 'internal error' });
+    assert.deepEqual(r.json(), { error: 'Something went wrong in Strand. Try again, or restart Strand.' });
     assert.deepEqual(errs, [`cockpit: GET /api/board failed: ${String(thrown)}`]);
     await s.close();
   }
@@ -733,9 +733,9 @@ test('open: allowlist, Windows-name tricks, exec bits; GET keeps denylist only',
   for (const path of ['run.bat.', 'run.bat ', 'run.bat::$DATA', 'x.hta', 'x.command', 'x.scr', 'x.desktop', 'plain', 'run.ps1']) {
     const r = await post(s, '/api/open', { path, beadId: 't-1' });
     assert.equal(r.statusCode, 400, path);
-    assert.match(r.json().error, /^refused: /);
+    assert.match(r.json().error, /^(No bead has this id|This file is gone|This file is outside the artefacts folder|This is not the name of an artefact|Strand does not open (this type of file|programs and scripts)|Only http and https links can be opened)\./);
   }
-  assert.equal((await post(s, '/api/open', { path: 'x.hta', beadId: 't-1' })).json().error, "refused: this file type can't be opened from the cockpit");
+  assert.equal((await post(s, '/api/open', { path: 'x.hta', beadId: 't-1' })).json().error, 'Strand does not open this type of file. Open it from its folder.');
   assert.deepEqual(opened, []);
   for (const path of ['mockup.html', 'doc.md', 'pic.PNG', 'data.csv', 'sessions/s1.jsonl.gz']) {
     assert.equal((await post(s, '/api/open', { path, beadId: 't-1' })).statusCode, 200, path);
@@ -762,7 +762,7 @@ test('a symlink from one bead into another is refused', (t) => {
   mkdirSync(other, { recursive: true });
   writeFileSync(join(other, 'secret.html'), 's');
   symlinkSync(other, join(tracker, 'artefacts', 't-1', 'peek'), 'dir');
-  assert.throws(() => resolveArtefact(tracker, 't-1', 'peek/secret.html'), /refused: path escapes/);
+  assert.throws(() => resolveArtefact(tracker, 't-1', 'peek/secret.html'), /This file is outside the artefacts folder\./);
 });
 
 test('repo names with a comma are 400', async () => {
@@ -780,12 +780,12 @@ test('POST /api/beads: a bd failure is 400 with its first stderr line; a hung bd
   assert.equal(r.statusCode, 400);
   assert.deepEqual(r.json(), { error: 'Error: invalid title' });
   const lost = await post(s, '/api/beads', { title: 'X', type: 'task', parent: 'nope-1' });
-  assert.deepEqual([lost.statusCode, lost.json()], [400, { error: 'bead nope-1 not found' }]);
+  assert.deepEqual([lost.statusCode, lost.json()], [400, { error: 'Bead nope-1 was not found. It may be deleted, or the id is wrong.' }]);
   await s.close();
   const hung = await app(env, { ...PARENT, create: async () => { throw new Error('bd did not answer within 20 s'); } } as never);
   const h = await post(hung, '/api/beads', { title: 'X', type: 'task', parent: 't-1', description: STORY, acceptance: CRITERIA });
   assert.equal(h.statusCode, 503);
-  assert.deepEqual(h.json(), { error: 'Beads unavailable: bd did not answer within 20 s' });
+  assert.deepEqual(h.json(), { error: 'Beads had a problem. Try again. bd did not answer within 20 s.' });
   await hung.close();
 });
 

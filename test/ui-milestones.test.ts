@@ -88,10 +88,10 @@ test('AT-11 a card whose milestone is not in the list goes in No milestone; queu
 test('AT-16 the due date reads as a date, marked overdue once passed while the milestone is open', async () => {
   const { dueText, formatDate } = await import('../ui/src/lib/milestones.ts');
   assert.equal(formatDate('2027-01-15'), '15 Jan 2027');
-  assert.deepEqual(dueText({ due: '2027-01-15', status: 'open' }, '2026-12-04'), { text: 'due 15 Jan 2027', overdue: false });
-  assert.deepEqual(dueText({ due: '2027-01-15', status: 'open' }, '2027-01-15'), { text: 'due 15 Jan 2027', overdue: false });
-  assert.deepEqual(dueText({ due: '2026-11-01', status: 'open' }, '2026-12-04'), { text: 'overdue, was due 1 Nov 2026', overdue: true });
-  assert.deepEqual(dueText({ due: '2026-11-01', status: 'closed' }, '2026-12-04'), { text: 'due 1 Nov 2026', overdue: false });
+  assert.deepEqual(dueText({ due: '2027-01-15', status: 'open' }, '2026-12-04'), { text: 'Due 15 Jan 2027', overdue: false });
+  assert.deepEqual(dueText({ due: '2027-01-15', status: 'open' }, '2027-01-15'), { text: 'Due 15 Jan 2027', overdue: false });
+  assert.deepEqual(dueText({ due: '2026-11-01', status: 'open' }, '2026-12-04'), { text: 'Overdue, was due 1 Nov 2026', overdue: true });
+  assert.deepEqual(dueText({ due: '2026-11-01', status: 'closed' }, '2026-12-04'), { text: 'Due 1 Nov 2026', overdue: false });
   assert.equal(dueText({ status: 'open' }), undefined);
 });
 

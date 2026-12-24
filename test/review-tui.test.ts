@@ -61,14 +61,14 @@ test('AT-1 None is saved without a question, and an epic has no review', () => {
   assert.deepEqual(t.effects, [{ do: 'review', id: 'x-1', act: { set: 'none' } }]);
   const e = tui(undefined);
   e.keys('v');
-  assert.match(e.screen(), /Only a bead with code of its own has a review/);
+  assert.match(e.screen(), /Only a bead with a branch of its own can be reviewed/);
   assert.equal(e.state().over, undefined);
 });
 
 test('AT-8 a running review shows its agents, and v stops it after a yes', () => {
   const t = tui({ tier: 'standard', run: { run: 'r', state: 'running', tier: 'standard', head: SHA, startedAt: '2026-01-01T00:00:00.000Z', usd: 0, specialists: [{ key: 'bugs', state: 'done' }, { key: 'security', state: 'running' }] } });
   t.keys('shift-tab');
-  assert.match(t.screen(), /A Standard review of commit aaaaaaaa runs\. Specialists at work: 1 of 2 done\..*Bugs: done Security: running/);
+  assert.match(t.screen(), /A Standard review of commit aaaaaaaa is running\. Specialists at work: 1 of 2 done\..*Bugs: Done Security: At work/);
   t.keys('v', 'n');
   assert.deepEqual(t.effects, []);
   t.keys('v', 'y');
@@ -91,9 +91,9 @@ test('AT-1 AT-5 the source starts a review with the commit of the forge, and rea
   const source = createSource(r.ctx, host as never, model as never, { start: async (...a: unknown[]) => void started.push(a), close: async () => {} } as never);
   assert.deepEqual(await source.run({ do: 'review', id: ID, act: { set: 'deep' } }), { type: 'done', text: 'Tier: Deep.' });
   assert.deepEqual(started, []);
-  assert.deepEqual(await source.run({ do: 'review', id: ID, act: { start: 'deep' } }), { type: 'done', text: 'The review runs. It ends when you quit.' });
+  assert.deepEqual(await source.run({ do: 'review', id: ID, act: { start: 'deep' } }), { type: 'done', text: 'The review is running. It stops when you quit.' });
   assert.deepEqual(started, [[ID, 'deep', r.head]]);
-  assert.deepEqual(await source.run({ do: 'review', id: ID, act: 'stop' }), { type: 'failed', text: 'No review of this bead runs.' });
+  assert.deepEqual(await source.run({ do: 'review', id: ID, act: 'stop' }), { type: 'failed', text: 'No review of this bead is running.' });
   await r.review();
   const o = await source.open(ID);
   assert.equal(o.review!.result!.findings[0]!.title, 'Reads past the end');

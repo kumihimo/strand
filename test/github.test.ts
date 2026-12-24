@@ -130,32 +130,32 @@ test('combineCheckRuns', () => {
 test('ghMissing: a gh that cannot start gives the install message, and later calls fail at once', async () => {
   const f = fakeGh(() => Promise.reject(new ToolMissingError('gh', 'Install gh and make sure it is on PATH')));
   const github = createGitHub({ gh: f.gh });
-  await assert.rejects(github.findPullForBranch('acme', 'app', 'b'), /GitHub CLI \(gh\) not found: install it and run gh auth login/);
-  await assert.rejects(github.checks('acme', 'app', 's'), /GitHub CLI \(gh\) not found/);
+  await assert.rejects(github.findPullForBranch('acme', 'app', 'b'), /The GitHub CLI \(gh\) was not found\. Install it and run gh auth login\./);
+  await assert.rejects(github.checks('acme', 'app', 's'), /GitHub CLI \(gh\) was not found/);
   assert.equal(f.calls.length, 1);
 });
 
 test('a gh that is not signed in says to run gh auth login', async () => {
   const f = fakeGh(() => Promise.resolve({ code: 1, stdout: '', stderr: 'HTTP 401: Bad credentials (https://api.github.com/...)\n' }));
-  await assert.rejects(createGitHub({ gh: f.gh }).findPullForBranch('acme', 'app', 'b'), /gh is not signed in: run gh auth login/);
+  await assert.rejects(createGitHub({ gh: f.gh }).findPullForBranch('acme', 'app', 'b'), /The GitHub CLI is not signed in\. Run gh auth login\./);
 });
 
 test('a gh that is not signed in is remembered: later calls fail at once', async () => {
   const f = fakeGh(() => Promise.resolve({ code: 1, stdout: '', stderr: 'To get started with GitHub CLI, please run:  gh auth login\n' }));
   const github = createGitHub({ gh: f.gh });
-  await assert.rejects(github.findPullForBranch('acme', 'app', 'b'), /^Error: gh is not signed in: run gh auth login$/);
-  await assert.rejects(github.checks('acme', 'app', 's'), /^Error: gh is not signed in: run gh auth login$/);
+  await assert.rejects(github.findPullForBranch('acme', 'app', 'b'), /^Error: The GitHub CLI is not signed in\. Run gh auth login\.$/);
+  await assert.rejects(github.checks('acme', 'app', 's'), /^Error: The GitHub CLI is not signed in\. Run gh auth login\.$/);
   assert.equal(f.calls.length, 1);
 });
 
 test('a failure that mentions auth in a branch name is not taken for a sign-in problem', async () => {
   const f = fakeGh(() => Promise.resolve({ code: 1, stdout: '', stderr: 'HTTP 422: Validation Failed: A pull request already exists for acme:ada/oauth-fix.\n' }));
-  await assert.rejects(createGitHub({ gh: f.gh }).findPullForBranch('acme', 'app', 'ada/oauth-fix'), /failed: HTTP 422: Validation Failed/);
+  await assert.rejects(createGitHub({ gh: f.gh }).findPullForBranch('acme', 'app', 'ada/oauth-fix'), /GitHub refused this\. HTTP 422: Validation Failed/);
 });
 
 test('any other gh failure names the call and the first stderr line', async () => {
   const f = fakeGh(() => Promise.resolve({ code: 1, stdout: '', stderr: 'HTTP 404: Not Found\nmore\n' }));
-  await assert.rejects(createGitHub({ gh: f.gh }).checks('acme', 'app', 's'), /^Error: gh api repos\/acme\/app\/commits\/s\/check-runs\?per_page=100 failed: HTTP 404: Not Found$/);
+  await assert.rejects(createGitHub({ gh: f.gh }).checks('acme', 'app', 's'), /^Error: GitHub refused this\. HTTP 404: Not Found\.$/);
 });
 
 test('a gh that does not answer in time fails, and after three in a row later calls fail at once', async () => {

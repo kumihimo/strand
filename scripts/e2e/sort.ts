@@ -27,9 +27,9 @@ const BETWEEN = [1200, 1150, 1100, 1024];
 /** A heading that holds only buttons under it. Any other heading must sort. */
 const CONTROLS = ['Remove'];
 
-const STATUS = ['in progress', 'awaiting approval', 'ready', 'blocked', 'on hold', 'closed'];
+const STATUS = ['In progress', 'Awaiting approval', 'Ready', 'Blocked', 'On hold', 'Closed'];
 const STAGE = ['Backlog', 'Specify', 'Build', 'Verify', 'Review', 'Done'];
-const STATE = ['live', 'ended', 'archived'];
+const STATE = ['Live', 'Ended', 'Archived'];
 
 const byText = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
 const byPlace = (list: string[]) => (a: string, b: string) => {
@@ -50,16 +50,15 @@ const byId = (a: string, b: string) => {
 /** How each column's cells compare. A new column fails here until it says what its order is. */
 const ORDER: Record<string, (a: string, b: string) => number> = {
   Queue: byNumber,
-  Child: byId,
   Bead: byId,
   Epic: byId,
-  Prio: byNumber,
+  Priority: byNumber,
   Title: byText,
   Type: byText,
   Status: byPlace(STATUS),
   Stage: byPlace(STAGE),
   'Date created': (a, b) => Date.parse(a) - Date.parse(b),
-  'Blocked by': byId,
+  'Waits for': byId,
   Session: (a, b) => (a < b ? -1 : a > b ? 1 : 0),
   Started: (a, b) => Date.parse(`${a.replace(' ', 'T')}Z`) - Date.parse(`${b.replace(' ', 'T')}Z`),
   State: byPlace(STATE),
@@ -90,7 +89,7 @@ const column = (table: Locator, i: number): Promise<string[]> =>
         if (time) return time.dateTime;
         const dot = cell.querySelector<HTMLElement>('[aria-label^="Epic "]');
         const text = dot ? dot.ariaLabel!.split(' ')[1]! : (cell.querySelector('a') ?? cell).textContent!.trim();
-        return text === '—' || (cell.querySelector('[role="checkbox"]') && !/#\d/.test(text)) ? '' : text;
+        return text === 'None' || (cell.querySelector('[role="checkbox"]') && !/#\d/.test(text)) ? '' : text;
       }),
     i,
   );
@@ -150,7 +149,7 @@ async function checkTable(page: Page, name: string, table: Locator, cells = colu
 
 /**
  * Headings stay inside their cell, on one line, or two in a narrow table for the ones of two words, and the page does not scroll sideways. With `tables`, every column is in
- * view without scrolling the table, buttons included; only Blocked by, on Epics, may be cut.
+ * view without scrolling the table, buttons included; only Waits for, on Epics, may be cut.
  */
 async function checkFit(page: Page, name: string, tables = true): Promise<void> {
   const bad = await page.evaluate((tables) => {
@@ -160,7 +159,7 @@ async function checkFit(page: Page, name: string, tables = true): Promise<void> 
       if (!box.clientWidth || !tables) continue;
       const edge = box.getBoundingClientRect().left + box.clientWidth + 1;
       const cut = [...box.querySelectorAll('th')].filter((th) => th.getBoundingClientRect().right > edge).map((th) => th.textContent!.trim());
-      if (cut.some((c) => c !== 'Blocked by')) out.push(`${cut.join(' and ')} out of view, the table is ${box.scrollWidth} px in ${box.clientWidth}`);
+      if (cut.some((c) => c !== 'Waits for')) out.push(`${cut.join(' and ')} out of view, the table is ${box.scrollWidth} px in ${box.clientWidth}`);
     }
     for (const th of document.querySelectorAll('th')) {
       const [cell, b] = [th.getBoundingClientRect(), th.querySelector('button')?.getBoundingClientRect()];
@@ -304,11 +303,11 @@ async function main(): Promise<void> {
     await select.selectOption('stage');
     const before = await sorted(inPage);
     if (!before?.startsWith('Stage ')) fail(`the select says Stage, the table ${before}`);
-    await inPage.getByRole('button', { name: 'Blocked by', exact: true }).click();
-    if ((await select.inputValue()) !== 'blockedBy') fail(`the table is by Blocked by, the select says ${await select.inputValue()}`);
+    await inPage.getByRole('button', { name: 'Waits for', exact: true }).click();
+    if ((await select.inputValue()) !== 'blockedBy') fail(`the table is by Waits for, the select says ${await select.inputValue()}`);
     await page.getByRole('button', { name: 'Clear', exact: true }).click();
-    if ((await sorted(inPage)) !== 'Prio ascending' || (await select.inputValue()) !== 'priority') fail('Clear does not bring the default order back');
-    console.log('Epics: the Sort select and the headings follow each other; Clear goes back to Prio');
+    if ((await sorted(inPage)) !== 'Priority ascending' || (await select.inputValue()) !== 'priority') fail('Clear does not bring the default order back');
+    console.log('Epics: the Sort select and the headings follow each other; Clear goes back to Priority');
 
     // A live update: rows move, the sort, the ticks and the focus stay. Ticks keep their own order.
     await inPage.getByRole('button', { name: 'Title', exact: true }).click();
@@ -350,7 +349,7 @@ async function main(): Promise<void> {
     await page.reload();
     for (const [hash, table] of want) {
       await go(hash);
-      if ((await sorted(table)) !== 'Prio ascending') fail(`with a broken stored sort ${hash} is by ${await sorted(table)}`);
+      if ((await sorted(table)) !== 'Priority ascending') fail(`with a broken stored sort ${hash} is by ${await sorted(table)}`);
     }
     await activity(`#/milestones/${milestone}`);
     if ((await sorted(sessions)) !== 'Started ascending' || (await sorted(comments)) !== 'When descending') fail(`with a broken stored sort the drawer is by ${await sorted(sessions)} and ${await sorted(comments)}`);

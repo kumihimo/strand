@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BeadCard, Epic } from '../src/cockpit/model.ts';
 import { createBead } from '../src/core/create-bead.ts';
-import { captureProblems, specProblems } from '../src/core/facts.ts';
+import { TITLE_MAX, captureProblems, problemField, specProblems } from '../src/core/facts.ts';
 import type { Stage } from '../src/core/stage.ts';
 import {
   ACCEPTANCE_PLACEHOLDER,
@@ -17,9 +17,7 @@ import {
   hasBeadDrag,
   emptyForm,
   epicSegments,
-  fieldOf,
   filterRepos,
-  TITLE_MAX,
   formTouched,
   approveCount,
   makePrimary,
@@ -125,12 +123,12 @@ test('validateNewBead: the capture rules name the field that is wrong', () => {
   assert.deepEqual(Object.keys(errs(filled({ parent: '' }))), ['parent']);
 });
 
-test('fieldOf routes each capture and spec message to its field', () => {
-  assert.equal(fieldOf(captureProblems({ title: 'x'.repeat(TITLE_MAX + 1), type: 'task', parent: 'e' })[0]!), 'title');
-  assert.equal(fieldOf(captureProblems({ title: 'ok', type: 'task' })[0]!), 'parent');
-  assert.equal(fieldOf(specProblems({ type: 'task', description: 'nope', acceptance: CRITERION })[0]!), 'description');
-  assert.equal(fieldOf(specProblems({ type: 'task', description: STORY, acceptance: '' })[0]!), 'acceptance');
-  assert.equal(fieldOf(specProblems({ type: 'task', description: STORY, acceptance: 'plain' })[0]!), 'acceptance');
+test('problemField routes each capture and spec message to its field', () => {
+  assert.equal(problemField(captureProblems({ title: 'x'.repeat(TITLE_MAX + 1), type: 'task', parent: 'e' })[0]!), 'title');
+  assert.equal(problemField(captureProblems({ title: 'ok', type: 'task' })[0]!), 'parent');
+  assert.equal(problemField(specProblems({ type: 'task', description: 'nope', acceptance: CRITERION })[0]!), 'description');
+  assert.equal(problemField(specProblems({ type: 'task', description: STORY, acceptance: '' })[0]!), 'acceptance');
+  assert.equal(problemField(specProblems({ type: 'task', description: STORY, acceptance: 'plain' })[0]!), 'acceptance');
 });
 
 test('the title limit is the server limit', () => {
@@ -142,7 +140,7 @@ test('validateNewBead: epics need no parent; with no repo it is a non-code bead'
   assert.ok('ok' in validateNewBead(filled({ type: 'epic', parent: '' })));
   const chore = validateNewBead(filled({ type: 'chore', description: '', acceptance: '' }));
   assert.deepEqual(chore, { ok: { title: 'Do it', type: 'chore', priority: 2, parent: 'e-1' } });
-  assert.equal(NO_REPO_NOTE, 'No repo: this bead cannot start a session until one is set.');
+  assert.equal(NO_REPO_NOTE, 'A bead needs a repo before a session can start.');
 });
 
 test('validateNewBead: unknown types, bad priority and repo names', () => {
@@ -173,7 +171,7 @@ test('makePrimary moves a ticked repo to the front and keeps the order of the re
 });
 
 test('the empty Parent option reads (none), and the bead forms hold no em dash', () => {
-  assert.equal(NO_PARENT_OPTION, '(none)');
+  assert.equal(NO_PARENT_OPTION, 'No epic');
   for (const f of ['NewBead.tsx', 'EditBead.tsx']) {
     const src = readFileSync(join(import.meta.dirname, '..', 'ui', 'src', 'components', f), 'utf8');
     assert.ok(!src.includes('—'), f);
@@ -258,7 +256,7 @@ test('dropVerdict: every other pair is refused with the reason of its target col
         assert.equal(v.ok, true, pair);
       } else if (to === 'backlog' || to === 'specify') {
         // Nothing moves into Backlog or Specify by hand except the two allowed pairs.
-        const reason = to === 'backlog' ? 'Only a Specify bead can go back to Backlog.' : 'Only a Backlog bead can start specifying.';
+        const reason = to === 'backlog' ? 'Only a bead in Specify can go back to Backlog.' : 'Only a bead in Backlog can start specifying.';
         assert.deepEqual(v, { ok: false, reason }, pair);
       } else {
         assert.deepEqual(v, { ok: false, reason: REFUSED[to]! }, pair);
@@ -341,39 +339,39 @@ const facts = (o: Partial<ActionFacts> = {}): ActionFacts => ({ type: 'task', st
 test('deleteVerdict: only a bead nothing points at can be deleted, with the first reason', () => {
   assert.deepEqual(deleteVerdict(facts()), { ok: true });
   assert.deepEqual(deleteVerdict(facts({ status: 'closed' })), { ok: true });
-  assert.deepEqual(deleteVerdict(facts({ hasBranch: true, hasPr: true })), { ok: false, reason: 'Has a branch.' });
-  assert.deepEqual(deleteVerdict(facts({ hasPr: true })), { ok: false, reason: 'Has a PR.' });
+  assert.deepEqual(deleteVerdict(facts({ hasBranch: true, hasPr: true })), { ok: false, reason: 'It has a branch, so it cannot be deleted.' });
+  assert.deepEqual(deleteVerdict(facts({ hasPr: true })), { ok: false, reason: 'It has a PR, so it cannot be deleted.' });
   assert.deepEqual(deleteVerdict(facts({ live: true })), { ok: false, reason: 'Stop the session first.' });
-  assert.deepEqual(deleteVerdict(facts({ children: 1 })), { ok: false, reason: 'Has 1 child bead.' });
-  assert.deepEqual(deleteVerdict(facts({ children: 3 })), { ok: false, reason: 'Has 3 child beads.' });
-  assert.deepEqual(deleteVerdict(facts({ type: 'epic', children: 1 })), { ok: false, reason: 'Has 1 child bead. Move them to another epic or take them out first, closed ones too.' });
+  assert.deepEqual(deleteVerdict(facts({ children: 1 })), { ok: false, reason: '1 bead is under it. Move it to another epic first.' });
+  assert.deepEqual(deleteVerdict(facts({ children: 3 })), { ok: false, reason: '3 beads are under it. Move them to another epic first, closed ones too.' });
+  assert.deepEqual(deleteVerdict(facts({ type: 'epic', children: 1 })), { ok: false, reason: '1 bead is under it. Move it to another epic first.' });
   assert.deepEqual(deleteVerdict(facts({ type: 'epic', chat: true })), { ok: false, reason: 'Stop its manager chat first.' });
-  assert.deepEqual(deleteVerdict(facts({ dependents: 1 })), { ok: false, reason: '1 bead depends on it.' });
-  assert.deepEqual(deleteVerdict(facts({ dependents: 2 })), { ok: false, reason: '2 beads depend on it.' });
+  assert.deepEqual(deleteVerdict(facts({ dependents: 1 })), { ok: false, reason: '1 bead waits for it. Remove that link first.' });
+  assert.deepEqual(deleteVerdict(facts({ dependents: 2 })), { ok: false, reason: '2 beads wait for it. Remove those links first.' });
 });
 
 test('closeVerdict and reopenVerdict: a bead with a branch closes only by its merge and stays closed', () => {
   assert.deepEqual(closeVerdict(facts()), { ok: true });
   assert.deepEqual(closeVerdict(facts({ status: 'in_progress' })), { ok: true });
-  assert.deepEqual(closeVerdict(facts({ status: 'closed' })), { ok: false, reason: 'Already closed.' });
-  assert.deepEqual(closeVerdict(facts({ hasBranch: true })), { ok: false, reason: 'Has a branch.' });
-  assert.deepEqual(closeVerdict(facts({ hasPr: true })), { ok: false, reason: 'Has a PR.' });
+  assert.deepEqual(closeVerdict(facts({ status: 'closed' })), { ok: false, reason: 'It is closed already.' });
+  assert.deepEqual(closeVerdict(facts({ hasBranch: true })), { ok: false, reason: 'It has a branch. It closes when its PR merges.' });
+  assert.deepEqual(closeVerdict(facts({ hasPr: true })), { ok: false, reason: 'It has a PR. It closes when the PR merges.' });
   assert.deepEqual(closeVerdict(facts({ live: true })), { ok: false, reason: 'Stop the session first.' });
   assert.deepEqual(reopenVerdict(facts({ status: 'closed' })), { ok: true });
-  assert.deepEqual(reopenVerdict(facts()), { ok: false, reason: 'Not closed.' });
-  assert.deepEqual(reopenVerdict(facts({ status: 'closed', hasBranch: true })), { ok: false, reason: 'Has a branch.' });
+  assert.deepEqual(reopenVerdict(facts()), { ok: false, reason: 'It is not closed.' });
+  assert.deepEqual(reopenVerdict(facts({ status: 'closed', hasBranch: true })), { ok: false, reason: 'It has a branch. File a new bead for more work.' });
 });
 
 test('linkProblem checks the shape of a link edit', () => {
   assert.equal(linkProblem('t-1', { action: 'add', kind: 'blocks', target: 't-2' }), undefined);
   assert.equal(linkProblem('t-1', { action: 'remove', kind: 'discovered-from', target: 't-2' }), undefined);
-  assert.equal(linkProblem('t-1', { action: 'add', kind: 'discovered-from', target: 't-2' }), 'a discovered-from link can only be removed');
-  assert.equal(linkProblem('t-1', { action: 'add', kind: 'blocks', target: 't-1' }), 'a bead cannot link to itself');
-  assert.equal(linkProblem('t-1', { action: 'add', kind: 'parent-child', target: 't-2' }), 'invalid kind');
-  assert.equal(linkProblem('t-1', { action: 'swap', kind: 'blocks', target: 't-2' }), 'invalid action');
-  assert.equal(linkProblem('t-1', { action: 'add', kind: 'blocks', target: '--help' }), 'enter a bead id');
-  assert.equal(linkProblem('t-1', { action: 'add', kind: 'blocks', target: '' }), 'enter a bead id');
-  assert.equal(linkProblem('t-1', { action: 'add', kind: 'blocks', target: 5 }), 'enter a bead id');
+  assert.equal(linkProblem('t-1', { action: 'add', kind: 'discovered-from', target: 't-2' }), 'This kind of link can only be removed.');
+  assert.equal(linkProblem('t-1', { action: 'add', kind: 'blocks', target: 't-1' }), 'A bead cannot link to itself.');
+  assert.equal(linkProblem('t-1', { action: 'add', kind: 'parent-child', target: 't-2' }), 'Unknown kind of link.');
+  assert.equal(linkProblem('t-1', { action: 'swap', kind: 'blocks', target: 't-2' }), 'Unknown action.');
+  assert.equal(linkProblem('t-1', { action: 'add', kind: 'blocks', target: '--help' }), 'Enter a bead id.');
+  assert.equal(linkProblem('t-1', { action: 'add', kind: 'blocks', target: '' }), 'Enter a bead id.');
+  assert.equal(linkProblem('t-1', { action: 'add', kind: 'blocks', target: 5 }), 'Enter a bead id.');
 });
 
 test('commentProblem and closeReasonProblem refuse blank and over-long text', () => {

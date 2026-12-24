@@ -2,16 +2,16 @@ import { createReadStream } from 'node:fs';
 import { basename } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../cli/ctx.ts';
-import { SpecProblemsError, requestChanges } from '../core/approve.ts';
-import { BdError } from '../core/bd.ts';
-import { ActionError } from '../core/bead-rules.ts';
+import { NOTE_PROBLEM, SpecProblemsError, requestChanges } from '../core/approve.ts';
+import { BdError, beadsFailed } from '../core/bd.ts';
+import { ActionError, NO_SUCH_ID, noBead } from '../core/bead-rules.ts';
 import { BEAD_ID, createBead } from '../core/create-bead.ts';
 import { releaseClaim } from '../core/release.ts';
 import { StaleEditError, editBead, editProblem, type BeadEdit } from '../core/edit-bead.ts';
 import type { RepoCache } from '../core/repos.ts';
 import { checkUrl, contentTypeFor, resolveArtefact } from './actions.ts';
 import { openTarget, type TargetOpener } from './open.ts';
-import { APPROVED_LINE, STALE, approveShown, changesLine, typeInto } from './shared-actions.ts';
+import { APPROVED_LINE, STALE, afterWrite, approveShown, changesLine, typeInto } from './shared-actions.ts';
 import type { CockpitTerminals } from '../host/client.ts';
 import type { CockpitModel } from './server.ts';
 
@@ -21,28 +21,20 @@ export function registerReadRoutes(app: FastifyInstance, model: CockpitModel): v
   app.get('/api/beads/:id', async (req, reply) => {
     const id = (req.params as { id: string }).id;
     // Never forward or echo odd input (`--help`, long strings) to bd.
-    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'bead not found' });
+    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: NO_SUCH_ID });
     return model.detail(id);
   });
   app.get('/api/epics', async () => model.epics());
   app.get('/api/epics/:id/tree', async (req, reply) => {
     const id = (req.params as { id: string }).id;
-    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'epic not found' });
+    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'No epic has this id.' });
     return model.epicTree(id);
   });
   app.get('/api/milestones', async () => model.milestones());
   app.get('/api/starts', async () => model.starts());
 }
 
-/** The messages createBead and editBead throw for bad input, the capture and spec rules, and repo names. */
-function isFilingMessage(m: string): boolean {
-  return (
-    /^(title|--type|--priority|invalid |needs |criterion |unknown repo |a bead with context folders )/.test(m) ||
-    /^\d+ acceptance lines? (is|are) not in the form/.test(m) ||
-    m.includes('is required') ||
-    m.startsWith('description must open')
-  );
-}
+const STATUS: Record<ActionError['code'], number> = { 'not-found': 404, refused: 409, invalid: 400 };
 
 const asObject = (b: unknown): Record<string, unknown> => (typeof b === 'object' && b !== null && !Array.isArray(b) ? (b as Record<string, unknown>) : {});
 
@@ -61,24 +53,20 @@ export function registerActionRoutes(
 
   app.post('/api/beads/:id/approve', async (req, reply) => {
     const id = (req.params as { id: string }).id;
-    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'bead not found' });
+    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: NO_SUCH_ID });
     // The version the engineer looked at. Optional, so other callers are unchanged; when sent, a bead that
     // moved since (Claude rewrote the criteria beside the button) is not approved.
     const { version } = asObject(req.body);
-    if (version !== undefined && (typeof version !== 'string' || !version)) return reply.code(400).send({ error: 'version must be text' });
+    if (version !== undefined && (typeof version !== 'string' || !version)) return reply.code(400).send({ error: 'The version must be text.' });
     try {
       const r = await approveShown(ctx, id, version);
       const typed = await typeInto(ctx, terminals, id, APPROVED_LINE);
       return r.warn ? { approved: true, warn: r.warn, typed } : { approved: true, typed };
     } catch (e) {
       if (e instanceof StaleEditError) return reply.code(409).send({ error: STALE, current: await model.detail(id) });
-      const m = e instanceof Error ? e.message : String(e);
-      if (m === `bead ${id} not found` || (e instanceof BdError && /no issue found matching/.test(e.message + e.stderr))) {
-        return reply.code(404).send({ error: `bead ${id} not found` });
-      }
-      if (e instanceof SpecProblemsError || m === `bead ${id} is closed` || m === `bead ${id} is already approved` || /WIP limit/.test(m)) {
-        return reply.code(409).send({ error: m });
-      }
+      if (e instanceof BdError && /no issue found matching/.test(e.message + e.stderr)) return reply.code(404).send({ error: noBead(id) });
+      if (e instanceof SpecProblemsError) return reply.code(409).send({ error: e.message });
+      if (e instanceof ActionError) return reply.code(STATUS[e.code]).send({ error: e.message });
       throw e;
     } finally {
       model.invalidate();
@@ -87,15 +75,14 @@ export function registerActionRoutes(
 
   app.post('/api/beads/:id/release', async (req, reply) => {
     const id = (req.params as { id: string }).id;
-    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'bead not found' });
+    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: NO_SUCH_ID });
     try {
       // Ask the terminal manager: the client's idea of "no session" is not trusted.
       const { failed } = await releaseClaim(ctx, id, { hasLiveTerminal: (await terminals?.liveFor(id)) !== undefined });
-      return failed > 0 ? { released: true, warning: `Released. ${failed} session binding(s) could not be cleared.` } : { released: true };
+      const warning = afterWrite('Released', { failed });
+      return warning ? { released: true, warning } : { released: true };
     } catch (e) {
-      const m = e instanceof Error ? e.message : String(e);
-      if (m === `bead ${id} not found`) return reply.code(404).send({ error: m });
-      if (m === `bead ${id} is not in Specify` || m === `bead ${id} has a live session`) return reply.code(409).send({ error: m });
+      if (e instanceof ActionError) return reply.code(STATUS[e.code]).send({ error: e.message });
       throw e;
     } finally {
       model.invalidate();
@@ -104,14 +91,14 @@ export function registerActionRoutes(
 
   app.put('/api/beads/:id', async (req, reply) => {
     const id = (req.params as { id: string }).id;
-    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'bead not found' });
+    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: NO_SUCH_ID });
     const b = asObject(req.body);
     const edit: BeadEdit = {};
     for (const k of ['title', 'description', 'acceptance', 'design', 'type', 'priority', 'parent', 'due', 'repo', 'context', 'milestone', 'colour'] as const) {
       if (b[k] !== undefined) (edit as Record<string, unknown>)[k] = b[k];
     }
     try {
-      if (typeof b.version !== 'string' || !b.version) return reply.code(400).send({ error: 'version is required' });
+      if (typeof b.version !== 'string' || !b.version) return reply.code(400).send({ error: 'The version is missing. Open the bead again.' });
       const bad = editProblem(edit);
       if (bad) return reply.code(400).send({ error: bad });
       const { changed, rebaselined, warning } = await editBead(ctx, id, edit, { version: b.version, known: repos.list().repos });
@@ -121,15 +108,13 @@ export function registerActionRoutes(
         model.invalidate();
         return reply.code(409).send({ error: STALE, current: await model.detail(id) });
       }
-      const m = e instanceof Error ? e.message : String(e);
-      if (m === `bead ${id} is closed` || m.startsWith(`bead ${id} has a branch in `)) return reply.code(409).send({ error: m });
       if (e instanceof BdError) {
-        if (/no issue found matching/.test(e.message + e.stderr)) return reply.code(404).send({ error: `bead ${id} not found` });
+        if (/no issue found matching/.test(e.message + e.stderr)) return reply.code(404).send({ error: noBead(id) });
         // bd refused the engineer's input (an unknown parent): its own reason. Any other bd trouble is not their doing.
         if (/parent issue .* not found/.test(e.stderr)) return reply.code(400).send({ error: e.firstStderrLine });
-        return reply.code(503).send({ error: `Beads unavailable: ${e.firstStderrLine}` });
+        return reply.code(503).send({ error: beadsFailed(e.firstStderrLine) });
       }
-      if (isFilingMessage(m) || (e instanceof ActionError && e.code === 'invalid')) return reply.code(400).send({ error: m });
+      if (e instanceof ActionError) return reply.code(STATUS[e.code]).send({ error: e.message });
       throw e;
     } finally {
       model.invalidate();
@@ -138,16 +123,16 @@ export function registerActionRoutes(
 
   app.post('/api/beads/:id/request-changes', async (req, reply) => {
     const id = (req.params as { id: string }).id;
-    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: 'bead not found' });
+    if (!BEAD_ID.test(id)) return reply.code(404).send({ error: NO_SUCH_ID });
     const { note } = asObject(req.body);
     if (typeof note !== 'string' || note.length < 1 || note.length > 2000) {
-      return reply.code(400).send({ error: 'note must be 1 to 2000 characters' });
+      return reply.code(400).send({ error: NOTE_PROBLEM });
     }
     try {
       await requestChanges(ctx, id, note);
       return { ok: true, typed: await typeInto(ctx, terminals, id, changesLine(note)) };
     } catch (e) {
-      if (e instanceof BdError && /no issue found matching/.test(e.message + e.stderr)) return reply.code(404).send({ error: `bead ${id} not found` });
+      if (e instanceof BdError && /no issue found matching/.test(e.message + e.stderr)) return reply.code(404).send({ error: noBead(id) });
       throw e;
     } finally {
       model.invalidate();
@@ -176,8 +161,7 @@ export function registerActionRoutes(
         repos.list().repos,
       );
     } catch (e) {
-      const m = e instanceof Error ? e.message : String(e);
-      if (isFilingMessage(m) || (e instanceof ActionError && e.code === 'invalid')) return reply.code(400).send({ error: m });
+      if (e instanceof ActionError) return reply.code(e.code === 'invalid' ? 400 : STATUS[e.code]).send({ error: e.message });
       // bd refused (unknown parent, bad input): its own reason, not a 500.
       if (e instanceof BdError) return reply.code(400).send({ error: e.firstStderrLine });
       throw e;
@@ -192,23 +176,23 @@ export function registerActionRoutes(
     const b = asObject(req.body);
     const hasPath = b.path !== undefined;
     const hasUrl = b.url !== undefined;
-    if (hasPath === hasUrl) return reply.code(400).send({ error: 'pass exactly one of path or url' });
+    if (hasPath === hasUrl) return reply.code(400).send({ error: 'Give a path or a url, not both.' });
     let target: string;
     try {
       if (hasUrl) {
-        if (typeof b.url !== 'string') return reply.code(400).send({ error: 'url must be text' });
+        if (typeof b.url !== 'string') return reply.code(400).send({ error: 'The url must be text.' });
         target = checkUrl(b.url).href;
       } else {
-        if (typeof b.path !== 'string' || typeof b.beadId !== 'string') return reply.code(400).send({ error: 'path needs a beadId' });
+        if (typeof b.path !== 'string' || typeof b.beadId !== 'string') return reply.code(400).send({ error: 'A path needs a bead id.' });
         target = resolveArtefact(ctx.config.trackerDir, b.beadId, b.path, { forOpen: true });
       }
     } catch (e) {
-      return reply.code(400).send({ error: e instanceof Error ? e.message : 'refused' });
+      return reply.code(400).send({ error: e instanceof Error ? e.message : 'This file cannot be opened.' });
     }
     try {
       await openTarget(target, opener);
     } catch {
-      return reply.code(500).send({ error: 'could not open' });
+      return reply.code(500).send({ error: 'The program for this could not be started. Open it yourself.' });
     }
     return { ok: true };
   });
@@ -220,7 +204,7 @@ export function registerActionRoutes(
     try {
       file = resolveArtefact(ctx.config.trackerDir, id, typeof rel === 'string' ? rel : '');
     } catch (e) {
-      return reply.code(400).send({ error: e instanceof Error ? e.message : 'refused' });
+      return reply.code(400).send({ error: e instanceof Error ? e.message : 'This file cannot be opened.' });
     }
     const type = contentTypeFor(file);
     reply.header('content-type', type).header('content-disposition', 'inline').header('x-content-type-options', 'nosniff');

@@ -83,7 +83,7 @@ export function lookOf(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = proce
 
 /** Why the full-screen view cannot run here, if it cannot. */
 export function terminalProblem(io: { stdin: { isTTY?: boolean }; stdout: { isTTY?: boolean } }, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): string | undefined {
-  if (!io.stdout.isTTY || !io.stdin.isTTY) return 'strand tui needs a terminal; use strand brief in a script or a pipe';
-  if (platform !== 'win32' && (!env.TERM || env.TERM === 'dumb')) return `strand tui needs a full-screen terminal, and TERM is ${env.TERM || 'not set'}; use strand brief`;
+  if (!io.stdout.isTTY || !io.stdin.isTTY) return 'strand tui needs a terminal. Use strand brief in a script or a pipe.';
+  if (platform !== 'win32' && (!env.TERM || env.TERM === 'dumb')) return `strand tui needs a full-screen terminal, and TERM is ${env.TERM || 'not set'}. Use strand brief here.`;
   return undefined;
 }

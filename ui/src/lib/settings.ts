@@ -65,8 +65,8 @@ const HELP: Readonly<Record<string, string>> = {
   branches: 'Applies to beads you start from now on.',
   branchPrefix: 'Branches are named prefix/topic.',
   prNews: 'Tells a session about failed CI and new comments.',
-  notifyFailed: 'Not when you stop it yourself.',
-  tray: 'Where there are no tray icons, closing the window quits Strand.',
+  notifyFailed: 'Not for a session you stop yourself.',
+  tray: 'Without a tray, closing the window quits Strand.',
   claudePath: 'Empty finds claude on PATH.',
   butPath: 'Empty finds but on PATH.',
   ghPath: 'Empty finds gh on PATH.',
@@ -113,12 +113,10 @@ export function lineOf(f: SettingField, giteaToken = false): string | undefined 
   if (f.envVar) return `Set by ${f.envVar}.`;
   // The hooks and `strand` read the file each time. The app has what it started with.
   if (f.waits) return 'Sessions use it already. Quit and reopen Strand now.';
-  const help = f.key === 'giteaUrl' ? `Its token is kept in the keychain (${giteaToken ? '' : 'none '}in use).` : f.kind === 'number' ? fileText(f) && `Default: ${f.default}.` : HELP[f.key];
+  const help = f.key === 'giteaUrl' ? giteaToken ? 'A token is in use.' : 'No token is in use.' : f.kind === 'number' ? fileText(f) && `Default: ${f.default}.` : HELP[f.key];
   return [help, f.restart ? 'Needs a restart.' : ''].filter(Boolean).join(' ') || undefined;
 }
 
 /** What is wrong with the value of the file, where Strand cannot start with it. */
-export const badLine = (f: SettingField): string | undefined => f.bad && `${JSON.stringify(f.file)} in the config file ${f.bad}.`;
+export const badLine = (f: SettingField): string | undefined => f.bad && `The config file has ${JSON.stringify(f.file)}. ${f.bad}`;
 
-/** A refusal of the server ("must be an absolute path") as a sentence. */
-export const sentence = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}${/[.!?]$/.test(s) ? '' : '.'}`;

@@ -1,4 +1,5 @@
 import { ForgeError, byOf, loginOf, odd, pages, pickPull, pullOf, retryAfter, rows, silence, withIds, type Checks, type RawPull, type Remark } from './forge.ts';
+import { sentence } from './names.ts';
 
 export type CiState = 'none' | 'pending' | 'running' | 'success' | 'failure';
 
@@ -121,14 +122,15 @@ export function createGitea(o: { baseUrl: string; token: string; fetch?: typeof 
       });
     } catch (e) {
       const timedOut = e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError');
-      const error = timedOut ? waits.late(`Gitea ${method} ${path} timed out after ${timeoutMs} ms`) : new ForgeError(`Gitea ${method} ${path} failed: ${(e as Error).message}`, { wide: true });
+      const error = timedOut ? waits.late(`Gitea did not answer within ${timeoutMs / 1000} s. Try again later.`) : new ForgeError(`Gitea could not be reached. Check its address under Settings > Git and pull requests. ${sentence((e as Error).message)}`, { wide: true });
       if (error.wide) unreachable = error;
       throw error;
     }
     waits.answered();
     if (!res.ok) {
       const { status } = res;
-      const e = new ForgeError(`Gitea ${method} ${path} failed: HTTP ${status}`, { status, wide: status === 401 || status === 429 || status === 503, retryAfterMs: retryAfter(res.headers.get('retry-after')) });
+      const e = new ForgeError(`Gitea refused this (HTTP ${status}).${status === 401 || status === 403 ? ' Check the token, and what it may do.' : ''}`, { status, wide: status === 401 || status === 429 || status === 503, retryAfterMs: retryAfter(res.headers.get('retry-after')) });
+      e.cause = `${method} ${path}`; // for whoever reads the log, not for the message
       // Over its limit, or down: the other beads of this refresh need not ask as well.
       if (status === 429 || status === 503) unreachable = e;
       throw e;
@@ -234,7 +236,7 @@ export function createGitea(o: { baseUrl: string; token: string; fetch?: typeof 
 
 export function parseRemote(url: string): { baseUrl: string; owner: string; repo: string } {
   const fail = (): never => {
-    throw new Error(`Cannot parse git remote URL: ${url}`);
+    throw new Error(`The remote ${url} is not an address Strand can read. Correct it with git remote set-url.`);
   };
   const split = (path: string) => {
     const parts = path.replace(/^\/+/, '').replace(/\/+$/, '').replace(/\.git$/, '').split('/');

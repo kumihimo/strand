@@ -30,8 +30,8 @@ test('AT-1 a new epic takes a colour; other beads and unknown names are refused'
   await createBead({ beads }, { title: 'Reports', type: 'epic', colour: 'teal' });
   await createBead({ beads }, { title: 'Reports', type: 'epic', colour: '' });
   assert.deepEqual(made.map((m) => m.labels), [['colour:teal'], []]);
-  await assert.rejects(createBead({ beads }, { title: 'Reports', type: 'epic', colour: 'mauve' }), /unknown colour mauve/);
-  await assert.rejects(createBead({ beads }, { title: 'Reports', type: 'epic', colour: ['red'] }), /unknown colour/);
-  await assert.rejects(createBead({ beads }, { title: 'MVP', type: 'milestone', colour: 'red' }), /only an epic has a colour/);
+  await assert.rejects(createBead({ beads }, { title: 'Reports', type: 'epic', colour: 'mauve' }), /mauve is not a colour of an epic/);
+  await assert.rejects(createBead({ beads }, { title: 'Reports', type: 'epic', colour: ['red'] }), /is not a colour of an epic/);
+  await assert.rejects(createBead({ beads }, { title: 'MVP', type: 'milestone', colour: 'red' }), /Only an epic has a colour\./);
   assert.equal(made.length, 2);
 });

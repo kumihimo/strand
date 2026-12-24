@@ -101,6 +101,6 @@ test('AT-1, AT-3, AT-4 the TUI shows the same percent, or that there are no bead
   for (const view of ['epics', 'milestones'] as const) {
     assert.match(screen(view, 0, 0), /No beads/);
     assert.doesNotMatch(screen(view, 0, 0), /%|0\/0/);
-    assert.equal(screen(view, 0, 0).match(/No /g)!.length, 1, 'said once');
+    assert.equal(screen(view, 0, 0).match(/No beads/g)!.length, 1, 'said once');
   }
 });

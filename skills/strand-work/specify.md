@@ -1,12 +1,12 @@
 # Specify
 
-Goal: a spec the engineer can approve: a user story, acceptance criteria that each name their check, and a spec body. Do not write production code. File edits are refused in this stage, except under `docs/rfc/` and `docs/adr/`. Writing to the bead is allowed.
+Goal: a spec the engineer can approve: a story, criteria that each name their check, and a spec. Do not write production code. File edits are refused in this stage, except under `docs/rfc/` and `docs/adr/`. Writing to the bead is allowed.
 
 ## 1. Understand
 
 - If intent is unclear, ask the engineer questions first (superpowers:brainstorming). One question at a time.
 
-## 2. Write the spec body in the bead's format
+## 2. Write the spec in the bead's format
 
 Use the format named in the context (`spec format:`):
 
@@ -17,7 +17,7 @@ Use the format named in the context (`spec format:`):
 - `document`: the RFC or ADR template itself (RFC: Summary, Motivation, Detailed design, Alternatives, Risks, Unresolved questions; ADR: Status, Context, Decision, Consequences). The document is the spec; it goes in `docs/rfc/NNNN-<slug>.md` or `docs/adr/NNNN-<slug>.md`, which you may edit in this stage.
 - `brief`: the playbook brief for the bead type (EULA review, DPIA, deck, incident, retro).
 
-## 3. Risk and legal rows (in the spec body)
+## 3. Risk and legal rows (in the spec)
 
 - Risk matrix. Required when the bead touches auth, personal data, money or public APIs; skip otherwise. A table: risk, likelihood, impact (likelihood × impact: low/medium/high each), mitigation. Group mitigations as policy, technology and people.
 - Legal and ethics rows, when the bead touches personal data or automated decisions:
@@ -36,14 +36,14 @@ Use the format named in the context (`spec format:`):
   ```
 - One criterion per id (`gwt` and `ears`). A second check on the same scenario is its own scenario with its own id (AT-9), never a second line under AT-8.
 - A UI criterion names a browser check you will run yourself with Playwright (see "Browser checks" in `verify.md`): `(check: Playwright, <what the script does and sees>)`, or the repo's own browser suite command. Use `user confirms in the app` only for what a script cannot drive: a real payment, hardware, or a judgement of look and feel.
-- Keep the leading `- ` on every line. The scenarios themselves stay in the spec body.
+- Keep the leading `- ` on every line. The scenarios themselves stay in the spec.
 - The bead may have been filed with free-text criteria or none. Turn every line into this form now: no prose lines in the acceptance text.
 
 ## 5. Save to the bead
 
-- Story: `bd -C "<tracker dir>" update <id> -d "<text>"` if the description does not open with `As <role>, I want ..., so that ...` yet.
+- Story: `bd -C "<tracker dir>" update <id> -d "<text>"` if the story does not open with `As <role>, I want ..., so that ...` yet.
 - Criteria: `bd -C "<tracker dir>" update <id> --acceptance "<full list>"`. This replaces the whole list, so send every line.
-- Spec body: write it to a temp file, then `bd -C "<tracker dir>" update <id> --design-file <file>`.
+- Spec: write it to a temp file, then `bd -C "<tracker dir>" update <id> --design-file <file>`.
 - Check with `bd -C "<tracker dir>" show <id>`. Add a checkpoint comment.
 
 ## 6. Stop for approval
@@ -52,7 +52,7 @@ Use the format named in the context (`spec format:`):
 - Do not enter plan mode on your own, and do not start Build work. The spec on the bead is what the engineer reviews.
 - An engineer who is already in plan mode can still approve by approving a plan that carries the line `Bead: <id>`; the hook then writes the approval and the criteria baseline.
 - After approval the next prompt carries `Stage changed: specify -> build`. Then plan the build.
-- **Approve spec** and `/strand:approve` check the spec rules and refuse a spec that breaks one (approval by plan or by a claim does not check them): the story line (not for a `chore` or an `epic`), at least one criterion (not for a `chore`), and every acceptance line in the form `- [ ] <text> (check: <command>)`. The cockpit lists what is missing beside the button. Fix the bead before you stop.
+- **Approve spec** and `/strand:approve` check the spec rules and refuse a spec that breaks one (approval by plan or by a claim does not check them): the story (not for a `chore` or an `epic`), at least one criterion (not for a `chore`), and every line of the criteria in the form `- [ ] <text> (check: <command>)`. The cockpit lists what is missing beside the button. Fix the bead before you stop.
 - The engineer may ask for changes instead (Request changes in the cockpit adds a comment starting `changes requested:`). Revise and stop again.
 - Never approve, and never run `bd -C "<tracker dir>" update <id> --claim` to move on. A claim through the Bash tool counts as approval.
 - If the hook answers `The approval was not written: <reason>` (for example a WIP limit in `refuse` mode), tell the engineer the reason and stop. The bead stays in Specify.

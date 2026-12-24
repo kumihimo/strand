@@ -12,6 +12,7 @@ import { beadMode, existingWorktree } from '../../core/worktree.ts';
 import { gitPush } from '../../core/worktree-git.ts';
 import type { Ctx } from '../ctx.ts';
 import { originOf, repoDirFor } from './work.ts';
+import { noBead } from '../../core/bead-rules.ts';
 
 const USAGE = 'usage: strand pr <bead-id> --title <title> (--body <text> | --body-file <file>) [--base <branch>]';
 
@@ -58,7 +59,7 @@ export async function main(args: string[], ctx: Ctx, deps: PrDeps = {}): Promise
   });
   const id = positionals[0];
   if (!id || positionals.length > 1 || !values.title?.trim()) throw new Error(USAGE);
-  if (values.body !== undefined && values['body-file'] !== undefined) throw new Error('pass --body or --body-file, not both');
+  if (values.body !== undefined && values['body-file'] !== undefined) throw new Error('Give --body or --body-file, not both.');
   if (values.body === undefined && values['body-file'] === undefined) throw new Error(USAGE);
   const title = values.title;
   let body = values.body;
@@ -66,19 +67,19 @@ export async function main(args: string[], ctx: Ctx, deps: PrDeps = {}): Promise
     try {
       body = readFileSync(values['body-file']!, 'utf8').replace(/\r\n/g, '\n').trimEnd();
     } catch {
-      throw new Error(`cannot read --body-file ${values['body-file']}`);
+      throw new Error(`The file ${values['body-file']} of --body-file cannot be read.`);
     }
   }
   const snap = await loadSnapshot(ctx.beads);
   const bead = snap.beads.get(id);
-  if (!bead) throw new Error(`bead ${id} not found`);
+  if (!bead) throw new Error(noBead(id));
   for (const [what, text] of [['title', title], ['body', body]] as const) {
     const named = beadIdsIn(text, snap.prefixes, snap.ids);
     if (named.length > 0) throw new Error(`The PR ${what} names bead ${named[0]}. Bead ids stay on this PC.`);
   }
   const worktree = beadMode(ctx.config, bead) === 'worktree';
   const names = branchesOf(bead.labels);
-  if (names.length === 0) throw new Error(`bead ${id} has no branch: label. Make the branch with ${worktree ? 'git switch -c in its worktree' : 'but branch new'} first.`);
+  if (names.length === 0) throw new Error(`Bead ${id} has no branch yet. Make one with ${worktree ? 'git switch -c in its worktree' : 'but branch new'} first.`);
   // Every worktree of a repo knows all its branches; the push runs the repo's hooks where the work is.
   const repoDir = existingWorktree(ctx.config, id) ?? repoDirFor(ctx.config.workspaceRoot, bead);
   // bd returns labels sorted by name, so the last label is not the newest: the open branch wins (RFC 0003 section 3).
@@ -89,16 +90,16 @@ export async function main(args: string[], ctx: Ctx, deps: PrDeps = {}): Promise
   }
   const branch = beadBranch(bead, (n) => open.has(n))!;
   const origin = await originOf(repoDir);
-  if (!origin) throw new Error(`repo folder ${repoDir} has no usable origin remote`);
+  if (!origin) throw new Error(`The repo folder ${repoDir} has no remote origin that Strand can use. Add one with git remote add origin.`);
   const forge = pickForge(origin.host, { giteaUrl: ctx.config.giteaUrl, gitea: ctx.gitea, github: ctx.github });
   if (!forge) {
     // The configured Gitea's own host with no client means its token is missing.
     if (ctx.config.giteaUrl && origin.host === new URL(ctx.config.giteaUrl).hostname.toLowerCase()) {
-      throw new Error('Gitea is not configured (run the installer or set STRAND_GITEA_URL and a token)');
+      throw new Error('Gitea is not set up. Give its address under Settings > Git and pull requests, and its token in STRAND_GITEA_TOKEN.');
     }
     // With no Gitea configured the host might be one, so say how to set it up too.
     const gitea = ctx.config.giteaUrl ? '' : ', or, if it is your Gitea, run the installer or set STRAND_GITEA_URL and a token';
-    throw new Error(`repo folder ${repoDir} is on ${origin.host}, which strand cannot open PRs on yet. Open its PR there by hand${gitea}.`);
+    throw new Error(`Strand cannot open pull requests on ${origin.host}. Open it there by hand${gitea}.`);
   }
   const label = (n: number) => `pr:${origin.owner}/${origin.repo}#${n}`;
 
@@ -119,7 +120,7 @@ export async function main(args: string[], ctx: Ctx, deps: PrDeps = {}): Promise
     // A new pull request has no comments yet, so the first one is news, even while the app is closed (ADR 0057).
     writeSeen(ctx.config.trackerDir, id, { pull: `${origin.owner}/${origin.repo}#${pull.number}`, remarks: [], commits: [] });
   } catch (e) {
-    ctx.err(`strand: the first comments on this pull request may not be told: ${(e as Error).message}`);
+    ctx.err(`strand: the session may not hear of the first comments on this pull request: ${(e as Error).message}`);
   }
   if (values.json) ctx.out(JSON.stringify({ url: pull.url, number: pull.number, branch, base }));
   else ctx.out(pull.url);

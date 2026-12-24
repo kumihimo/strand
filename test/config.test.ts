@@ -39,7 +39,7 @@ test('a relative STRAND_CONFIG_DIR is ignored with one warning line', (t) => {
   assert.equal(configPath('linux', env, '/home/k'), '/x/strand/config.json');
   assert.equal(configPath('win32', { STRAND_CONFIG_DIR: 'rel-cfg-test', APPDATA: 'C:\\A' }, 'C:\\Users\\k'), 'C:\\A\\strand\\config.json');
   assert.equal(err.mock.callCount(), 1);
-  assert.equal(err.mock.calls[0]!.arguments[0], 'warning: STRAND_CONFIG_DIR rel-cfg-test is not an absolute path; ignored');
+  assert.equal(err.mock.calls[0]!.arguments[0], 'warning: STRAND_CONFIG_DIR rel-cfg-test is not a full path, so it is not used.');
 });
 
 test('loadConfig defaults on win32 with no file', () => {
@@ -292,10 +292,10 @@ test('an invalid claudeModel falls back to opus with one warning line', (t) => {
   const err = t.mock.method(console, 'error', () => {});
   assert.equal(claudeCfg(undefined, { STRAND_CLAUDE_MODEL: 'bad model; rm' }).claudeModel, 'opus');
   assert.equal(err.mock.callCount(), 1);
-  assert.equal(err.mock.calls[0]!.arguments[0], 'warning: STRAND_CLAUDE_MODEL "bad model; rm" is not a valid model name; using opus');
+  assert.equal(err.mock.calls[0]!.arguments[0], 'warning: STRAND_CLAUDE_MODEL "bad model; rm" is not a valid model name. Strand uses opus.');
   assert.equal(claudeCfg({ claudeModel: '-sonnet-file' }).claudeModel, 'opus');
   assert.equal(err.mock.callCount(), 2);
-  assert.match(String(err.mock.calls[1]!.arguments[0]), /^warning: claudeModel "-sonnet-file" in .*config\.json is not a valid model name; using opus$/);
+  assert.match(String(err.mock.calls[1]!.arguments[0]), /^warning: claudeModel "-sonnet-file" in .*config\.json is not a valid model name\. Strand uses opus\.$/);
   assert.equal(claudeCfg({ claudeModel: 7 }).claudeModel, 'opus');
   assert.equal(claudeCfg(undefined, { STRAND_CLAUDE_MODEL: 'a'.repeat(65) }).claudeModel, 'opus');
   assert.equal(err.mock.callCount(), 4);
@@ -305,7 +305,7 @@ test('an invalid claudeEffort falls back to high with one warning line', (t) => 
   const err = t.mock.method(console, 'error', () => {});
   assert.equal(claudeCfg(undefined, { STRAND_CLAUDE_EFFORT: 'ultra' }).claudeEffort, 'high');
   assert.equal(err.mock.callCount(), 1);
-  assert.equal(err.mock.calls[0]!.arguments[0], 'warning: STRAND_CLAUDE_EFFORT "ultra" is not one of low, medium, high, xhigh, max, default; using high');
+  assert.equal(err.mock.calls[0]!.arguments[0], 'warning: STRAND_CLAUDE_EFFORT "ultra" is not one of low, medium, high, xhigh, max, default. Strand uses high.');
   assert.equal(claudeCfg({ claudeEffort: 'HIGH' }).claudeEffort, 'high');
   assert.equal(err.mock.callCount(), 2);
 });
@@ -379,7 +379,7 @@ test('applyLegacyEnv fills each missing STRAND_* from its SDLC_* with one deprec
   assert.equal(env.SDLC_WORKSPACE, '/old', 'the old variable is left in place');
   applyLegacyEnv({ SDLC_BRANCH_PREFIX: 'x' });
   assert.equal(err.mock.callCount(), 1);
-  assert.match(String(err.mock.calls[0]!.arguments[0]), /^warning: SDLC_\* environment variables are deprecated; rename them to STRAND_\* \(read: SDLC_GITEA_TOKEN, SDLC_WORKSPACE\)/);
+  assert.match(String(err.mock.calls[0]!.arguments[0]), /^warning: Rename the variables SDLC_\* to STRAND_\* \(read: SDLC_GITEA_TOKEN, SDLC_WORKSPACE\)/);
 });
 
 test('applyLegacyEnv says nothing when no SDLC_* variable is used', (t) => {

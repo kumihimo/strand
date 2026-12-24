@@ -61,7 +61,7 @@ function setup(w: World = {}) {
       calls.show++;
       if (w.show) return w.show(id);
       const b = list.find((x) => x.id === id);
-      if (!b) throw new Error(`bd show ${id}: bead not found`);
+      if (!b) throw new Error(`bd show ${id}: No bead has this id.`);
       return b as unknown as Bead;
     },
     async branchOpen(_dir, name) {
@@ -281,7 +281,7 @@ test('gate_edit: a bound bead deleted elsewhere, or bd missing, allows with a st
     const a = io(input);
     await runHook((i) => onPreToolUse(i, t.deps), 'PreToolUse', a.io);
     assert.equal(a.o.out, '');
-    assert.match(a.o.err, /strand hook PreToolUse: .*not found/);
+    assert.match(a.o.err, /strand hook PreToolUse: .*No bead has this id/);
     assert.equal(a.o.code, 0);
   } finally {
     t.done();
@@ -713,7 +713,7 @@ test('gate_plan: with no Bead line, a bound bead gets the WIP check in refuse mo
   const t = setup({ beads: [...building(3), bead('sub-c2d', { status: 'open' })], mode: 'refuse' });
   try {
     t.bind({ bead: 'sub-c2d' });
-    assert.deepEqual(await gate(t.deps, 'ExitPlanMode', { plan: '# Plan\n\nno bead line' }), { deny: 'Build is at its WIP limit (3/3)' });
+    assert.deepEqual(await gate(t.deps, 'ExitPlanMode', { plan: '# Plan\n\nno bead line' }), { deny: 'Build is at its WIP limit (3/3).' });
   } finally {
     t.done();
   }
@@ -808,7 +808,7 @@ function building(n: number): ListedBead[] {
 
 test('WIP refuse: ExitPlanMode with a Bead line and a Bash claim are denied at the limit', async () => {
   const t = setup({ beads: [...building(3), bead('sub-c2d', { status: 'open' })], mode: 'refuse' });
-  const want = { deny: 'Build is at its WIP limit (3/3)' };
+  const want = { deny: 'Build is at its WIP limit (3/3).' };
   try {
     assert.deepEqual(await gate(t.deps, 'ExitPlanMode', { plan: 'Bead: sub-c2d' }), want);
     assert.deepEqual(await bash(t.deps, 'bd update sub-c2d --claim'), want);
@@ -899,10 +899,10 @@ test('fail open: a refExists error reaches runHook, which allows and logs it', a
 test('buildGateDeps: git errors throw, so the gate fails open', async () => {
   const deps = buildGateDeps({ ...baseEnv(), STRAND_WORKSPACE: join(tmpdir(), 'strand-nonexistent-ws') });
   const gone = join(tmpdir(), 'strand-no-such-repo-dir');
-  await assert.rejects(deps.refExists(gone, 'ada/x'), /working directory not found/);
-  await assert.rejects(deps.branchOpen(gone, 'ada/x'), /working directory not found/);
-  await assert.rejects(deps.mergedPrNumbers(gone, [1]), /working directory not found/);
-  await assert.rejects(deps.remoteRepo(gone), /working directory not found/);
+  await assert.rejects(deps.refExists(gone, 'ada/x'), /The folder .* was not found/);
+  await assert.rejects(deps.branchOpen(gone, 'ada/x'), /The folder .* was not found/);
+  await assert.rejects(deps.mergedPrNumbers(gone, [1]), /The folder .* was not found/);
+  await assert.rejects(deps.remoteRepo(gone), /The folder .* was not found/);
 });
 
 test('buildGateDeps: a git exit code is an answer', async () => {
@@ -978,7 +978,7 @@ test('ids typed without the prefix resolve like bd does', async () => {
   const w = setup({ beads: [...building(3), bead('sub-c2d', { status: 'open' })], mode: 'refuse' });
   try {
     assert.deepEqual(await bash(w.deps, 'bd update b00 --claim'), {}); // already in Build: does not count against itself
-    assert.deepEqual(await bash(w.deps, 'bd update c2d --claim'), { deny: 'Build is at its WIP limit (3/3)' });
+    assert.deepEqual(await bash(w.deps, 'bd update c2d --claim'), { deny: 'Build is at its WIP limit (3/3).' });
   } finally {
     w.done();
   }

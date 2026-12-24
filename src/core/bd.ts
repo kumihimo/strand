@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { forgetBegan } from './presence.ts';
 import { runTool } from './vendor.ts';
+import { sentence } from './names.ts';
+import { noBead } from './bead-rules.ts';
 
 export type Dependency = {
   id: string;
@@ -87,6 +89,11 @@ function extractJson(stdout: string): unknown {
   throw new SyntaxError('no JSON value found');
 }
 
+/** What a person reads when Beads did not do what it was asked. `why` is its own line, or that it did not answer. */
+const BEADS_FAILED = 'Beads had a problem. Try again. ';
+export const beadsFailed = (why: string): string => `${BEADS_FAILED}${sentence(why)}`;
+export const isBeadsFailed = (message: string): boolean => message.startsWith(BEADS_FAILED);
+
 /** bd ran and exited non-zero; `stderr` is what it printed. */
 export class BdError extends Error {
   stderr: string;
@@ -143,7 +150,7 @@ export class Beads {
   async show(id: string): Promise<Bead> {
     const v = await this.json(['show', id]);
     const obj = Array.isArray(v) ? v[0] : v;
-    if (!obj) throw new Error(`bd show ${id}: bead not found`);
+    if (!obj) throw new Error(noBead(id));
     return normalise(obj as Record<string, unknown>);
   }
 
