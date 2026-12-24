@@ -1,205 +1,129 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { SettingField } from '../../../src/core/settings.ts';
-import { ApiError, getSettings, saveSettings, type Settings } from '../api.ts';
-import { notifyChanged } from '../changes.ts';
-import { useDirty } from '../useDirty.ts';
-import { useTools } from '../useTools.ts';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { THEMES, THEME_NAMES, type ThemeChoice } from '../../../src/core/theme.ts';
 import { BranchChoice, useBranches } from '../components/BranchChoice.tsx';
 import { Loading, Notice } from '../components/Notice.tsx';
-import { Button } from '../components/ui/button.tsx';
+import { SettingField, TextFields, ToggleField } from '../components/SettingField.tsx';
 import { Card, CardContent } from '../components/ui/card.tsx';
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '../components/ui/field.tsx';
-import { Input } from '../components/ui/input.tsx';
-import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx';
-import { Switch } from '../components/ui/switch.tsx';
-import { SWITCH } from '../lib/look.ts';
-import { SETTING_GROUPS as GROUPS, SWITCH_GROUP, draftOf, hintsOf, patchOf, placeholderOf, redraft } from '../lib/settings.ts';
+import { FieldGroup } from '../components/ui/field.tsx';
+import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '../components/ui/sidebar.tsx';
+import { PLACE } from '../lib/look.ts';
+import { sectionHref } from '../lib/route.ts';
+import { FOLDERS, SETTINGS_SECTIONS, fileText, type SettingsSection } from '../lib/settings.ts';
+import { useDirty } from '../useDirty.ts';
+import { useCurrentRoute } from '../useRoute.ts';
+import { useSettings, type SettingsStore } from '../useSettings.ts';
+import { useTools } from '../useTools.ts';
 import { SetupView } from './Setup.tsx';
-import { useApi } from '../useApi.ts';
 
-const idOf = (key: string) => `set-${key.replace('.', '-')}`;
+type P = {
+  section?: SettingsSection;
+  theme: ThemeChoice;
+  onTheme: (t: ThemeChoice) => void;
+  onError: (e: unknown) => void;
+  onDirty: (dirty: boolean) => void;
+};
 
-function Control({ f, value, onChange, error }: { f: SettingField; value: string; onChange: (v: string) => void; error?: string }) {
-  const id = idOf(f.key);
-  const describedBy = [error ? `${id}-err` : '', hintsOf(f).length ? `${id}-hint` : ''].filter(Boolean).join(' ') || undefined;
-  const common = { id, disabled: !!f.envVar, 'aria-invalid': error ? true : undefined, 'aria-describedby': describedBy };
-  if (f.kind === 'choice') {
-    return (
-      <NativeSelect className="w-full" {...common} value={value} onChange={(e) => onChange(e.target.value)}>
-        <NativeSelectOption value="">{f.effective !== undefined && !f.file ? `Default (${String(f.effective)})` : 'Default'}</NativeSelectOption>
-        {(f.choices ?? []).map((c) => <NativeSelectOption key={c} value={c}>{c}</NativeSelectOption>)}
-      </NativeSelect>
-    );
-  }
-  return (
-    <Input
-      {...common}
-      type={f.kind === 'number' ? 'number' : 'text'}
-      inputMode={f.kind === 'number' ? 'numeric' : undefined}
-      spellCheck={false}
-      className={f.kind === 'path' || f.kind === 'url' ? 'font-mono text-xs' : undefined}
-      value={value}
-      placeholder={placeholderOf(f)}
-      onChange={(e) => onChange(e.target.value)}
-    />
-  );
-}
+const PATHS = SETTINGS_SECTIONS.find((s) => s.id === 'tools')!.keys;
 
-/** A setting that is on or off, saved as it is pressed. */
-function OnOff({ f, onSave }: { f: SettingField; onSave: (v: 'on' | 'off') => Promise<void> }) {
-  const id = idOf(f.key);
-  const hints = hintsOf(f);
-  const [saving, setSaving] = useState<boolean>();
-  return (
-    <Field orientation="horizontal">
-      <Switch
-        id={id}
-        className={SWITCH}
-        checked={saving ?? f.effective === 'on'}
-        disabled={!!f.envVar}
-        aria-describedby={hints.length ? `${id}-hint` : undefined}
-        onCheckedChange={(on) => {
-          if (saving !== undefined) return;
-          setSaving(on);
-          void onSave(on ? 'on' : 'off').finally(() => setSaving(undefined));
-        }}
-      />
-      <FieldContent>
-        <FieldLabel htmlFor={id}>{f.label}</FieldLabel>
-        {hints.length > 0 && <FieldDescription id={`${id}-hint`}>{hints.join(' ')}</FieldDescription>}
-      </FieldContent>
-    </Field>
-  );
-}
-
-export function SettingsView({ onError, onDirty }: { onError: (e: unknown) => void; onDirty: (dirty: boolean) => void }) {
-  const { data } = useApi(getSettings, 'settings', onError);
-  const [current, setCurrent] = useState<Settings>();
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<string>();
-
-  useEffect(() => {
-    if (!data) return;
-    setCurrent(data);
-    setDraft(draftOf(data.fields));
-  }, [data]);
-
-  const patch = useMemo(() => (current ? patchOf(current.fields, draft) : {}), [current, draft]);
-  const changed = Object.keys(patch).length > 0;
-  useDirty(changed, onDirty);
-
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!changed || saving) return;
-    setSaving(true);
-    setSaved(undefined);
-    try {
-      const next = await saveSettings(patch);
-      setCurrent(next);
-      setDraft(draftOf(next.fields));
-      setErrors({});
-      setSaved(`Saved to ${next.path}`);
-      notifyChanged();
-    } catch (err) {
-      if (err instanceof ApiError && err.fields && Object.keys(err.fields).length) setErrors(err.fields);
-      else onError(err);
-    } finally {
-      setSaving(false);
-    }
-  };
-
+/** The sections in a list at the side, or above in a narrow page, and the one in the address beside it. */
+export function SettingsView({ section = SETTINGS_SECTIONS[0].id, theme, onTheme, onError, onDirty }: P) {
+  const route = useCurrentRoute();
+  const store = useSettings(onError);
+  const { current, unread, saved, save, read, touched } = store;
+  // Here, not in their section: an install goes on, and a pick stays, while another section shows.
   const tools = useTools(onError);
-  // Saved as it is pressed, so the rest of the form keeps what is typed in it.
-  const saveNow = async (key: string, v: string) => {
-    const next = await saveSettings({ [key]: v });
-    if (current) setDraft((d) => redraft(current.fields, next.fields, d));
-    setCurrent(next);
-  };
-  const branches = useBranches(current?.fields.find((f) => f.key === 'branches'), tools, async (v) => {
-    try {
-      await saveNow('branches', v);
-      tools.refresh();
-      notifyChanged();
-    } catch (err) {
-      onError(err);
-      throw err;
-    }
-  }, onError);
+  const { setup, refresh } = tools;
+  const branches = useBranches(
+    current?.fields.find((f) => f.key === 'branches'),
+    tools,
+    store,
+    async (v) => {
+      if (!(await save({ branches: v }))) throw new Error('not saved');
+      refresh();
+    },
+    onError,
+  );
+  // An install saves the path of its tool.
+  useEffect(() => {
+    if (setup) read();
+  }, [setup, read]);
+  // Another path of a tool: the list says which program it is now.
+  useEffect(() => {
+    if (PATHS.some((k) => saved.includes(k))) refresh();
+  }, [saved, refresh]);
+  // Asked in two sections, so it is not one of the fields that go with theirs.
+  useEffect(() => () => touched('branches'), [section, touched]);
 
-  const byKey = new Map((current?.fields ?? []).map((f) => [f.key, f]));
+  // Another section starts at its top. Focus stays on the link that was pressed; when what had it is gone, it goes to the heading.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const was = useRef(section);
+  useEffect(() => {
+    if (was.current === section) return;
+    was.current = section;
+    heading.current?.closest('main')?.scrollTo({ top: 0, behavior: 'instant' });
+    if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
+  }, [section]);
 
+  const { title, keys } = SETTINGS_SECTIONS.find((s) => s.id === section)!;
+  const choice = branches && <BranchChoice branches={branches} store={store} />;
   return (
-    <section aria-label="Settings" aria-busy={!current} className="max-w-3xl">
-      <h2 className="mb-3 text-lg font-semibold">Settings</h2>
-      <SetupView tools={tools} branches={branches} />
-      <h3 className="mb-1 text-base font-semibold">Configuration</h3>
-      <p className="mb-3.5 text-muted-foreground">
-        Saved to <code className="font-mono text-xs">{current?.path ?? 'config.json'}</code>. An empty field uses the default shown in it.
-      </p>
-      {!current && <Loading />}
-      {current && (
-        <form onSubmit={save} noValidate>
-          {GROUPS.map(([title, keys]) => (
-            <Card key={title} className="mb-3 gap-0 py-3">
-              <CardContent className="px-4">
-                <h3 className="mb-2 text-sm font-semibold">{title}</h3>
-                {title === SWITCH_GROUP && <p className="mb-3 text-muted-foreground">Shown on the desktop with the bead's id and title. Each switch is saved as you press it.</p>}
-                <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {keys.map((key) => {
-                    const f = byKey.get(key);
-                    if (!f) return null;
-                    if (title === SWITCH_GROUP) return <div key={key} className="sm:col-span-2"><OnOff f={f} onSave={(v) => saveNow(key, v).catch(onError)} /></div>;
-                    if (key === 'branches') return branches && <div key={key} className="sm:col-span-2"><BranchChoice branches={branches} at="settings" /></div>;
-                    const id = idOf(key);
-                    const hints = hintsOf(f);
-                    return (
-                      <Field key={key} className={f.kind === 'path' || f.kind === 'url' ? 'sm:col-span-2' : undefined}>
-                        <FieldLabel htmlFor={id}>{f.label}</FieldLabel>
-                        <Control
-                          f={f}
-                          value={draft[key] ?? ''}
-                          error={errors[key]}
-                          onChange={(v) => {
-                            setDraft((d) => ({ ...d, [key]: v }));
-                            setSaved(undefined);
-                          }}
-                        />
-                        {errors[key] && <FieldError id={`${id}-err`}>{f.label} {errors[key]}.</FieldError>}
-                        {hints.length > 0 && <FieldDescription id={`${id}-hint`}>{hints.join(' ')}</FieldDescription>}
-                      </Field>
-                    );
-                  })}
+    <section aria-label="Settings" aria-busy={!current && !unread} className="@container max-w-4xl">
+      <h2 className="text-lg font-semibold">Settings</h2>
+      <p className="mb-4 text-muted-foreground">Choices save as you make them. Text saves with its Save button.</p>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-4 @min-[44rem]:grid-cols-[12rem_minmax(0,1fr)]">
+        <nav aria-label="Sections of Settings" className="self-start @min-[44rem]:sticky @min-[44rem]:top-0">
+          <SidebarMenu className="flex-row flex-wrap gap-1 @min-[44rem]:flex-col">
+            {SETTINGS_SECTIONS.map((s) => (
+              <SidebarMenuItem key={s.id}>
+                <SidebarMenuButton asChild isActive={s.id === section} className={PLACE}>
+                  <a href={sectionHref(route, s.id)} aria-current={s.id === section ? 'page' : undefined}>{s.title}</a>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+          </SidebarMenu>
+        </nav>
+        <section aria-label={title}>
+          <h3 ref={heading} tabIndex={-1} className="mb-3 text-base font-semibold outline-none">{title}</h3>
+          {section === 'appearance' && (
+            <Card>
+              <CardContent>
+                <FieldGroup>
+                  <ToggleField label="Theme" options={THEMES.map((value) => ({ value, name: THEME_NAMES[value] }))} value={theme} onPick={(v) => onTheme(v as ThemeChoice)} />
                 </FieldGroup>
-                {title === 'Git and forge' && (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Gitea token: {current.giteaToken ? 'in use' : 'none in use'}. It is kept in the OS keychain, not here.
-                  </p>
-                )}
               </CardContent>
             </Card>
-          ))}
-          <div className="flex items-center gap-3">
-            <Button type="submit" disabled={!changed || saving}>{saving ? 'Saving…' : 'Save'}</Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!changed || saving}
-              onClick={() => {
-                setDraft(draftOf(current.fields));
-                setErrors({});
-              }}
-            >
-              Discard changes
-            </Button>
-            {saved && <span role="status" className="text-xs text-muted-foreground">{saved}</span>}
-          </div>
-          {Object.keys(errors).length > 0 && (
-            <Notice kind="error" className="mt-3">Nothing was saved. Fix the fields marked above.</Notice>
           )}
-        </form>
-      )}
+          {section === 'tools' && <SetupView tools={tools} branches={branches} choice={choice} />}
+          {keys.length > 0 && unread && <Notice kind="error" className="mt-0 mb-3">{unread}</Notice>}
+          {keys.length > 0 && !current && !unread && <Loading />}
+          {keys.length > 0 && current && <Fields key={section} keys={keys} store={store} choice={choice} onDirty={onDirty} />}
+          {section === 'notifications' && <p className="mt-3 text-muted-foreground">Notifications show the bead's id and title. All are on by default.</p>}
+          {section === 'workspace' && current && <p className="mt-3 wrap-anywhere text-muted-foreground">Settings are saved in {current.path}.</p>}
+        </section>
+      </div>
     </section>
+  );
+}
+
+/** The settings of one section, and the text typed in them. It goes with the section, which asks first. */
+function Fields({ keys, store, choice, onDirty }: { keys: readonly string[]; store: SettingsStore; choice: React.ReactNode; onDirty: (dirty: boolean) => void }) {
+  const { fields, giteaToken } = store.current!;
+  const [typed, setTyped] = useState<Record<string, string | undefined>>({});
+  const type = useCallback((key: string, text: string | undefined) => setTyped((t) => ({ ...t, [key]: text })), []);
+  const shown = keys.flatMap((k) => fields.find((f) => f.key === k) ?? []);
+  const folders = shown.filter((f) => FOLDERS.includes(f.key));
+  useDirty(shown.some((f) => typed[f.key] !== undefined && typed[f.key] !== fileText(f)), onDirty);
+  // What was said about a field is not true of the section when it is opened again.
+  const { touched } = store;
+  useEffect(() => () => keys.forEach(touched), [keys, touched]);
+  return (
+    <Card>
+      <CardContent>
+        <FieldGroup>
+          {folders.length > 0 && <TextFields fields={folders} store={store} typed={typed} onType={type} />}
+          {shown.filter((f) => !folders.includes(f)).map((f) => (f.key === 'branches' ? <div key={f.key} data-setting={f.key}>{choice}</div> : <SettingField key={f.key} f={f} store={store} giteaToken={giteaToken} typed={typed[f.key]} onType={(text) => type(f.key, text)} />))}
+        </FieldGroup>
+      </CardContent>
+    </Card>
   );
 }

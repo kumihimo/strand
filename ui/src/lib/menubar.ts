@@ -3,7 +3,7 @@
 // OS menu bar has these items (electron/menu.ts), so there is none in the window. In a browser tab it shows only
 // what a page can do, with no shortcuts (the browser keeps its own).
 
-import type { ThemeChoice } from '../../../src/core/theme.ts';
+import { THEMES, THEME_NAMES, type ThemeChoice } from '../../../src/core/theme.ts';
 
 export type Platform = 'darwin' | 'win32' | 'linux';
 
@@ -85,7 +85,7 @@ export function appMenus(o: { platform: Platform; desktop: boolean; devBuild: bo
     'separator',
     {
       label: 'Theme',
-      choices: [item('System', 'theme:system'), item('Light', 'theme:light'), item('Dark', 'theme:dark'), item('High contrast', 'theme:contrast')],
+      choices: THEMES.map((t) => item(THEME_NAMES[t], `theme:${t}`)),
     },
     d && o.devBuild && item('Toggle Developer Tools', 'devtools', 'Ctrl+Shift+I'),
     'separator',

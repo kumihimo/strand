@@ -57,8 +57,9 @@ export function planFrom(status: number, text: string): AskFirstError | undefine
   }
 }
 
-async function call<T>(path: string, init?: { method: 'POST' | 'PUT' | 'DELETE'; body?: unknown }): Promise<T> {
+async function call<T>(path: string, init?: { method?: 'POST' | 'PUT' | 'DELETE'; body?: unknown; /** A limit in time. */ ms?: number }): Promise<T> {
   let res: Response;
+  let text: string;
   const hasBody = init?.body !== undefined;
   try {
     res = await fetch(path, {
@@ -66,11 +67,13 @@ async function call<T>(path: string, init?: { method: 'POST' | 'PUT' | 'DELETE';
       method: init?.method ?? 'GET',
       headers: hasBody ? { 'content-type': 'application/json' } : undefined,
       body: hasBody ? JSON.stringify(init.body) : undefined,
+      signal: init?.ms ? AbortSignal.timeout(init.ms) : undefined,
     });
+    text = await res.text();
   } catch (e) {
+    if (e instanceof Error && e.name === 'TimeoutError') throw new ApiError(0, 'Strand did not answer in time');
     throw errorFromResponse(0, e instanceof Error ? e.message : String(e));
   }
-  const text = await res.text();
   if (!res.ok) throw staleFrom(res.status, text) ?? planFrom(res.status, text) ?? errorFromResponse(res.status, text);
   return (text ? JSON.parse(text) : undefined) as T;
 }
@@ -206,9 +209,11 @@ export const removeFromQueue = (id: string) => call<{ ids: string[] }>(`/api/que
 export const artefactUrl = (id: string, rel: string) => `/api/beads/${enc(id)}/artefact?rel=${enc(rel)}`;
 
 export type Settings = SettingsView & { giteaToken: boolean };
-export const getSettings = () => call<Settings>('/api/settings');
+/** The page makes one request at a time for its settings, so one that hangs may not hold the others for ever. A save may wait for the beads. */
+const SETTINGS_MS = 30_000;
+export const getSettings = () => call<Settings>('/api/settings', { ms: SETTINGS_MS });
 /** 200 with the saved settings. A 400 throws an ApiError whose `fields` holds a message per refused field; nothing was saved. */
-export const saveSettings = (patch: Record<string, unknown>) => call<Settings>('/api/settings', { method: 'PUT', body: patch });
+export const saveSettings = (patch: Record<string, unknown>) => call<Settings>('/api/settings', { method: 'PUT', body: patch, ms: SETTINGS_MS });
 
 export type { InstallState, SetupView };
 export const getSetup = () => call<SetupView>('/api/setup');

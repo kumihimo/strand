@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -311,7 +312,12 @@ export function readRawConfig(file: string): Record<string, unknown> {
 export function loadConfig(opts: ConfigOptions = {}): Config {
   const { platform, env, home, file, p } = resolve(opts);
   adoptLegacyConfig(platform, env, home, file);
-  const raw = readRawConfig(file);
+  return configOf(readRawConfig(file), opts);
+}
+
+/** The config that `raw`, the object of a config file, gives here. Throws for a value that is never guessed. */
+export function configOf(raw: Record<string, unknown>, opts: ConfigOptions = {}): Config {
+  const { platform, env, home, file, p } = resolve(opts);
 
   const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
   const defaultRoot = platform === 'win32' ? 'C:\\dev' : p.join(home, 'dev');
@@ -395,28 +401,49 @@ export function toolsDir(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home
   return p.join(p.dirname(configPath(platform, env, home)), 'tools');
 }
 
+/** What `addToolDirs` put at the front of PATH: how long it is, and the hash of the PATH it made. */
+const ADDED_ENV = 'STRAND_TOOL_DIRS';
+
 /**
  * Put the folders of the configured tool programs (`claudePath`, `butPath`, `ghPath`) at the front of `env`'s
  * PATH, so `run('but')`, `run('gh')` and every child (a cockpit terminal's Claude Code) find them. Changes
- * `env` in place; a folder already on PATH, or a path that is not absolute, is left alone.
+ * `env` in place; a path that is not absolute is left alone. So is a folder that is on PATH, unless another program of
+ * the same name comes before it: `/usr/bin` at the front would put its node before the user's own.
+ *
+ * What an earlier call added goes first, also one by the process this environment came from: the session host keeps the
+ * PATH it started with, and each `strand work` in it reads the settings again. Only a PATH that is still as we made it
+ * is taken apart. All of any other is the user's own.
  */
-export function addToolDirs(env: NodeJS.ProcessEnv, cfg: Pick<Config, 'claudePath' | 'butPath' | 'ghPath'>, platform: NodeJS.Platform = process.platform): void {
+export function addToolDirs(env: NodeJS.ProcessEnv, cfg: Pick<Config, 'claudePath' | 'butPath' | 'ghPath'>, platform: NodeJS.Platform = process.platform, exists: (file: string) => boolean = existsSync): void {
   const win = platform === 'win32';
   const p = pathFor(platform);
   const key = win ? (Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'Path') : 'PATH';
   const sep = win ? ';' : ':';
-  const current = (env[key] ?? '').split(sep).filter(Boolean);
+  const hash = (v: string) => createHash('sha256').update(v).digest('hex').slice(0, 16);
+  const now = env[key] ?? '';
+  const [length, made] = (env[ADDED_ENV] ?? '').split(' ');
+  const own = made === hash(now) ? now.slice(Number(length)) : now;
+
   const norm = (d: string) => (win ? d.replace(/[\\/]+$/, '').toLowerCase() : d.replace(/\/+$/, ''));
-  const have = new Set(current.map(norm));
-  const add: string[] = [];
+  const ownDirs = own.split(sep).filter(Boolean);
+  const endings = win ? ['.exe', '.cmd', '.bat', '.com'] : [''];
+  /** Whether PATH as it is finds the program `exe` first. */
+  const found = (exe: string): boolean => {
+    const at = ownDirs.findIndex((d) => norm(d) === norm(p.dirname(exe)));
+    const name = win ? p.parse(exe).name : p.basename(exe);
+    return at >= 0 && !ownDirs.slice(0, at).some((d) => endings.some((e) => exists(p.join(d, name + e))));
+  };
+  const dirs: string[] = [];
   for (const exe of [cfg.claudePath, cfg.butPath, cfg.ghPath]) {
-    if (!exe || !p.isAbsolute(exe)) continue;
+    if (!exe || !p.isAbsolute(exe) || found(exe)) continue;
     const dir = p.dirname(exe);
-    if (have.has(norm(dir))) continue;
-    have.add(norm(dir));
-    add.push(dir);
+    if (!dirs.some((d) => norm(d) === norm(dir))) dirs.push(dir);
   }
-  if (add.length) env[key] = [...add, ...current].join(sep);
+  // No separator before nothing: an empty entry is the current folder.
+  const added = dirs.join(sep) + (dirs.length && own ? sep : '');
+  if (added || own !== now) env[key] = added + own;
+  if (added) env[ADDED_ENV] = `${added.length} ${hash(added + own)}`;
+  else delete env[ADDED_ENV];
 }
 
 export function saveConfig(cfg: StoredConfig, opts: ConfigOptions = {}): void {

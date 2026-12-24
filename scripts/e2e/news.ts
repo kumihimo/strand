@@ -178,13 +178,12 @@ async function main(): Promise<void> {
     ok('it is typed into the idle session, in our own words');
 
     // 4. Turned off in Settings, at once.
-    await page.evaluate(() => void (location.hash = '#/settings'));
-    const choice = page.getByLabel('Pull request news');
+    await page.evaluate(() => void (location.hash = '#/settings/git'));
+    const choice = page.getByRole('switch', { name: 'Pull request news' });
     await choice.waitFor({ timeout: 20_000 });
     await choice.scrollIntoViewIfNeeded();
     await shots(page, 'settings');
-    await choice.selectOption('off');
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await choice.click();
     await until('the setting to be saved', 10_000, () => ((JSON.parse(readFileSync(path.join(s.configDir, 'config.json'), 'utf8')) as { prNews?: string }).prNews === 'off' ? true : undefined));
     forge.sha = 'b'.repeat(40);
     forge.moved++;

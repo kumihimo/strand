@@ -2,10 +2,10 @@ import { linkSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import {
-  ARTEFACTS_VCS, BRANCH_MODES, DEFAULT_BRANCHES, ENV_PREFIX, LEGACY_ENV_PREFIX, NEWS_MODES, SWITCHES, SWITCH_KEYS, WIP_MODES, configPath, homeDir, isBranchMode, isFirstRun, loadConfig, readRawConfig,
+  ARTEFACTS_VCS, BRANCH_MODES, DEFAULT_BRANCHES, ENV_PREFIX, LEGACY_ENV_PREFIX, NEWS_MODES, SWITCHES, SWITCH_KEYS, WIP_MODES, configPath, homeDir, isBranchMode, configOf, isFirstRun, loadConfig, readRawConfig,
   type BranchMode, type Config, type ConfigOptions, type SwitchKey,
 } from './config.ts';
-import { CLAUDE_DEFAULT, CLAUDE_EFFORTS, CLAUDE_PERMISSION_MODES, isClaudeEffort, isClaudeModel } from './naming.ts';
+import { CLAUDE_DEFAULT, CLAUDE_EFFORTS, CLAUDE_PERMISSION_MODES, DEFAULT_CLAUDE_EFFORT, DEFAULT_CLAUDE_MODEL, isClaudeEffort, isClaudeModel } from './naming.ts';
 
 /**
  * The Settings screen's view of `config.json` (ADR 0028). One writer for every caller: values are checked here
@@ -23,6 +23,8 @@ type Spec = {
   /** Read once when the cockpit starts, so a change applies after a restart. */
   restart: boolean;
   choices?: readonly string[];
+  /** What applies when nothing sets it, where that is always the same. */
+  default?: string | number;
   /** Why a value is refused, or undefined when it is fine. Only called for a value that is not empty. */
   check: (v: unknown, p: typeof path.posix) => string | undefined;
   effective: (c: Config) => string | number | undefined;
@@ -82,40 +84,40 @@ const SWITCH_LABELS: Record<SwitchKey, string> = {
 const SPECS: readonly Spec[] = [
   { key: 'workspaceRoot', label: 'Workspace folder', kind: 'path', env: 'WORKSPACE', restart: true, check: absPath, effective: (c) => c.workspaceRoot },
   { key: 'trackerDir', label: 'Tracker folder', kind: 'path', restart: true, check: absPath, effective: (c) => c.trackerDir },
-  { key: 'docsRepo', label: 'Docs repo folder', kind: 'path', restart: true, check: absPath, effective: (c) => c.docsRepo },
+  { key: 'docsRepo', label: 'Docs folder', kind: 'path', restart: true, check: absPath, effective: (c) => c.docsRepo },
   { key: 'giteaUrl', label: 'Gitea address', kind: 'url', env: 'GITEA_URL', restart: true, check: httpUrl, effective: (c) => c.giteaUrl },
-  { key: 'wip.build', label: 'WIP limit: Build', kind: 'number', restart: false, check: wholeNumber(1, 99), effective: (c) => c.wip.build },
-  { key: 'wip.review', label: 'WIP limit: Review', kind: 'number', restart: false, check: wholeNumber(1, 99), effective: (c) => c.wip.review },
-  { key: 'wip.mode', label: 'WIP limit mode', kind: 'choice', choices: WIP_MODES, env: 'WIP_MODE', restart: false, check: oneOf(WIP_MODES), effective: (c) => c.wip.mode },
-  { key: 'artefactsVcs', label: 'Artefacts version control', kind: 'choice', choices: ARTEFACTS_VCS, env: 'ARTEFACTS_VCS', restart: false, check: oneOf(ARTEFACTS_VCS), effective: (c) => c.artefactsVcs },
+  { key: 'wip.build', label: 'Limit for Build', kind: 'number', default: 3, restart: false, check: wholeNumber(1, 99), effective: (c) => c.wip.build },
+  { key: 'wip.review', label: 'Limit for Review', kind: 'number', default: 3, restart: false, check: wholeNumber(1, 99), effective: (c) => c.wip.review },
+  { key: 'wip.mode', label: 'When a limit is reached', kind: 'choice', default: 'warn', choices: WIP_MODES, env: 'WIP_MODE', restart: false, check: oneOf(WIP_MODES), effective: (c) => c.wip.mode },
+  { key: 'artefactsVcs', label: 'Version control for artefacts', kind: 'choice', default: 'none', choices: ARTEFACTS_VCS, env: 'ARTEFACTS_VCS', restart: false, check: oneOf(ARTEFACTS_VCS), effective: (c) => c.artefactsVcs },
   { key: 'branches', label: 'Branches', kind: 'choice', choices: BRANCH_MODES, env: 'BRANCHES', restart: false, check: oneOf(BRANCH_MODES), effective: (c) => c.branches },
   {
     key: 'branchPrefix', label: 'Branch prefix', kind: 'text', env: 'BRANCH_PREFIX', restart: false,
     check: (v) => (typeof v === 'string' && BRANCH_PREFIX.test(v) ? undefined : 'must be letters, digits, ".", "_" or "-", starting with a letter or digit, at most 40'),
     effective: (c) => c.branchPrefix,
   },
-  { key: 'prNews', label: 'Pull request news', kind: 'choice', choices: NEWS_MODES, env: 'PR_NEWS', restart: false, check: oneOf(NEWS_MODES), effective: (c) => c.prNews },
-  { key: 'claudePath', label: 'Claude Code program', kind: 'path', env: 'CLAUDE_PATH', restart: false, check: existingFile, effective: (c) => c.claudePath },
-  { key: 'butPath', label: 'GitButler program', kind: 'path', env: 'BUT_PATH', restart: true, check: existingFile, effective: (c) => c.butPath },
-  { key: 'ghPath', label: 'GitHub CLI program', kind: 'path', env: 'GH_PATH', restart: true, check: existingFile, effective: (c) => c.ghPath },
+  { key: 'prNews', label: 'Pull request news', kind: 'choice', default: 'on', choices: NEWS_MODES, env: 'PR_NEWS', restart: false, check: oneOf(NEWS_MODES), effective: (c) => c.prNews },
+  { key: 'claudePath', label: 'Claude Code path', kind: 'path', env: 'CLAUDE_PATH', restart: false, check: existingFile, effective: (c) => c.claudePath },
+  { key: 'butPath', label: 'GitButler path', kind: 'path', env: 'BUT_PATH', restart: false, check: existingFile, effective: (c) => c.butPath },
+  { key: 'ghPath', label: 'GitHub CLI path', kind: 'path', env: 'GH_PATH', restart: false, check: existingFile, effective: (c) => c.ghPath },
   {
-    key: 'claudeModel', label: 'Claude model', kind: 'text', env: 'CLAUDE_MODEL', restart: false,
+    key: 'claudeModel', label: 'Model', kind: 'text', default: DEFAULT_CLAUDE_MODEL, env: 'CLAUDE_MODEL', restart: false,
     check: (v) => (isClaudeModel(v) ? undefined : 'must be a model alias or id, or default'),
     effective: (c) => c.claudeModel,
   },
   {
-    key: 'claudeEffort', label: 'Claude effort', kind: 'choice', choices: EFFORTS, env: 'CLAUDE_EFFORT', restart: false,
+    key: 'claudeEffort', label: 'Effort', kind: 'choice', default: DEFAULT_CLAUDE_EFFORT, choices: EFFORTS, env: 'CLAUDE_EFFORT', restart: false,
     check: (v) => (isClaudeEffort(v) ? undefined : `must be one of ${EFFORTS.join(', ')}`),
     effective: (c) => c.claudeEffort,
   },
   {
-    key: 'claudePermissionMode', label: 'Claude permission mode', kind: 'choice', choices: CLAUDE_PERMISSION_MODES,
+    key: 'claudePermissionMode', label: 'Permission mode', kind: 'choice', default: CLAUDE_DEFAULT, choices: CLAUDE_PERMISSION_MODES,
     env: 'CLAUDE_PERMISSION_MODE', restart: false, check: oneOf(CLAUDE_PERMISSION_MODES), effective: (c) => c.claudePermissionMode,
   },
   ...SWITCH_KEYS.map((key): Spec => ({
-    key, label: SWITCH_LABELS[key], kind: 'choice', choices: NEWS_MODES, env: SWITCHES[key], restart: false, check: oneOf(NEWS_MODES), effective: (c) => c[key],
+    key, label: SWITCH_LABELS[key], kind: 'choice', default: 'on', choices: NEWS_MODES, env: SWITCHES[key], restart: false, check: oneOf(NEWS_MODES), effective: (c) => c[key],
   })),
-  { key: 'cockpit.maxSessions', label: 'Most live terminals', kind: 'number', env: 'COCKPIT_MAX_SESSIONS', restart: true, check: wholeNumber(1, 32), effective: (c) => c.cockpit.maxSessions },
+  { key: 'cockpit.maxSessions', label: 'Sessions at once', kind: 'number', default: 4, env: 'COCKPIT_MAX_SESSIONS', restart: false, check: wholeNumber(1, 32), effective: (c) => c.cockpit.maxSessions },
 ];
 
 export const SETTING_KEYS: readonly string[] = SPECS.map((s) => s.key);
@@ -125,6 +127,8 @@ export type SettingField = {
   label: string;
   kind: SettingKind;
   choices?: readonly string[];
+  /** What applies when nothing sets it, where that is always the same. */
+  default?: string | number;
   /** What config.json holds, as written; undefined when the key is absent. */
   file: unknown;
   /** The value in force: the env override, else the file, else the default. */
@@ -132,6 +136,10 @@ export type SettingField = {
   /** The env variable that overrides the file; the field is read-only while it is set. */
   envVar?: string;
   restart: boolean;
+  /** Why Strand cannot use the value of the file. `effective` is then what applies without it. */
+  bad?: string;
+  /** It was changed since the app started, which still runs with the old value. */
+  waits?: true;
 };
 
 export type SettingsView = { path: string; fields: SettingField[] };
@@ -181,18 +189,60 @@ function setIn(raw: Record<string, unknown>, key: string, value: unknown): void 
   else delete raw[head];
 }
 
+/**
+ * The values of a config file that keep Strand from starting, by setting, each with what it has to be. Throws where a
+ * variable has such a value: no file can put that right.
+ */
+function badValues(raw: Record<string, unknown>, opts: ConfigOptions): Record<string, string> {
+  try {
+    configOf(raw, opts);
+    return {};
+  } catch {
+    configOf({}, opts);
+  }
+  const { env, p } = where(opts);
+  const bad: Record<string, string> = {};
+  for (const s of SPECS) {
+    const value = getIn(raw, s.key);
+    if (value === undefined || envVarOf(s, env)) continue;
+    const only = {};
+    setIn(only, s.key, value);
+    try {
+      configOf(only, opts);
+    } catch {
+      bad[s.key] = s.check(value, p) ?? 'cannot be used';
+    }
+  }
+  return bad;
+}
+
 /** Every setting with its file value, effective value, env override and restart flag. */
 export function readSettings(opts: ConfigOptions = {}): SettingsView {
   const { env, file } = where(opts);
-  const cfg = loadConfig(opts);
+  // Takes over a config of the old name first.
+  let cfg: Config | undefined;
+  try {
+    cfg = loadConfig(opts);
+  } catch {
+    // A file that cannot be read throws again here. One with a bad value is shown, so that it can be corrected.
+  }
   const raw = readRawConfig(file);
+  const bad = cfg ? {} : badValues(raw, opts);
+  if (!cfg) {
+    const usable = structuredClone(raw);
+    for (const key of Object.keys(bad)) setIn(usable, key, undefined);
+    cfg = configOf(usable, opts);
+  }
+  const used = cfg;
   return {
     path: file,
     fields: SPECS.map((s) => {
-      const f: SettingField = { key: s.key, label: s.label, kind: s.kind, file: getIn(raw, s.key), effective: s.effective(cfg), restart: s.restart };
+      const f: SettingField = { key: s.key, label: s.label, kind: s.kind, file: getIn(raw, s.key), effective: s.effective(used), restart: s.restart };
       if (s.choices) f.choices = s.choices;
+      if (s.default !== undefined) f.default = s.default;
       const envVar = envVarOf(s, env);
       if (envVar) f.envVar = envVar;
+      if (bad[s.key]) f.bad = bad[s.key];
       return f;
     }),
   };
@@ -200,7 +250,8 @@ export function readSettings(opts: ConfigOptions = {}): SettingsView {
 
 /**
  * Apply `patch` (setting key to value; `''` or `null` removes the key, so the default applies) to config.json.
- * Every value is checked first; on any problem nothing is written. Keys the file holds that are not settings
+ * Every value is checked first, and that Strand can start with the result; on any problem nothing is written. Where the
+ * file has several values it cannot use, a save that corrects one of them is taken. Keys the file holds that are not settings
  * are kept. The file is replaced atomically: a temp file in the same folder, then a rename.
  *
  * `branches` is never removed: a file without it is from someone who used Strand before there was a default (ADR 0056).
@@ -236,7 +287,12 @@ export function writeSettings(patch: Record<string, unknown>, opts: ConfigOption
   const firstRun = isFirstRun(opts);
   const raw = readRawConfig(file);
   if (firstRun && raw.branches === undefined) raw.branches = firstChoice(opts);
+  const before = badValues(raw, opts);
   for (const [key, value] of changes) setIn(raw, key, value);
+  const [left, ...more] = Object.keys(badValues(raw, opts));
+  if (left && more.length + 1 >= Object.keys(before).length) {
+    throw new SettingsError(`${specs.get(left)!.label} is ${JSON.stringify(getIn(raw, left)).slice(0, 60)} in the config file, which Strand cannot use. Correct that first.`);
+  }
   writeAtomic(file, JSON.stringify(raw, null, 2) + '\n');
   return readSettings(opts);
 }
@@ -291,12 +347,19 @@ function viaTemp(file: string, text: string, place: (tmp: string) => void): void
   }
 }
 
+/** `v` with a mark on each setting that `running`, the config the app started with, does not have yet. */
+export function markWaiting(v: SettingsView, running: Config): SettingsView {
+  const old = new Set(SPECS.filter((s) => s.restart && v.fields.some((f) => f.key === s.key && f.effective !== s.effective(running))).map((s) => s.key));
+  return { ...v, fields: v.fields.map((f) => (old.has(f.key) ? { ...f, waits: true } : f)) };
+}
+
 /**
  * Copy the values that apply at once from `next` into `cfg`, in place, so every holder of `cfg` sees them.
- * The values marked `restart` (folders, Gitea, the cockpit's terminal limit) keep their start values.
+ * The values marked `restart` (folders, Gitea) keep their start values.
  */
 export function applyLiveSettings(cfg: Config, next: Config): void {
   cfg.wip = { ...next.wip };
+  cfg.cockpit = { ...next.cockpit };
   cfg.artefactsVcs = next.artefactsVcs;
   cfg.branches = next.branches;
   cfg.prNews = next.prNews;

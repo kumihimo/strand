@@ -8,8 +8,6 @@ export const BRANCH_CHOICES: readonly { value: BranchMode; title: string; line: 
   { value: 'gitbutler', title: 'GitButler', line: 'Beads share the repo folder. Needs GitButler.' },
 ];
 
-export const BRANCHES_NOTE = 'Applies to beads you start from now on. A bead in progress keeps the way it began.';
-
 export type BranchStep = {
   /** Save this now. */
   save?: BranchMode;
@@ -31,5 +29,5 @@ export function branchStep(current: BranchMode, picked: BranchMode | undefined, 
     if (picked !== 'gitbutler' || (tool && !missing)) return { save: picked };
     return tool && setup ? { but: rowOf(tool, setup), note: 'GitButler is not installed. Beads use git worktrees until it is.' } : {};
   }
-  return current === 'gitbutler' && missing ? { note: 'GitButler is not installed, so beads cannot make branches. Install it under Tools.' } : {};
+  return current === 'gitbutler' && missing ? { note: 'GitButler is not installed, so beads cannot make branches. Install it under Settings > Tools.' } : {};
 }

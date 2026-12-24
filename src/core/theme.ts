@@ -4,6 +4,8 @@
 /** What the viewer picks in View > Theme. System follows the OS. */
 export const THEMES = ['system', 'light', 'dark', 'contrast'] as const;
 export type ThemeChoice = (typeof THEMES)[number];
+/** What View > Theme and Settings call them. */
+export const THEME_NAMES: Record<ThemeChoice, string> = { system: 'System', light: 'Light', dark: 'Dark', contrast: 'High contrast' };
 /** The theme actually shown. */
 export type Theme = Exclude<ThemeChoice, 'system'>;
 

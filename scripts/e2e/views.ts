@@ -68,7 +68,7 @@ async function main(): Promise<void> {
     const at = (want: string, what: string) => until(`${what}: ${want}`, 10_000, async () => ((await hash(page)) === want ? true : undefined));
 
     // AT-3: the first run. The stand-in claude is an old version, so the app opens on Setup.
-    await at('#/settings', 'a first run');
+    await at('#/settings/tools', 'a first run');
     await page.getByRole('button', { name: 'Skip for now' }).click();
     await at('#/board', 'after Skip for now');
     await shows('after Skip for now', 'Board');
@@ -78,7 +78,7 @@ async function main(): Promise<void> {
     // With every tool there: the button of Setup, then a start with nothing skipped.
     const setup = JSON.parse((await api(page, '/api/setup')).text) as object;
     await page.route('**/api/setup', (r) => r.fulfill({ json: { ...setup, ready: true } }));
-    await go('#/settings');
+    await go('#/settings/tools');
     await page.getByRole('button', { name: 'Go to the Board' }).click();
     await shows('Go to the Board', 'Board');
     await page.evaluate(() => sessionStorage.clear());

@@ -1,7 +1,8 @@
 import type { Question } from './question.ts';
+import { SETTINGS_SECTIONS, isSettingsSection, type SettingsSection } from './settings.ts';
 
-/** The page, what is selected on it, and the bead in the drawer: `#/<page>[/<epic or milestone>][?bead=<id>]`. */
-export type Route = { view: 'board' | 'epics' | 'milestones' | 'settings'; beadId?: string; epicId?: string; milestoneId?: string };
+/** The page, what is selected on it, and the bead in the drawer: `#/<page>[/<epic, milestone or section of Settings>][?bead=<id>]`. */
+export type Route = { view: 'board' | 'epics' | 'milestones' | 'settings'; beadId?: string; epicId?: string; milestoneId?: string; section?: SettingsSection };
 
 function safeDecode(s: string): string {
   try {
@@ -21,13 +22,15 @@ export function parseRoute(hash: string): Route {
   if (view === 'epics') return { view, ...(id ? { epicId: safeDecode(id) } : {}), ...bead };
   if (view === 'milestones') return { view, ...(id ? { milestoneId: safeDecode(id) } : {}), ...bead };
   // Setup is the Tools section of Settings; old #/setup links open it.
-  if (view === 'settings' || view === 'setup') return { view: 'settings', ...bead };
+  if (view === 'setup') return { view: 'settings', section: 'tools', ...bead };
+  // One there is not is Settings, which opens on its first section.
+  if (view === 'settings') return { view, ...(isSettingsSection(id) ? { section: id } : {}), ...bead };
   // No page named, or one there is no more, such as #/brief and #/review in an old address.
   return { view: 'board', ...bead };
 }
 
 export function routeHref(r: Route): string {
-  const selected = r.epicId ?? r.milestoneId;
+  const selected = r.epicId ?? r.milestoneId ?? r.section;
   return `#/${r.view}${selected === undefined ? '' : `/${encodeURIComponent(selected)}`}${r.beadId === undefined ? '' : `?bead=${encodeURIComponent(r.beadId)}`}`;
 }
 
@@ -38,6 +41,8 @@ export const beadHref = (now: Route, beadId: string | undefined): string => rout
 export const viewHref = (now: Route, view: Route['view']): string => routeHref({ view, beadId: now.beadId });
 export const epicHref = (now: Route, epicId: string): string => routeHref({ view: 'epics', epicId, beadId: now.beadId });
 export const milestoneHref = (now: Route, milestoneId: string): string => routeHref({ view: 'milestones', milestoneId, beadId: now.beadId });
+
+export const sectionHref = (now: Route, section: SettingsSection): string => routeHref({ view: 'settings', section, beadId: now.beadId });
 
 /** What is asked before an unsaved edit, change request or comment is lost. */
 export const LEAVE_DRAFT: Question = { title: 'Leave without saving?', text: 'Your unsaved text will be lost.', yes: 'Leave', no: 'Keep editing', destructive: true };
@@ -69,9 +74,12 @@ export function tabLeavesDraft(dirty: boolean, from: string, to: string): boolea
   return dirty && EDIT_TABS.has(from) && !EDIT_TABS.has(to);
 }
 
-/** Moving from `from` to `to` would lose unsaved text in a form on the page: it shows another page. */
+/** What a form on the page belongs to: its page, or the section of Settings. */
+const formOf = (r: Route): string => (r.view === 'settings' ? (r.section ?? SETTINGS_SECTIONS[0].id) : r.view);
+
+/** Moving from `from` to `to` would lose unsaved text in a form on the page: it shows another page or section. */
 export function leavesPage(dirty: boolean, from: string, to: string): boolean {
-  return dirty && parseRoute(from).view !== parseRoute(to).view;
+  return dirty && formOf(parseRoute(from)) !== formOf(parseRoute(to));
 }
 
 /**

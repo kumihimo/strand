@@ -214,7 +214,7 @@ async function main(): Promise<void> {
     ok('a bead behind a dialog is not in view');
 
     // 5. The switches.
-    await page.evaluate(() => void (location.hash = '#/settings'));
+    await page.evaluate(() => void (location.hash = '#/settings/notifications'));
     const config = () => JSON.parse(readFileSync(path.join(s.configDir, 'config.json'), 'utf8')) as Record<string, unknown>;
     const names = { notifyApproval: 'A spec waits for your approval', notifyFailed: 'A session, a review or CI fails', notifyReview: 'A bead is ready for review', tray: 'Stay in the tray when the window closes' };
     await page.getByRole('switch', { name: names.tray }).scrollIntoViewIfNeeded({ timeout: 20_000 });

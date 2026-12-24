@@ -44,7 +44,7 @@ test('AT-1 every config value is listed with its file value, effective value and
   assert.equal(field(v, 'wip.review').effective, 3);
   assert.equal(field(v, 'wip.mode').effective, 'refuse');
   assert.equal(field(v, 'claudeModel').file, 'opus');
-  assert.equal(field(v, 'cockpit.maxSessions').restart, true);
+  assert.deepEqual(v.fields.filter((f) => f.restart).map((f) => f.key), ['workspaceRoot', 'trackerDir', 'docsRepo', 'giteaUrl']);
   assert.deepEqual(field(v, 'wip.mode').choices, ['warn', 'refuse']);
   for (const f of v.fields) assert.equal(f.envVar, undefined, f.key);
   void dir;

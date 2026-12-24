@@ -458,10 +458,12 @@ test('AT-11 toolsDir is the tools folder beside the config file', () => {
 test('AT-11 addToolDirs puts the configured tools\' folders first on PATH, once', () => {
   const cfg = { claudePath: '/a/bin/claude', butPath: '/b/bin/but', ghPath: '/cfg/tools/gh/bin/gh' };
   const env: NodeJS.ProcessEnv = { PATH: '/usr/bin:/b/bin' };
-  addToolDirs(env, cfg, 'linux');
-  assert.equal(env.PATH, '/a/bin:/cfg/tools/gh/bin:/usr/bin:/b/bin');
-  addToolDirs(env, cfg, 'linux');
-  assert.equal(env.PATH, '/a/bin:/cfg/tools/gh/bin:/usr/bin:/b/bin', 'a second call adds nothing');
+  const all = '/a/bin:/b/bin:/cfg/tools/gh/bin:/usr/bin:/b/bin';
+  const other = (file: string) => file === '/usr/bin/but';
+  addToolDirs(env, cfg, 'linux', other);
+  assert.equal(env.PATH, all, 'a configured program comes before another one on PATH');
+  addToolDirs(env, cfg, 'linux', other);
+  assert.equal(env.PATH, all, 'a second call adds nothing');
   const win: NodeJS.ProcessEnv = { Path: 'C:\\Windows' };
   addToolDirs(win, { ghPath: 'C:\\cfg\\tools\\gh\\bin\\gh.exe' }, 'win32');
   assert.equal(win.Path, 'C:\\cfg\\tools\\gh\\bin;C:\\Windows');
@@ -469,4 +471,58 @@ test('AT-11 addToolDirs puts the configured tools\' folders first on PATH, once'
   const none: NodeJS.ProcessEnv = { PATH: '/usr/bin' };
   addToolDirs(none, { butPath: 'relative/but' }, 'linux');
   assert.equal(none.PATH, '/usr/bin', 'a relative path is ignored');
+});
+
+test('addToolDirs takes away what it added before, here and in a child, and never a folder that was on PATH', () => {
+  const own = '/b/bin:/usr/bin::/x/';
+  const env: NodeJS.ProcessEnv = { PATH: own };
+  addToolDirs(env, { butPath: '/old/but' }, 'linux');
+  assert.equal(env.PATH, `/old:${own}`);
+  // The session host keeps this environment, and each session it starts reads the settings again.
+  const child = { ...env };
+  addToolDirs(child, { butPath: '/new/but' }, 'linux');
+  assert.equal(child.PATH, `/new:${own}`);
+  addToolDirs(child, { butPath: '/usr/bin/but', ghPath: '/b/bin/gh' }, 'linux', (file) => file === '/b/bin/but');
+  assert.equal(child.PATH, `/usr/bin:${own}`, 'one that is on PATH comes first when another would be found');
+  addToolDirs(child, {}, 'linux');
+  assert.equal(child.PATH, own);
+  assert.deepEqual(Object.keys(child), ['PATH'], 'nothing is left behind');
+  addToolDirs(child, { butPath: '/b/bin/but' }, 'linux');
+  assert.equal(child.PATH, own, 'it is first already');
+  // Somebody changed PATH after us: all of it is theirs.
+  const shell = { ...env, PATH: `/venv:${env.PATH}` };
+  addToolDirs(shell, {}, 'linux');
+  assert.equal(shell.PATH, `/venv:/old:${own}`);
+  const login = { ...env, PATH: '/old:/usr/bin' };
+  addToolDirs(login, {}, 'linux');
+  assert.equal(login.PATH, '/old:/usr/bin');
+});
+
+test('addToolDirs leaves the order of PATH alone while the configured program is the one found', () => {
+  // A folder of the system that came first would put its node before the user's own.
+  const own = '/home/u/.nvm/bin:/usr/bin';
+  const env: NodeJS.ProcessEnv = { PATH: own };
+  const cfg = { ghPath: '/usr/bin/gh' };
+  addToolDirs(env, cfg, 'linux', (file) => file === '/home/u/.nvm/bin/node' || file.startsWith('/usr/bin/'));
+  assert.deepEqual(env, { PATH: own });
+  addToolDirs(env, cfg, 'linux', (file) => file === '/home/u/.nvm/bin/gh');
+  assert.equal(env.PATH, `/usr/bin:${own}`);
+  const win: NodeJS.ProcessEnv = { Path: 'C:\\npm;C:\\Tools' };
+  addToolDirs(win, { claudePath: 'C:\\Tools\\claude.exe' }, 'win32', (file) => file === 'C:\\npm\\claude.cmd');
+  assert.equal(win.Path, 'C:\\Tools;C:\\npm;C:\\Tools', 'another kind of file with the name would be found first');
+});
+
+test('addToolDirs on Windows: Path in any case, trailing separators, drive letters', () => {
+  const own = 'C:\\Windows;c:\\tools\\;D:\\x';
+  const env: NodeJS.ProcessEnv = { Path: own };
+  addToolDirs(env, { butPath: 'C:\\Tools\\but.exe', ghPath: 'C:\\TOOLS\\gh.exe' }, 'win32', (file) => file === 'C:\\Windows\\but.exe');
+  assert.equal(env.Path, `C:\\Tools;${own}`);
+  const { Path, ...rest } = env;
+  const child: NodeJS.ProcessEnv = { ...rest, PATH: Path };
+  addToolDirs(child, {}, 'win32');
+  assert.equal(child.PATH, own);
+  assert.equal(child.Path, undefined);
+  const first: NodeJS.ProcessEnv = { Path: 'c:\\tools\\;C:\\Windows' };
+  addToolDirs(first, { butPath: 'C:\\Tools\\but.exe' }, 'win32');
+  assert.equal(first.Path, 'c:\\tools\\;C:\\Windows');
 });

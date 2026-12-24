@@ -4,8 +4,8 @@ import type { ToolState } from '../../../src/core/tools.ts';
 /** sessionStorage key: the engineer chose "Skip for now" in this window. */
 export const SKIP_KEY = 'strand.setup.skipped';
 
-/** Where a first run lands: Settings, whose Tools section is Setup. */
-export const SETUP_HASH = '#/settings';
+/** Where a first run lands: the Tools section of Settings, which is Setup. */
+export const SETUP_HASH = '#/settings/tools';
 
 /** Open on Setup instead of the Board while a required tool is missing or old: at the start, when the address names no page, unless skipped in this window. */
 export function landOnSetup(v: SetupView | undefined, hash: string, skipped: boolean): boolean {
@@ -17,6 +17,9 @@ const OWN_SOURCE: Partial<Record<ToolState['name'], string>> = {
   git: 'git comes with the Strand app. Without it, install git from git-scm.com.',
   bd: 'Beads (bd) comes with the Strand app. Without it, install bd from github.com/steveyegge/beads.',
 };
+
+/** Its name for the engineer: that of the offer, or of a tool Strand brings. */
+export const toolTitle = (r: Pick<SetupRow, 'tool' | 'offer'>): string => r.offer?.title ?? ({ git: 'Git', bd: 'Beads (bd)' } as Partial<Record<ToolState['name'], string>>)[r.tool.name] ?? r.tool.name;
 
 /** Why a tool may be missing, or undefined for one Strand always needs. */
 export function optionalNote(tool: Pick<ToolState, 'required'>): string | undefined {

@@ -19,7 +19,7 @@ import { ROOT, api, fail, launchApp, quitApp, run, sandbox, standIn, stopHost, w
 
 const WIDE = { width: 1280, height: 800 };
 const SIZES = [WIDE, { width: 1920, height: 1080 }, { width: 640, height: 800 }];
-const VIEWS = ['board', 'epics', 'milestones', 'settings'];
+const VIEWS = ['board', 'epics', 'milestones', 'settings', 'settings/tools'];
 const TABS = ['Story', 'Spec', 'Activity', 'Artefacts', 'Files', 'Review', 'Criteria', 'Diff', 'Session'];
 /** The steps of the mixed order. The same numbers every run, so a failure comes back. */
 const STEPS = 120;

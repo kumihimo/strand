@@ -2,44 +2,37 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { BranchMode } from '../../../src/core/config.ts';
 import type { SettingField } from '../../../src/core/settings.ts';
 import { chooseInstalling } from '../api.ts';
-import { BRANCHES_NOTE, BRANCH_CHOICES, branchStep, type BranchStep } from '../lib/branches.ts';
-import { hintsOf } from '../lib/settings.ts';
+import { BRANCH_CHOICES, branchStep, type BranchStep } from '../lib/branches.ts';
+import { lineOf } from '../lib/settings.ts';
+import type { SettingsStore } from '../useSettings.ts';
 import type { Tools } from '../useTools.ts';
 import { InstallOffer, InstallProgress } from './InstallTool.tsx';
 import { Notice } from './Notice.tsx';
+import { Saved } from './SettingField.tsx';
 import { Badge } from './ui/badge.tsx';
-import { Field, FieldContent, FieldDescription, FieldLabel, FieldLegend, FieldSet, FieldTitle } from './ui/field.tsx';
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet, FieldTitle } from './ui/field.tsx';
 import { RadioGroup, RadioGroupItem } from './ui/radio-group.tsx';
 
-/** Where the choice is shown: in first-run setup, and in Settings below it on the same page. */
-export type BranchPlace = 'setup' | 'settings';
 export type Branches = {
   field: SettingField;
   tools: Tools;
   shown: BranchMode;
   step: BranchStep;
-  saved: boolean;
-  /** The one place that says what the pick led to: where it was pressed. */
-  place: BranchPlace;
-  pick: (v: BranchMode, at: BranchPlace) => void;
-  /** The one already picked was pressed here: say here what it led to. */
-  move: (at: BranchPlace) => void;
+  pick: (v: BranchMode) => void;
 };
 
-/** The choice of how branches are made, saved as it is pressed. One state for every place that shows it. */
-export function useBranches(field: SettingField | undefined, tools: Tools, save: (v: BranchMode) => Promise<void>, onError: (e: unknown) => void): Branches | undefined {
+/** The choice of how branches are made, saved as it is pressed. One state for Tools, which has it in a first run, and Git and pull requests. */
+export function useBranches(field: SettingField | undefined, tools: Tools, { touched }: Pick<SettingsStore, 'touched'>, save: (v: BranchMode) => Promise<void>, onError: (e: unknown) => void): Branches | undefined {
   const [picked, setPicked] = useState<BranchMode>();
-  const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [at, setAt] = useState<BranchPlace>();
   const current = field?.effective as BranchMode | undefined;
-  const { setup, install, firstRun } = tools;
+  const { setup, install } = tools;
   const step: BranchStep = current ? branchStep(current, picked, setup) : {};
 
   const store = (v: BranchMode) => {
     setSaving(true);
     save(v)
-      .then(() => setSaved(true), () => undefined) // the page has said why
+      .catch(() => undefined) // the page has said why
       .finally(() => {
         setSaving(false);
         // A newer pick stays, and is saved next.
@@ -60,10 +53,9 @@ export function useBranches(field: SettingField | undefined, tools: Tools, save:
   }, [setup, current]);
 
   if (!field || !current) return undefined;
-  const pick = (v: BranchMode, where: BranchPlace) => {
+  const pick = (v: BranchMode) => {
     const installing = install?.tool === 'but' && install.state !== 'done';
-    setSaved(false);
-    setAt(where);
+    touched('branches');
     if (v !== current || saving) setPicked(v);
     else {
       setPicked(undefined);
@@ -72,16 +64,13 @@ export function useBranches(field: SettingField | undefined, tools: Tools, save:
     }
     if (v === 'gitbutler' && installing && install.state === 'running') chooseInstalling().catch(onError);
   };
-  const place = at === 'setup' && !firstRun ? 'settings' : (at ?? (firstRun ? 'setup' : 'settings'));
-  return { field, tools, shown: picked ?? current, step, saved, place, pick, move: setAt };
+  return { field, tools, shown: picked ?? current, step, pick };
 }
 
 /** Git worktrees or GitButler, with the offer of a missing GitButler once it is picked. */
-export function BranchChoice({ branches, at }: { branches: Branches; at: BranchPlace }) {
-  const { field, tools, shown, pick, move } = branches;
-  const here = branches.place === at;
-  const step = here ? branches.step : {};
-  const saved = here && branches.saved;
+export function BranchChoice({ branches, store }: { branches: Branches; store: SettingsStore }) {
+  const { field, tools, shown, step, pick } = branches;
+  const error = store.errors.branches;
   const id = useId();
   // Not while it saves: a disabled button loses the keyboard focus.
   const fixed = field.envVar !== undefined;
@@ -89,7 +78,7 @@ export function BranchChoice({ branches, at }: { branches: Branches; at: BranchP
   return (
     <FieldSet className="gap-2" data-testid="branches">
       <FieldLegend variant="label" id={`${id}-name`} className="mb-2">Branches</FieldLegend>
-      <RadioGroup value={shown} onValueChange={(v) => pick(v as BranchMode, at)} disabled={fixed} aria-labelledby={`${id}-name`} aria-describedby={`${id}-note`} className="sm:grid-cols-2">
+      <RadioGroup value={shown} onValueChange={(v) => pick(v as BranchMode)} disabled={fixed} aria-labelledby={`${id}-name`} aria-describedby={error ? `${id}-error ${id}-note` : `${id}-note`} className="sm:grid-cols-2">
         {BRANCH_CHOICES.map((c, i) => (
           // Windows' contrast themes drop the colours that mark the one chosen, so there it has a thick border.
           <FieldLabel key={c.value} htmlFor={`${id}-${c.value}`} className="forced-colors:has-data-checked:border-3! forced-colors:has-data-checked:border-[Highlight]!">
@@ -101,14 +90,15 @@ export function BranchChoice({ branches, at }: { branches: Branches; at: BranchP
                 </FieldTitle>
                 <FieldDescription>{c.line}</FieldDescription>
               </FieldContent>
-              <RadioGroupItem value={c.value} id={`${id}-${c.value}`} onClick={() => c.value === shown && move(at)} />
+              <RadioGroupItem value={c.value} id={`${id}-${c.value}`} />
             </Field>
           </FieldLabel>
         ))}
       </RadioGroup>
       <FieldDescription id={`${id}-note`}>
-        {[...hintsOf(field), BRANCHES_NOTE].join(' ')} {saved && <span role="status">Saved.</span>}
+        {lineOf(field)} <Saved on={store.saved.includes('branches')} saving={'branches' in store.saving} />
       </FieldDescription>
+      {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
       {step.note && <Notice kind="warning" className="my-0">{step.note}</Notice>}
       {step.but && (
         <div>

@@ -116,21 +116,30 @@ async function main(): Promise<void> {
 
     // The stand-in claude is an old version, so the first run opens on Setup.
     const tools = page.locator('section[aria-label="Tools"]');
-    const [setupChoice, choice] = [tools.getByTestId('branches'), page.locator('form').getByTestId('branches')];
+    // One choice, in two sections: Tools while something is missing, and Git and pull requests always.
+    const choice = page.locator('main').getByTestId('branches');
+    const section = async (name: 'tools' | 'git') => {
+      await page.evaluate((x) => void (location.hash = `#/settings/${x}`), name);
+      await page.locator(`section[aria-label="${name === 'git' ? 'Git and pull requests' : 'Tools'}"]`).waitFor({ timeout: 20_000 });
+      await choice.waitFor({ timeout: 20_000 });
+    };
     const radio = (name: string, at = choice) => at.getByRole('radio', { name });
     await tools.getByText('Claude Code', { exact: true }).waitFor({ timeout: 20_000 });
     if (JSON.stringify(config()) !== '{"branches":"worktree"}') fail(`the first run saved ${JSON.stringify(config())}`);
-    for (const [where, at] of [['Setup', setupChoice], ['Git and forge', choice]] as const) {
-      await at.waitFor();
+    for (const where of ['git', 'tools'] as const) {
+      await section(where);
+      const at = choice;
       const names = await at.getByRole('radio').evaluateAll((els) => els.map((e) => (e as HTMLButtonElement & { labels: NodeListOf<HTMLLabelElement> }).labels[0]!.innerText.replace(/\s+/g, ' ')));
       const want = ['Git worktrees Default Each bead works in a folder of its own. Nothing to install.', 'GitButler Beads share the repo folder. Needs GitButler.'];
       if (names.join('|') !== want.join('|')) fail(`${where} offers ${names.join(' | ')}`);
       if (!(await radio('Git worktrees', at).isChecked())) fail(`${where}: git worktrees is not chosen`);
-      await at.getByText('Applies to beads you start from now on. A bead in progress keeps the way it began.').waitFor();
+      await at.getByText('Applies to beads you start from now on.').waitFor();
     }
-    const listed = await tools.locator('ul[aria-label="Tools"] h3').allTextContents();
-    if (listed.join() !== 'git,bd,Claude Code,GitHub CLI (gh)') fail(`Setup lists ${listed.join()}`);
-    if (/gitbutler|\bbut\b/i.test((await tools.innerText()).replace(await setupChoice.innerText(), ''))) fail('Setup speaks of GitButler outside the choice');
+    const listed = await tools.locator('ul[aria-label="Tools"] h4').allTextContents();
+    if (listed.join() !== 'Git,Beads (bd),Claude Code,GitHub CLI (gh)') fail(`Setup lists ${listed.join()}`);
+    // The section also has the setting for its path, which is not part of the setup.
+    const rest = [await choice.innerText(), await tools.locator('[data-setting="butPath"]').innerText()].reduce((text, part) => text.replace(part, ''), await tools.innerText());
+    if (/gitbutler|\bbut\b/i.test(rest)) fail('Setup speaks of GitButler outside the choice');
     await shots(page, 'first-run', '[data-testid="branches"] >> nth=0');
     await expectWindowFit(page, 'Settings');
     console.log('First run: git worktrees are saved, Setup and Settings offer both with git worktrees first, and nothing asks for GitButler');
@@ -221,7 +230,6 @@ async function main(): Promise<void> {
       if (!done) view.tools = view.tools.map((t) => (t.name === 'but' ? { name: t.name, min: t.min, required: t.required, status: 'missing' } : t));
       await r.fulfill({ response: res, json: installs ? { ...view, install: state() } : view });
     });
-    const settings = () => page.evaluate(() => void (location.hash = '#/settings'));
     /** `text` is on the page once, in `at`. */
     const once = async (at: Locator, text: string, what: string) => {
       await at.getByText(text).waitFor({ timeout: 20_000 });
@@ -229,13 +237,14 @@ async function main(): Promise<void> {
       if (n !== 1) fail(`${what}: "${text}" is on the page ${n} times`);
     };
     const missing = 'GitButler is not installed. Beads use git worktrees until it is.';
-    await settings();
-    // Both places are on the page while a tool is missing: what a pick leads to shows where it was pressed, and only there.
-    for (const at of [setupChoice, choice]) {
-      await radio('GitButler', at).click();
-      await once(at, missing, 'the offer');
-      await once(at, 'I accept the GitButler licence', 'the consent box');
-      if (!(await radio('GitButler').isChecked()) || !(await radio('GitButler', setupChoice).isChecked())) fail('the two places show different picks');
+    await section('tools');
+    // Both sections have it while a tool is missing. They show the same pick, and what it leads to.
+    await radio('GitButler').click();
+    for (const where of ['tools', 'git'] as const) {
+      await section(where);
+      await once(choice, missing, 'the offer');
+      await once(choice, 'I accept the GitButler licence', 'the consent box');
+      if (!(await radio('GitButler').isChecked())) fail(`${where} has lost the pick`);
     }
     const install = choice.getByRole('button', { name: 'Install GitButler' });
     if (await install.isEnabled()) fail('Install can be pressed before the licence is accepted');
@@ -257,6 +266,7 @@ async function main(): Promise<void> {
 
     // Picked away from, the install still runs: the list of tools shows it. Picked again, the choice does.
     await radio('Git worktrees').click();
+    await section('tools');
     await once(tools, 'Installing GitButler…', 'the install without the pick');
     if (await choice.getByText('Installing GitButler…').count()) fail('the choice shows an install it did not lead to');
     if (!(await tools.getByRole('button', { name: 'Check again' }).isDisabled())) fail('Check again can be pressed during an install');
@@ -269,14 +279,14 @@ async function main(): Promise<void> {
     // Leaving the page keeps the pick, and coming back shows it with its install.
     await page.evaluate(() => void (location.hash = '#/board'));
     await choice.waitFor({ state: 'detached' });
-    await settings();
-    await once(setupChoice, 'Installing GitButler…', 'the install after coming back');
+    await section('git');
+    await once(choice, 'Installing GitButler…', 'the install after coming back');
     if (!(await radio('GitButler').isChecked())) fail('coming back lost the pick');
     const but = path.join(s.box, 'bin', 'but');
     writeFileSync(but, "#!/bin/sh\necho 'but 0.23.5'\n");
     chmodSync(but, 0o755);
     done = true;
-    await once(setupChoice, 'Saved.', 'the result');
+    await once(choice, 'Saved.', 'the result');
     if (installs !== 1 || config().branches !== 'gitbutler' || !(await radio('GitButler').isChecked())) fail(`after the install the config has ${JSON.stringify(config())}`);
     await shots(page, 'gitbutler', '[data-testid="branches"]');
     console.log('GitButler: offered once, where it is picked; installed only with a press; a pick outlives the page, and one taken back does not');
@@ -314,7 +324,7 @@ async function main(): Promise<void> {
     s.env.STRAND_DRY_RUN_CLAUDE = '1'; // the command, and no session
     if ((await dry(id)) !== wt) fail('a new session of the first bead left its worktree');
     if ((await dry(next)) !== repo) fail('a bead started with GitButler is not in the repo folder');
-    await page.evaluate(() => void (location.hash = '#/settings'));
+    await page.evaluate(() => void (location.hash = '#/settings/git'));
     await radio('Git worktrees').click();
     await choice.getByText('Saved.').waitFor();
     if (config().branches !== 'worktree') fail('the switch back is not saved');

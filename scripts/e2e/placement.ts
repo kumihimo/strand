@@ -189,6 +189,9 @@ async function between(page: Page, name: string): Promise<void> {
   await page.waitForTimeout(400);
 }
 
+/** Its first section, the one with the most text fields, and the longest. */
+const SETTINGS = ['settings', 'settings/workspace', 'settings/tools'];
+
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim() ?? '');
 
 async function main(): Promise<void> {
@@ -327,9 +330,9 @@ async function main(): Promise<void> {
     await page.getByRole('button', { name: 'Close the chat panel' }).click();
     await page.setViewportSize(WIDE);
 
-    for (const view of ['board', 'epics', 'milestones', 'settings']) {
+    for (const view of ['board', 'epics', 'milestones', ...SETTINGS]) {
       await go(`#/${view}`);
-      await look(page, view);
+      await look(page, view.replace('/', '-'));
     }
 
     // The header's dialog and menu.
@@ -522,9 +525,9 @@ async function main(): Promise<void> {
     await look(page, 'chat-idle');
     await chat.getByRole('button', { name: 'Start chat', exact: true }).click();
     await chat.locator('.xterm').waitFor({ timeout: 30_000 });
-    for (const view of ['board', 'epics', 'milestones', 'settings']) {
+    for (const view of ['board', 'epics', 'milestones', ...SETTINGS]) {
       await go(`#/${view}?bead=${build}`);
-      await look(page, `all-${view}`);
+      await look(page, `all-${view.replace('/', '-')}`);
     }
     await go(`#/board?bead=${build}`);
     await between(page, 'all-board');

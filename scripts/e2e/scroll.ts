@@ -294,7 +294,8 @@ async function main(): Promise<void> {
     await go(`#/epics/${epic}`);
     await page.locator('main table').waitFor();
     await same(page, 'epics', ['main down']);
-    await go('#/settings');
+    await go('#/settings/tools');
+    await page.getByLabel('GitHub CLI path').waitFor();
     await still(page, 'settings', ['main']);
     await drag(page, 'main', 'main');
     await moves(page, 'the page', 'main');

@@ -65,7 +65,7 @@ const heading = (view: PageName) => `section[aria-label="${view[0]!.toUpperCase(
 async function goTo(page: Page, view: PageName | 'settings'): Promise<void> {
   await page.locator(`[data-slot="sidebar"] a[href^="#/${view}"]`).first().click();
   await page.mouse.move(900, 100);
-  if (view === 'settings') return void (await page.getByLabel('Branches', { exact: true }).last().waitFor({ timeout: 20_000 }));
+  if (view === 'settings') return void (await page.locator('main section[aria-label="Settings"]:not([aria-busy="true"])').waitFor({ timeout: 20_000 }));
   await page.locator(`main ${heading(view)}`).waitFor({ timeout: 20_000 });
   await page.locator('main [data-bead-id]').first().waitFor({ timeout: 20_000 });
 }

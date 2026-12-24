@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Ctx } from '../cli/ctx.ts';
 import { DEFAULT_BRANCHES, addToolDirs, isBranchMode, loadConfig } from '../core/config.ts';
-import { SettingsError, applyLiveSettings, readSettings, writeSettings, type SettingsView } from '../core/settings.ts';
+import { SettingsError, applyLiveSettings, markWaiting, readSettings, writeSettings, type SettingsView } from '../core/settings.ts';
 import { onPath } from '../core/tools.ts';
 import { keepModes, probeOffered, type SetupDeps, type SetupInstalls } from './setup-routes.ts';
 
@@ -16,7 +16,7 @@ const isFileProblem = (e: unknown): e is Error => e instanceof Error && /^(Malfo
 export function registerSettingsRoutes(app: FastifyInstance, ctx: Ctx, setup: SetupDeps = {}, installs?: SetupInstalls, onSaved?: () => void): void {
   const opts = { env: ctx.env };
   // Whether a Gitea token is in use, from the client built at start: no keychain read here.
-  const view = (v: SettingsView) => ({ ...v, giteaToken: ctx.gitea !== undefined });
+  const view = (v: SettingsView) => ({ ...markWaiting(v, ctx.config), giteaToken: ctx.gitea !== undefined });
 
   app.get('/api/settings', async (_req, reply) => {
     try {
@@ -48,7 +48,8 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: Ctx, setup: Se
       if (change && (patch.branches || DEFAULT_BRANCHES) !== ctx.config.branches) await keepModes(ctx);
       const saved = writeSettings(patch, opts);
       if (change) installs?.dropChoice();
-      applyLiveSettings(ctx.config, loadConfig(opts));
+      // With another value still to be corrected, the app goes on with what it had.
+      if (!saved.fields.some((f) => f.bad)) applyLiveSettings(ctx.config, loadConfig(opts));
       addToolDirs(ctx.env, ctx.config);
       onSaved?.();
       return view(saved);

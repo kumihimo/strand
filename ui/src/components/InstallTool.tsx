@@ -46,9 +46,9 @@ export function InstallProgress({ install, offer }: { install: InstallState; off
   return (
     <Card className="mt-3 gap-0 py-3" aria-live="polite">
       <CardContent className="px-4">
-        <h3 className="text-sm font-semibold">
+        <h4 className="text-sm font-semibold">
           {install.state === 'running' ? `Installing ${title}…` : install.state === 'done' ? `${title} is installed` : `${title} did not install`}
-        </h3>
+        </h4>
         {install.state === 'failed' && <Notice kind="error">{install.error}</Notice>}
         {install.state === 'done' && offer && <p className="mt-1 text-sm">{offer.after}</p>}
         {install.log.length > 0 && (

@@ -298,8 +298,8 @@ async function main(): Promise<void> {
       await button('Cancel').click();
       await title.waitFor({ state: 'detached' });
       await go('#/board');
-      await go('#/settings');
-      const setting = page.locator('form input[type="text"]:not(:disabled)').first();
+      await go('#/settings/workspace');
+      const setting = page.getByLabel('Docs folder', { exact: true });
       const old = await setting.inputValue();
       await setting.fill(`${old}x`);
       await page.keyboard.press('Control+1');

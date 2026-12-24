@@ -72,7 +72,8 @@ test('extraPills: CI unknown shows only when the card says so', () => {
   assert.deepEqual(extraPills(card({ ciUnknown: true })).map((p) => p.label), ['CI unknown']);
 });
 
-import { DETAIL_TABS, EDIT_TABS, LEAVE_DRAFT, beadHref, epicHref, leavesDraft, leavesPage, milestoneHref, parseRoute, routeHref, tabLeavesDraft, viewHref, type Route } from '../ui/src/lib/route.ts';
+import { DETAIL_TABS, EDIT_TABS, LEAVE_DRAFT, beadHref, epicHref, leavesDraft, leavesPage, milestoneHref, parseRoute, routeHref, sectionHref, tabLeavesDraft, viewHref, type Route } from '../ui/src/lib/route.ts';
+import { SETTINGS_SECTIONS } from '../ui/src/lib/settings.ts';
 import { errorFromResponse, SESSION_EXPIRED } from '../ui/src/lib/errors.ts';
 
 test('tabLeavesDraft: leaving Story, Criteria or Spec for another tab with an unsaved draft asks; moving among them does not', () => {
@@ -95,7 +96,11 @@ test('leavesPage: another page leaves a form on the page; a bead or another item
   assert.equal(leavesPage(true, '#/milestones', '#/board'), true);
   assert.equal(leavesPage(true, '#/settings?bead=b-1', '#/epics?bead=b-1'), true);
   assert.equal(leavesPage(true, '#/milestones', '#/milestones/m-1?bead=b-1'), false);
-  assert.equal(leavesPage(true, '#/setup', '#/settings'), false);
+  assert.equal(leavesPage(true, '#/settings', '#/settings/appearance?bead=b-1'), false, 'the first section, by its name');
+  assert.equal(leavesPage(true, '#/setup', '#/settings/tools'), false);
+  assert.equal(leavesPage(true, '#/settings/workspace', '#/settings/tools'), true, 'another section');
+  assert.equal(leavesPage(true, '#/settings/workspace', '#/settings'), true);
+  assert.equal(leavesPage(true, '#/settings/workspace', '#/settings/workspace?bead=b-1'), false);
   assert.equal(leavesPage(false, '#/milestones', '#/board'), false);
 });
 
@@ -117,7 +122,7 @@ test('parseRoute handles each route', () => {
   assert.deepEqual(parseRoute('#/epics/demo-e1'), { view: 'epics', epicId: 'demo-e1' });
 });
 
-test('parseRoute: epic ids decode, empty id selects nothing, settings ignores ids', () => {
+test('parseRoute: epic ids decode, empty id selects nothing, and Settings has no section it does not know', () => {
   assert.deepEqual(parseRoute('#/epics/a%2Fb'), { view: 'epics', epicId: 'a/b' });
   assert.deepEqual(parseRoute('#/epics/'), { view: 'epics' });
   assert.deepEqual(parseRoute('#/epics/%E0%A4%A'), { view: 'epics', epicId: '%E0%A4%A' });
@@ -125,6 +130,17 @@ test('parseRoute: epic ids decode, empty id selects nothing, settings ignores id
 });
 
 const ODD_IDS = ['demo-1', 'demo-a3f8.1', 'odd id/with#chars', 'a?bead=b&c+d%20'];
+
+test('AT-1 the section of Settings is in the address, with the open bead', () => {
+  for (const { id: section } of SETTINGS_SECTIONS) {
+    assert.deepEqual(parseRoute(`#/settings/${section}?bead=b-1`), { view: 'settings', section, beadId: 'b-1' });
+    assert.deepEqual(parseRoute(routeHref({ view: 'settings', section })), { view: 'settings', section });
+    assert.equal(sectionHref({ view: 'epics', epicId: 'e-1', beadId: 'b-1' }, section), `#/settings/${section}?bead=b-1`);
+  }
+  for (const odd of ['#/settings', '#/settings/', '#/settings/nothing', '#/settings/toString']) assert.deepEqual(parseRoute(odd), { view: 'settings' }, odd);
+  assert.equal(beadHref({ view: 'settings', section: 'git' }, 'b-1'), '#/settings/git?bead=b-1');
+  assert.equal(viewHref({ view: 'settings', section: 'git' }, 'settings'), '#/settings');
+});
 
 test('AT-4 parseRoute: the page and the open bead are both in the address, on every page', () => {
   for (const view of ['board', 'epics', 'milestones', 'settings'] as const) {

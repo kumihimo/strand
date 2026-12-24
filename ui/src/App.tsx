@@ -81,7 +81,7 @@ export function App() {
   }, []);
 
   // The banner is dismissible and also clears on navigation.
-  useEffect(() => setError(undefined), [route.view, route.beadId, route.epicId]);
+  useEffect(() => setError(undefined), [route.view, route.beadId, route.epicId, route.section]);
 
   // The count of beads to approve: refetched on navigation, on every poll and after any write (create, approve).
   // The terminal list rides the same poll (one timer). It lives here so the close-window warning works on every view.
@@ -314,7 +314,7 @@ export function App() {
                   )}
                   {route.view === 'epics' && <EpicsView selected={route.epicId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} onDirty={setPageDirty} onWarning={setWarning} onNew={(from) => open('epic', from)} />}
                   {route.view === 'milestones' && <MilestonesView selected={route.milestoneId} onError={onError} liveChats={chatsLive} onOpenChat={openChat} onDirty={setPageDirty} onWarning={setWarning} onNew={(from) => open('milestone', from)} />}
-                  {route.view === 'settings' && <SettingsView onError={onError} onDirty={setPageDirty} />}
+                  {route.view === 'settings' && <SettingsView section={route.section} theme={theme.theme} onTheme={theme.choose} onError={onError} onDirty={setPageDirty} />}
                 </main>
                 {route.beadId && !shownDrawers.panel && <PaneEdge edge="drawer" expanded={drawers.wide} onExpanded={(wide) => wide !== drawers.wide && toggleDrawer('wide')} />}
                 {/* Outside the page, so a move to another page keeps it mounted: its terminal, draft and tab stay. */}

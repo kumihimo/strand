@@ -23,8 +23,16 @@ export const TITLE_GIVES = 'min-w-14 wrap-anywhere';
 /** A tab of the drawer. Windows' contrast themes drop the line under the one in use, so there it has a thick border. */
 export const TAB = 'h-8 flex-none px-1.5 text-xs forced-colors:data-active:border-3 forced-colors:data-active:border-[Highlight]';
 
-/** One choice of a toggle group, as tall as the buttons beside it. The one chosen is grey with bold text. Windows' contrast themes drop the grey, so there it has a thick border. */
-export const CHOICE = 'h-6 px-2 text-xs data-[state=on]:bg-secondary data-[state=on]:font-semibold data-[state=on]:text-secondary-foreground forced-colors:data-[state=on]:border-3 forced-colors:data-[state=on]:border-[Highlight]';
+/** The chosen one of a toggle group is grey with bold text. Windows' contrast themes drop the grey, so there it has a thick border. */
+export const CHOSEN = 'data-[state=on]:bg-secondary data-[state=on]:font-semibold data-[state=on]:text-secondary-foreground forced-colors:data-[state=on]:border-3 forced-colors:data-[state=on]:border-[Highlight]';
+/** One choice of a toggle group in a bar, as tall as the buttons beside it. In a form it has the height of a field, with only `CHOSEN`. */
+export const CHOICE = `h-6 px-2 text-xs ${CHOSEN}`;
+
+/** The place shown in a list of links made of `SidebarMenuButton`. Windows' contrast themes drop its grey, so there it has a thick border. */
+export const PLACE = 'h-8 w-auto forced-colors:data-[active=true]:border-3 forced-colors:data-[active=true]:border-[Highlight]';
+
+/** A choice of shadcn's `select`, whose list also needs `FORCED_EDGE`. Its hidden outline shows on every choice in Windows' contrast themes: there only the one with the focus has it, inside. */
+export const OPTION = 'forced-colors:not-focus:outline-none forced-colors:focus:-outline-offset-2';
 
 /**
  * On shadcn's scroll area, with a `max-h-*`: a short list or text whose lines wrap, in a box of its own. Its bar lies over
