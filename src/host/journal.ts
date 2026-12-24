@@ -329,6 +329,8 @@ export async function sweepDeadHosts(o: {
   log: (message: string) => void;
   env: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
+  /** The host died under the app: its sessions failed. */
+  failed?: true;
 }): Promise<void> {
   const platform = o.platform ?? process.platform;
   const file = journalFile(o.dir);
@@ -361,7 +363,7 @@ export async function sweepDeadHosts(o: {
     cmdline: (pid) => cmdlineOf(pid, platform),
     killGroup: (pgid) => process.kill(-pgid, 'SIGKILL'),
     killTree: (pid) => killTree(pid, { platform, log: o.log }),
-    endSession: (e) => void endTerminalSession(e.trackerDir, e, (sid) => findTranscript(o.env, sid)),
+    endSession: (e) => void endTerminalSession(e.trackerDir, { ...e, failed: o.failed }, (sid) => findTranscript(o.env, sid)),
     log: o.log,
   });
   if (entries.length === 0 && dead.length === 0) return;

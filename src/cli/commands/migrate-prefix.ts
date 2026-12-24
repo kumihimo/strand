@@ -14,6 +14,9 @@ const KINDS = [
   ['binding', 'bindings'],
   ['handover', 'handovers'],
   ['began', 'marks of how a bead began'],
+  ['told', 'marks of what was told'],
+  ['news', 'pull request news'],
+  ['review', 'reviews'],
 ] as const;
 
 function planLines(plan: PrefixPlan): string[] {
@@ -30,7 +33,7 @@ const beadsWord = (n: number) => `${n} bead${n === 1 ? '' : 's'}`;
 
 /**
  * `strand migrate-prefix <old> <new> [--apply] [--json]`: after `bd rename-prefix`, move the artefacts folders and
- * rewrite the session entries, bindings and handovers that still name an old id. Dry run unless `--apply`.
+ * rewrite the session entries, bindings, handovers and the other files that still name an old id. Dry run unless `--apply`.
  */
 export async function main(args: string[], ctx: Ctx): Promise<number> {
   let values: { apply?: boolean; json?: boolean };
@@ -97,7 +100,7 @@ export async function main(args: string[], ctx: Ctx): Promise<number> {
     for (const l of planLines(plan)) ctx.out(l);
     ctx.out(`Applied ${applied} of ${plan.items.length}.`);
     if (failure) ctx.out(`Stopped: ${failure}. Rerun strand migrate-prefix ${plan.from} ${plan.to} --apply to finish.`);
-    if (plan.conflicts.length > 0) ctx.out('Move or merge each conflicting folder by hand, then rerun.');
+    if (plan.conflicts.length > 0) ctx.out('Move or merge each conflicting folder or file by hand, then rerun.');
     if (moved && existsSync(path.join(tracker, '.git'))) {
       ctx.out(`Commit the renamed artefacts folders in the tracker: git -C "${tracker}" add -A artefacts, then git -C "${tracker}" commit.`);
     }

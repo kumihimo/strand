@@ -9,13 +9,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { connectHost, HostTerminals, HostUnavailableError, type HostClient, type HostResponse } from '../src/host/client.ts';
 import { readHostFile } from '../src/host/hostfile.ts';
 import { readJournal, writeJournal } from '../src/host/journal.ts';
-import { ensureHost, findHost, lockBusy, pruneOtherCopies, sweepIfDead } from '../src/host/launch.ts';
+import { ensureHost, failDeadHost, findHost, killHungHost, lockBusy, pruneOtherCopies, sweepIfDead } from '../src/host/launch.ts';
 import { COPY_ENTRIES, hostCopiesDir, PACKAGED_MARKER } from '../src/host/copy.ts';
 import { homeDir } from '../src/core/config.ts';
 import { ensurePrivateDir, hostFile, journalFile, lockFile, logFile, pipePath, runDir } from '../src/host/paths.ts';
 import { PROTOCOL, serverHandshake } from '../src/host/protocol.ts';
 import { TerminalBusyError, TerminalLimitError } from '../src/host/terminals.ts';
-import { recordStart, sessionsFor } from '../src/core/sessions.ts';
+import { failedSessions, recordStart, sessionsFor } from '../src/core/sessions.ts';
 import { baseEnv, runWith } from './fixtures/env.ts';
 import { killHosts } from './fixtures/hosts.ts';
 import { tmpDir } from './fixtures/tmp.ts';
@@ -333,6 +333,45 @@ test('sweepIfDead after a SIGKILLed host ends its index entry, empties the journ
   assert.deepEqual(readJournal(journalFile(sb.configDir)), [other]);
   assert.ok(sessionsFor(sb.trackerDir, 'b-1')[0]!.endedAt, 'the index entry was not ended');
   assert.equal(await sweepIfDead(sb.configDir, sb.env), false, 'nothing left to sweep');
+});
+
+test('AT-1 a host that dies while the app runs fails its sessions; one found dead at the start does not', { skip: !posix }, async (t) => {
+  for (const running of [true, false]) {
+    const sb = sandbox(t);
+    const ht = new HostTerminals({ configDir: sb.configDir, root: sb.root, env: sb.env });
+    t.after(() => ht.close());
+    await ht.start({ beadId: 'b-1', cwd: sb.cwd, mode: 'work' });
+    const host = readHostFile(hostFile(sb.configDir))!;
+    const { sessionId } = readJournal(journalFile(sb.configDir)).find((e) => e.beadId === 'b-1')!;
+    recordStart(sb.trackerDir, { sessionId, beadId: 'b-1', host: host.id });
+    assert.equal(await failDeadHost(sb.configDir, sb.env), false, 'a live host is left alone');
+    ht.close();
+    process.kill(host.pid, 'SIGKILL');
+    await until(() => !alive(host.pid));
+    assert.equal(await (running ? failDeadHost : sweepIfDead)(sb.configDir, sb.env), true);
+    assert.deepEqual(failedSessions(sb.trackerDir).map((f) => f.sessionId), running ? [sessionId] : []);
+  }
+});
+
+test('AT-1 a hung host that the engineer ends fails no session, also when the app looks just as it is gone', { skip: !posix }, async (t) => {
+  const sb = sandbox(t);
+  const ht = new HostTerminals({ configDir: sb.configDir, root: sb.root, env: sb.env });
+  t.after(() => ht.close());
+  await ht.start({ beadId: 'b-1', cwd: sb.cwd, mode: 'work' });
+  const host = readHostFile(hostFile(sb.configDir))!;
+  const { sessionId } = readJournal(journalFile(sb.configDir)).find((e) => e.beadId === 'b-1')!;
+  recordStart(sb.trackerDir, { sessionId, beadId: 'b-1', host: host.id });
+  ht.close();
+  const kill = async (pid: number) => {
+    process.kill(pid, 'SIGKILL');
+    await until(() => !alive(pid));
+    await failDeadHost(sb.configDir, sb.env);
+  };
+  assert.equal(await killHungHost(sb.configDir, sb.env, process.platform, { kill }), true);
+  assert.equal(existsSync(hostFile(sb.configDir)), false);
+  assert.ok(sessionsFor(sb.trackerDir, 'b-1')[0]!.endedAt);
+  assert.deepEqual(failedSessions(sb.trackerDir), []);
+  assert.equal(existsSync(lockFile(sb.configDir)), false);
 });
 
 /** A server that completes the handshake with `key`, then runs `onConnection`. */

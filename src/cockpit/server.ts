@@ -67,6 +67,8 @@ export type ServerOptions = {
   repos?: RepoCache;
   /** Filled with the requests whose handler has not answered yet, for a close that lets them finish. */
   busy?: Set<unknown>;
+  /** Called after the settings were saved and are in force. */
+  onSettings?: () => void;
   /** How first-run setup probes and installs; defaults to the real tools (ADR 0029). */
   setup?: SetupDeps;
 };
@@ -168,7 +170,7 @@ export async function createServer(o: ServerOptions): Promise<FastifyInstance> {
   registerTerminalRoutes(app, o.ctx, o.terminals);
   registerChatRoutes(app, o.ctx, o.terminals, turns);
   registerQueueRoutes(app, o.queue);
-  registerSettingsRoutes(app, o.ctx, o.setup, registerSetupRoutes(app, o.ctx, o.setup));
+  registerSettingsRoutes(app, o.ctx, o.setup, registerSetupRoutes(app, o.ctx, o.setup), o.onSettings);
   await o.routes?.(app);
   app.get('/api/health', async () => ({ ok: true, version: strandVersion() }));
 

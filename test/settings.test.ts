@@ -31,7 +31,8 @@ test('AT-1 every config value is listed with its file value, effective value and
     v.fields.map((f) => f.key),
     [
       'workspaceRoot', 'trackerDir', 'docsRepo', 'giteaUrl', 'wip.build', 'wip.review', 'wip.mode', 'artefactsVcs', 'branches',
-      'branchPrefix', 'prNews', 'claudePath', 'butPath', 'ghPath', 'claudeModel', 'claudeEffort', 'claudePermissionMode', 'cockpit.maxSessions',
+      'branchPrefix', 'prNews', 'claudePath', 'butPath', 'ghPath', 'claudeModel', 'claudeEffort', 'claudePermissionMode',
+      'notifyApproval', 'notifyFailed', 'notifyReview', 'tray', 'cockpit.maxSessions',
     ],
   );
   assert.deepEqual(SETTING_KEYS, v.fields.map((f) => f.key));
@@ -236,4 +237,17 @@ test('AT-8 the pull request news is on, can be turned off at once, and takes no 
   applyLiveSettings(live, writeSettings({ prNews: 'off' }, opts) && loadConfig(opts));
   assert.equal(live.prNews, 'off');
   assert.throws(() => writeSettings({ prNews: 'never' }, opts), (e: unknown) => e instanceof SettingsError && /on, off/.test(e.fields.prNews ?? ''));
+});
+
+test('AT-5 the three notifications and the tray are on, are turned off at once, and take no other value', () => {
+  const { opts } = sandbox({});
+  const live = loadConfig(opts);
+  for (const key of ['notifyApproval', 'notifyFailed', 'notifyReview', 'tray'] as const) {
+    assert.equal(live[key], 'on', key);
+    assert.equal(field(readSettings(opts), key).restart, false, key);
+    writeSettings({ [key]: 'off' }, opts);
+    applyLiveSettings(live, loadConfig(opts));
+    assert.equal(live[key], 'off', key);
+    assert.throws(() => writeSettings({ [key]: 'never' }, opts), (e: unknown) => e instanceof SettingsError && /on, off/.test(e.fields[key] ?? ''), key);
+  }
 });

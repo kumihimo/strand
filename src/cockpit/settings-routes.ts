@@ -13,7 +13,7 @@ const isFileProblem = (e: unknown): e is Error => e instanceof Error && /^(Malfo
  * the core writer, then reloads the values that apply at once into the running config. GitButler is refused while it is
  * not installed (ADR 0056): no bead could make a branch. Setup's routes install it.
  */
-export function registerSettingsRoutes(app: FastifyInstance, ctx: Ctx, setup: SetupDeps = {}, installs?: SetupInstalls): void {
+export function registerSettingsRoutes(app: FastifyInstance, ctx: Ctx, setup: SetupDeps = {}, installs?: SetupInstalls, onSaved?: () => void): void {
   const opts = { env: ctx.env };
   // Whether a Gitea token is in use, from the client built at start: no keychain read here.
   const view = (v: SettingsView) => ({ ...v, giteaToken: ctx.gitea !== undefined });
@@ -50,6 +50,7 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: Ctx, setup: Se
       if (change) installs?.dropChoice();
       applyLiveSettings(ctx.config, loadConfig(opts));
       addToolDirs(ctx.env, ctx.config);
+      onSaved?.();
       return view(saved);
     } catch (e) {
       if (e instanceof SettingsError) return reply.code(400).send({ error: e.message, fields: e.fields });

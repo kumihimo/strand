@@ -2,7 +2,7 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync, existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { recordStart, recordEnd, recordResume, endTerminalSession, beadForSession, pendingArchives, liveSessions, writeEntry, sessionsFor, markNeedsYou, clearNeedsYou, dialogOpen } from '../src/core/sessions.ts';
+import { recordStart, recordEnd, recordResume, endTerminalSession, failedSessions, beadForSession, pendingArchives, liveSessions, writeEntry, sessionsFor, markNeedsYou, clearNeedsYou, dialogOpen } from '../src/core/sessions.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
 let dir = '';
@@ -313,4 +313,38 @@ test('writeEntry replaces an entry whole through a temp file, so a failed write 
   rmSync(tmp, { recursive: true });
   assert.equal(markNeedsYou(dir, 's1'), true);
   assert.deepEqual(readdirSync(join(dir, '.strand', 'sessions')), ['s1.json'], 'no temp file is left');
+});
+
+test('AT-1 a terminal session that failed says when, on the last session of its chain, also when its end was recorded before', () => {
+  const t = { beadId: 'bd-1', sessionId: 'a', startedAt: T0 };
+  writeEntry(dir, { sessionId: 'a', beadId: 'bd-1', startedAt: T0, endedAt: '2026-01-01T01:00:00.000Z' });
+  writeEntry(dir, { sessionId: 'b', beadId: 'bd-1', startedAt: '2026-01-01T01:00:00.000Z', replaces: 'a' });
+  endTerminalSession(dir, { ...t, failed: true });
+  const [f, ...more] = failedSessions(dir);
+  assert.deepEqual([f?.sessionId, f?.beadId, more.length], ['b', 'bd-1', 0]);
+  // The hook records the end a little later: it is the same failure.
+  recordEnd(dir, { sessionId: 'b' });
+  assert.equal(failedSessions(dir)[0]?.failedAt, f!.failedAt);
+  recordResume(dir, 'b');
+  assert.deepEqual(failedSessions(dir), []);
+  recordEnd(dir, { sessionId: 'b' });
+  assert.deepEqual(failedSessions(dir), [], 'an ordinary end is no failure');
+});
+
+test('AT-1 a resume that was refused before the session ran is no failure of that session', () => {
+  writeEntry(dir, { sessionId: 'a', beadId: 'bd-1', startedAt: T0, endedAt: '2026-01-01T01:00:00.000Z' });
+  endTerminalSession(dir, { beadId: 'bd-1', sessionId: 'a', startedAt: '2026-01-02T00:00:00.000Z', failed: true });
+  assert.deepEqual(failedSessions(dir), []);
+});
+
+test('AT-1 a failure is over once another session of the bead has started, and a manager chat has none', () => {
+  writeEntry(dir, { sessionId: 'a', beadId: 'bd-1', startedAt: T0 });
+  endTerminalSession(dir, { beadId: 'bd-1', sessionId: 'a', startedAt: T0, failed: true });
+  writeEntry(dir, { sessionId: 'x', beadId: 'bd-2', startedAt: '2099-01-01T00:00:00.000Z' });
+  assert.equal(failedSessions(dir).length, 1);
+  writeEntry(dir, { sessionId: 'c', beadId: 'bd-1', startedAt: '2099-01-01T00:00:00.000Z' });
+  assert.deepEqual(failedSessions(dir), []);
+  writeEntry(dir, { sessionId: 'm', manager: true, scope: 'workspace', startedAt: T0 });
+  endTerminalSession(dir, { beadId: 'chat:workspace', chat: 'workspace', sessionId: 'm', startedAt: T0, failed: true });
+  assert.deepEqual(failedSessions(dir), []);
 });

@@ -8,10 +8,12 @@ import { BranchChoice, useBranches } from '../components/BranchChoice.tsx';
 import { Loading, Notice } from '../components/Notice.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Card, CardContent } from '../components/ui/card.tsx';
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '../components/ui/field.tsx';
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
 import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx';
-import { SETTING_GROUPS as GROUPS, draftOf, hintsOf, patchOf, placeholderOf, redraft } from '../lib/settings.ts';
+import { Switch } from '../components/ui/switch.tsx';
+import { SWITCH } from '../lib/look.ts';
+import { SETTING_GROUPS as GROUPS, SWITCH_GROUP, draftOf, hintsOf, patchOf, placeholderOf, redraft } from '../lib/settings.ts';
 import { SetupView } from './Setup.tsx';
 import { useApi } from '../useApi.ts';
 
@@ -40,6 +42,33 @@ function Control({ f, value, onChange, error }: { f: SettingField; value: string
       placeholder={placeholderOf(f)}
       onChange={(e) => onChange(e.target.value)}
     />
+  );
+}
+
+/** A setting that is on or off, saved as it is pressed. */
+function OnOff({ f, onSave }: { f: SettingField; onSave: (v: 'on' | 'off') => Promise<void> }) {
+  const id = idOf(f.key);
+  const hints = hintsOf(f);
+  const [saving, setSaving] = useState<boolean>();
+  return (
+    <Field orientation="horizontal">
+      <Switch
+        id={id}
+        className={SWITCH}
+        checked={saving ?? f.effective === 'on'}
+        disabled={!!f.envVar}
+        aria-describedby={hints.length ? `${id}-hint` : undefined}
+        onCheckedChange={(on) => {
+          if (saving !== undefined) return;
+          setSaving(on);
+          void onSave(on ? 'on' : 'off').finally(() => setSaving(undefined));
+        }}
+      />
+      <FieldContent>
+        <FieldLabel htmlFor={id}>{f.label}</FieldLabel>
+        {hints.length > 0 && <FieldDescription id={`${id}-hint`}>{hints.join(' ')}</FieldDescription>}
+      </FieldContent>
+    </Field>
   );
 }
 
@@ -83,11 +112,14 @@ export function SettingsView({ onError, onDirty }: { onError: (e: unknown) => vo
 
   const tools = useTools(onError);
   // Saved as it is pressed, so the rest of the form keeps what is typed in it.
+  const saveNow = async (key: string, v: string) => {
+    const next = await saveSettings({ [key]: v });
+    if (current) setDraft((d) => redraft(current.fields, next.fields, d));
+    setCurrent(next);
+  };
   const branches = useBranches(current?.fields.find((f) => f.key === 'branches'), tools, async (v) => {
     try {
-      const next = await saveSettings({ branches: v });
-      if (current) setDraft((d) => redraft(current.fields, next.fields, d));
-      setCurrent(next);
+      await saveNow('branches', v);
       tools.refresh();
       notifyChanged();
     } catch (err) {
@@ -113,10 +145,12 @@ export function SettingsView({ onError, onDirty }: { onError: (e: unknown) => vo
             <Card key={title} className="mb-3 gap-0 py-3">
               <CardContent className="px-4">
                 <h3 className="mb-2 text-sm font-semibold">{title}</h3>
+                {title === SWITCH_GROUP && <p className="mb-3 text-muted-foreground">Shown on the desktop with the bead's id and title. Each switch is saved as you press it.</p>}
                 <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {keys.map((key) => {
                     const f = byKey.get(key);
                     if (!f) return null;
+                    if (title === SWITCH_GROUP) return <div key={key} className="sm:col-span-2"><OnOff f={f} onSave={(v) => saveNow(key, v).catch(onError)} /></div>;
                     if (key === 'branches') return branches && <div key={key} className="sm:col-span-2"><BranchChoice branches={branches} at="settings" /></div>;
                     const id = idOf(key);
                     const hints = hintsOf(f);

@@ -2,11 +2,15 @@
 // listens on 127.0.0.1, sets the key as the session cookie on an in-memory partition, and the window loads the
 // server's root with no key in the URL. The key never leaves this process. Terminals run in the session host, which
 // outlives the app. Electron runs this file with Node's type stripping.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, net, session, shell, type MenuItemConstructorOptions } from 'electron';
+import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, net, session, shell, type MenuItemConstructorOptions } from 'electron';
+import { beadHref, parseRoute, viewHref } from '../ui/src/lib/route.ts';
+import { BEAD_ID } from '../src/core/bead-rules.ts';
+import type { Config } from '../src/core/config.ts';
+import { beadInView, type Notice } from '../src/core/notices.ts';
 import { parseTheme, resolveTheme, type ThemeChoice } from '../src/core/theme.ts';
 import { buildCtx } from '../src/cli/ctx.ts';
 import { newToken } from '../src/cockpit/auth.ts';
@@ -30,6 +34,7 @@ import { electronNoticeDir, licencesNavigation, licencesPage, licencesRequestAll
 import { isPageCommand, linkFor, mainCommandAllowed, menuTemplate, unloadPrompt, type Command, type Item, type PageMessage } from './menu.ts';
 import { quitOf } from './quit.ts';
 import { resolveShellPath } from './shell-env.ts';
+import { LOOK_MS, appUserModelId, firstClose, trayIcon, trayMenu, trayOf, traySeen } from './tray.ts';
 import { readyMessage, sha256File, startUpdates, type UpdaterLike, type Updates } from './update.ts';
 
 const APP_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -66,6 +71,8 @@ let key: string | undefined;
 /** A development app's Vite origin (STRAND_UI_DEV_URL), which the window loads instead of the server's. */
 let devOrigin: string | undefined;
 let updates: Updates | undefined;
+/** The settings in force; the server changes them in place. */
+let config: Config | undefined;
 const quit = quitOf({
   win: () => win,
   closeServer: () => server?.close,
@@ -133,6 +140,10 @@ function createWindow(): BrowserWindow {
   // an unload with no close is a reload, which asks in its own words.
   let closing = false;
   w.on('close', (e) => {
+    if (quit.stays(tray.holds)) {
+      e.preventDefault();
+      return leaveToTray(w);
+    }
     if (!quit.closing()) return e.preventDefault();
     closing = true;
   });
@@ -140,6 +151,8 @@ function createWindow(): BrowserWindow {
     const prompt = unloadPrompt({ closing });
     const wasClosing = closing;
     closing = false;
+    // A quit from the tray: the question is about a page that has to be seen.
+    if (!w.isVisible()) w.show();
     // Timers can run while the question is open.
     quit.asking();
     const choice = dialog.showMessageBoxSync(w, { type: 'warning', buttons: prompt.buttons, defaultId: 1, cancelId: 1, title: 'Strand', message: prompt.message, detail: prompt.detail });
@@ -155,11 +168,11 @@ function createWindow(): BrowserWindow {
   return w;
 }
 
-async function openCockpit(port: number, k: string): Promise<void> {
+async function openCockpit(port: number, k: string, hash = ''): Promise<void> {
   const ses = session.fromPartition('strand');
   await ses.cookies.set(cookieDetails(port, k, devOrigin));
   const w = win ?? createWindow();
-  await w.loadURL(`${devOrigin ?? cockpitOrigin(port)}/`);
+  await w.loadURL(`${devOrigin ?? cockpitOrigin(port)}/${hash}`);
 }
 
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -177,6 +190,7 @@ async function startServer(): Promise<void> {
   try {
     devOrigin = devUiOrigin(process.env, { packaged: app.isPackaged });
     const ctx = buildCtx(process.env);
+    config = ctx.config;
     server = await startAppServer({
       ctx,
       token: k,
@@ -186,11 +200,15 @@ async function startServer(): Promise<void> {
       // PATH, a packaged app's under the Node its host copy carries (ADR 0037).
       hostNode: process.env.STRAND_NODE || (app.isPackaged ? undefined : 'node'),
       hostEnv: serverEnv(process.env, { packaged: app.isPackaged }),
+      desktop: { inView, show: (n) => notify(n, () => openBead(n.id)) },
+      onSettings: tray.sync,
     });
   } catch (e) {
     return showError(`The cockpit server could not start: ${reasonOf(e)}`);
   }
   key = k;
+  tray.sync();
+  setInterval(tray.look, LOOK_MS).unref();
   await openCockpit(server.port, k).catch((e: unknown) => showError(`The window could not open the cockpit: ${reasonOf(e)}`));
 }
 
@@ -242,10 +260,11 @@ let updateReady = false;
 
 /** A verified update: say so once, and offer Restart to Update in the menu, which quits through the usual guard. */
 function offerUpdate(version: string): void {
-  if (Notification.isSupported()) new Notification({ title: 'Strand', body: readyMessage(version) }).show();
+  notify({ title: 'Strand', body: readyMessage(version) }, showWindow);
   if (updateReady) return;
   updateReady = true;
   setMenu();
+  setTrayMenu();
   sendToPage('update-ready');
 }
 
@@ -404,9 +423,133 @@ function setMenu(): void {
 }
 
 /** Reopen the cockpit in a new window (macOS keeps the app running with none). */
-function reopen(): void {
-  if (server && key) void openCockpit(server.port, key);
+function reopen(hash?: string): void {
+  if (server && key) void openCockpit(server.port, key, hash);
   else createWindow();
+}
+
+// The tray and the notifications (ADR 0059). A closed window is only hidden, so its page, what is typed in it and its
+// terminals are there when it comes back. A hidden page asks the server nothing.
+const TRAY_DIR = path.join(APP_ROOT, 'electron', 'tray');
+/** Made at the first close: from then on nothing is said of the tray. */
+const TRAY_TOLD = path.join(app.getPath('userData'), 'tray-told');
+
+let trayShown: Tray | undefined;
+/** Set again when an update is ready. */
+function setTrayMenu(): void {
+  if (!trayShown || trayShown.isDestroyed()) return;
+  const items = trayMenu(updateReady).map((i): MenuItemConstructorOptions => {
+    if (!i) return { type: 'separator' };
+    const { label, command } = i;
+    return { label, click: command ? () => runCommand(command) : showWindow };
+  });
+  trayShown.setContextMenu(Menu.buildFromTemplate(items));
+}
+
+const tray = trayOf({
+  on: () => server !== undefined && config?.tray !== 'off',
+  make: () => {
+    const image = nativeImage.createFromPath(path.join(TRAY_DIR, trayIcon(PLATFORM)));
+    if (image.isEmpty()) throw new Error('its picture cannot be read');
+    const t = new Tray(image);
+    t.setToolTip('Strand');
+    trayShown = t;
+    setTrayMenu();
+    // On macOS a press opens the menu.
+    if (PLATFORM !== 'darwin') t.on('click', showWindow);
+    return t;
+  },
+  seen: () => traySeen(PLATFORM, process.pid),
+  back: () => {
+    if (win && !win.isVisible()) showWindow();
+  },
+  log: (line) => console.error(`strand: ${line}`),
+});
+
+/** Bring the window back as it was left, or open one. */
+function showWindow(): void {
+  if (quit.ending()) return;
+  if (!win) return reopen();
+  if (win.isMinimized()) win.restore();
+  // Closing used to be the way out of a page that died.
+  if (win.webContents.isCrashed()) win.webContents.reload();
+  win.show();
+  win.focus();
+}
+
+function hide(w: BrowserWindow): void {
+  if (!w.isFullScreen()) return w.hide();
+  // macOS would leave an empty screen behind.
+  w.once('leave-full-screen', () => w.hide());
+  w.setFullScreen(false);
+}
+
+let saying = false;
+function leaveToTray(w: BrowserWindow): void {
+  if (saying) return;
+  if (existsSync(TRAY_TOLD)) return hide(w);
+  saying = true;
+  const { message, detail, buttons } = firstClose(PLATFORM);
+  void dialog
+    .showMessageBox(w, { type: 'info', title: 'Strand', message, detail, buttons, defaultId: 0, cancelId: 0 })
+    .then(({ response }) => {
+      try {
+        writeFileSync(TRAY_TOLD, '');
+      } catch (e) {
+        console.error(`strand: could not note that the tray was explained: ${reasonOf(e)}`);
+      }
+      if (response === 1) app.quit();
+      else if (!w.isDestroyed()) hide(w);
+    })
+    .finally(() => (saying = false));
+}
+
+/** The notifications on the desktop: one that nothing holds may lose its press. */
+const notified = new Set<Notification>();
+const MAX_NOTIFIED = 50;
+
+function notify({ title, body }: Notice, press: () => void): void {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body });
+  n.on('click', () => {
+    notified.delete(n);
+    press();
+  });
+  n.on('failed', (_e, error) => console.error(`strand: a notification was refused: ${error}`));
+  notified.add(n);
+  for (const old of notified) {
+    if (notified.size <= MAX_NOTIFIED) break;
+    notified.delete(old);
+  }
+  n.show();
+}
+
+const hashOf = (url: string): string => (url.includes('#') ? url.slice(url.indexOf('#')) : '');
+const PAGE_ASK_MS = 1_000;
+/** The drawer is folded, or a dialog is over it. A popover has the role of one too and covers little. */
+const DRAWER_HIDDEN = '.pagecol.panel-off, :is([role="dialog"], [role="alertdialog"])[data-state="open"]:not([data-radix-popper-content-wrapper] *)';
+
+async function inView(): Promise<string | undefined> {
+  const w = win;
+  if (!w?.isVisible() || !w.isFocused()) return undefined;
+  // Whether the drawer is folded or behind a dialog is known to the page alone. One that does not answer shows nothing to anybody.
+  const hidden = await Promise.race([
+    w.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(DRAWER_HIDDEN)}) !== null`).then((v) => v === true, () => true),
+    new Promise<true>((r) => setTimeout(() => r(true), PAGE_ASK_MS)),
+  ]);
+  return w.isDestroyed() ? undefined : beadInView({ focused: true, url: w.webContents.getURL(), hidden });
+}
+
+/** A press on a notification: the window with that bead, or with the Board when it was about several. */
+function openBead(id: string | undefined): void {
+  if (quit.ending() || !server) return;
+  const wc = win?.webContents;
+  const now = parseRoute(wc ? hashOf(wc.getURL()) : '');
+  const href = id !== undefined && BEAD_ID.test(id) ? beadHref(now, id) : viewHref(now, 'board');
+  if (!wc) return reopen(href);
+  showWindow();
+  // As a link in the page: it asks first when text in the drawer would be lost.
+  if (navigationAllowed(wc.getURL(), server.port, devOrigin)) wc.executeJavaScript(`void (location.hash = ${JSON.stringify(href)})`).catch(() => {});
 }
 
 if (!profileSet) {
@@ -418,14 +561,10 @@ if (!profileSet) {
   app.on('second-instance', () => {
     // A window opened now would have no server.
     if (quit.launchedAgain()) return;
-    if (!win) {
-      reopen();
-      return;
-    }
-    if (win.isMinimized()) win.restore();
-    win.focus();
+    showWindow();
   });
 
+  if (PLATFORM === 'win32') app.setAppUserModelId(appUserModelId({ packaged: app.isPackaged, execPath: process.execPath }));
   app.whenReady().then(() => {
     const ses = session.fromPartition('strand');
     ses.setPermissionRequestHandler((_wc, permission, cb) => cb(permissionAllowed(permission)));
@@ -446,7 +585,7 @@ if (!profileSet) {
   });
 
   app.on('activate', () => {
-    if (!win && server && !quit.ending()) reopen();
+    if (server && !win?.isVisible()) showWindow();
   });
 
   app.on('window-all-closed', () => {
@@ -460,5 +599,9 @@ if (!profileSet) {
   });
 
   // The last event of a quit that went ahead: the user's quit, never one of ours. A verified update installs here.
-  app.on('quit', (_e, exitCode) => updates?.onQuit(exitCode));
+  app.on('quit', (_e, exitCode) => {
+    // Nobody is left to answer a press on them.
+    for (const n of notified) n.close();
+    updates?.onQuit(exitCode);
+  });
 }

@@ -10,12 +10,13 @@ import { queueFile } from '../core/queue-store.ts';
 import { loadSnapshot } from '../core/snapshot.ts';
 import { initBeads, type BdRun } from '../core/tracker.ts';
 import { HostTerminals, type CockpitTerminals } from '../host/client.ts';
-import { pruneOtherCopies, sweepIfDead } from '../host/launch.ts';
+import { failDeadHost, pruneOtherCopies, sweepIfDead } from '../host/launch.ts';
 import { oneLine } from '../host/terminal-api.ts';
 import { ReviewRuns } from '../review/runs.ts';
 import { sweepReviews } from '../review/start.ts';
 import { Model } from './model.ts';
 import { NewsWatch } from './news-watch.ts';
+import { NoticeWatch, type Desktop } from './notice-watch.ts';
 import { WorkQueue } from './queue-runner.ts';
 import { createServer, DEFAULT_UI_DIR, REPO_ROOT, uiNotBuiltHint } from './server.ts';
 
@@ -42,6 +43,10 @@ export type AppServerOptions = {
   bd?: BdRun;
   /** How long a close waits for requests to finish; defaults to {@link CLOSE_MS}. */
   closeMs?: number;
+  /** The desktop the notifications go to (ADR 0059). Without one nothing is looked for. */
+  desktop?: Desktop;
+  /** The settings were saved and what applies at once is in `ctx.config`. */
+  onSettings?: () => void;
 };
 
 /** How long a close waits for the requests it finds. Then it cuts them off, so an app that quits always ends. */
@@ -133,12 +138,13 @@ export async function startAppServer(o: AppServerOptions): Promise<AppServer> {
   const queue = cockpitQueue(ctx, terminals, model);
   const news = new NewsWatch({ config: ctx.config, pulls: () => model.pulls(), answers: model.answers, terminals, onChange: () => model.readNews(), warn: ctx.err });
   model.newsWithPrompt = (id) => news.withPrompt(id);
+  const notices = o.desktop && new NoticeWatch({ ...o.desktop, config: ctx.config, snapshot: () => model.forNotices(), settleHost: () => failDeadHost(configDir, hostEnv), warn: ctx.err });
   const runs = new ReviewRuns({ root: hostRoot, node: o.hostNode, env: hostEnv });
   // What a review left when the app was killed: its agents and its folder. Every start does the same first.
   void sweepReviews(ctx.config.trackerDir, env, ctx.err).catch((e) => ctx.err(`strand: could not clear a stopped review: ${oneLine(e)}`));
   const allowedHosts: string[] = [];
   const busy = new Set<unknown>();
-  const app = await createServer({ ctx, token: o.token, uiDir: o.uiDir, allowedHosts, model, terminals, queue, busy, reviews: { runs, pullHead: (id) => model.pullHead(id) } });
+  const app = await createServer({ ctx, token: o.token, uiDir: o.uiDir, allowedHosts, model, terminals, queue, busy, reviews: { runs, pullHead: (id) => model.pullHead(id) }, onSettings: o.onSettings });
   // For close: every connection, and every request that is still on its way in or out.
   const sockets = new Set<Socket>();
   let open = 0;
@@ -155,6 +161,7 @@ export async function startAppServer(o: AppServerOptions): Promise<AppServer> {
     closed ??= (async () => {
       queue.stop();
       news.stop();
+      notices?.stop();
       // A review does not outlive the app: its agents end now.
       const reviewsEnded = runs.close();
       // Only this server's connection to the host closes; the sessions keep running.
@@ -187,6 +194,7 @@ export async function startAppServer(o: AppServerOptions): Promise<AppServer> {
   // Only a listening server advances the queue: a second cockpit that failed to bind must not start beads.
   queue.start();
   news.start();
+  notices?.start();
   if (!existsSync(join(o.uiDir ?? DEFAULT_UI_DIR, 'index.html'))) ctx.err(uiNotBuiltHint());
   return { port, close };
 }

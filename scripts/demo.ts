@@ -147,7 +147,7 @@ export async function runDemo(o: DemoOptions): Promise<number> {
   for (const d of [p.config, p.workspace, p.electron]) mkdirSync(d, { recursive: true });
   o.out(`Seeding the demo in ${p.root}`);
   await (o.seed ?? seed)(p);
-  writeFileSync(path.join(p.config, 'config.json'), `${JSON.stringify({ workspaceRoot: p.workspace, trackerDir: p.tracker, branches: DEFAULT_BRANCHES }, null, 2)}\n`);
+  writeFileSync(path.join(p.config, 'config.json'), `${JSON.stringify({ workspaceRoot: p.workspace, trackerDir: p.tracker, branches: DEFAULT_BRANCHES, tray: 'off' }, null, 2)}\n`);
   o.out('Starting the dev app on the demo');
   return o.launch(env);
 }

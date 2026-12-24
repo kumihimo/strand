@@ -451,6 +451,36 @@ test('onEnded reports a terminal once: on exit, or at killAll before the kill', 
   assert.equal(ended.length, 2);
 });
 
+test('AT-1 a terminal that ends by a fault of its own says so; one the engineer stopped, quit or ended does not', async () => {
+  const ended: { beadId: string; failed?: true }[] = [];
+  const ptys: FakePty[] = [];
+  const t = new Terminals({ spawn: () => (ptys.push(new FakePty()), ptys.at(-1)!), nodePath: 'NODE', cliPath: 'CLI', maxSessions: 99, onEnded: (e) => ended.push(e) });
+  const start = () => t.start({ beadId: `b-${ptys.length}`, cwd: DIR, mode: 'work' });
+  const failed = () => ended.at(-1)!.failed;
+  for (const code of [1, 137, 139, 3221225477]) {
+    start();
+    ptys.at(-1)!.exit(code);
+    assert.equal(failed(), true, String(code));
+  }
+  // Quit, Ctrl+C, hang-up, a plain kill, and on Windows Ctrl+C, as signed and unsigned, and the end of the login.
+  for (const code of [0, 129, 130, 143, 3221225786, -1073741510, 1073807364]) {
+    start();
+    ptys.at(-1)!.exit(code);
+    assert.equal(failed(), undefined, String(code));
+  }
+  t.kill(start().id);
+  ptys.at(-1)!.exit(1);
+  assert.equal(failed(), undefined, 'Stop');
+  start();
+  const quitting = t.typeQuit(5);
+  ptys.at(-1)!.exit(1);
+  await quitting;
+  assert.equal(failed(), undefined, 'End host on Windows');
+  start();
+  t.killAll();
+  assert.equal(failed(), undefined, 'End host');
+});
+
 test('onExited follows every exit, after onEnded, also one that comes after killAll reported the end', () => {
   const events: string[] = [];
   const ptys: FakePty[] = [];

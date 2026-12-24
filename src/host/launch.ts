@@ -11,7 +11,7 @@ import { homeDir } from '../core/config.ts';
 import { vendorExe } from '../core/vendor.ts';
 import { connectHost, HostNotAnsweringError, type HostClient } from './client.ts';
 import { ensureHostCopy, hostCopiesDir, isPackaged, pruneHostCopies, rootVersion } from './copy.ts';
-import { readHostFile, removeHostFile } from './hostfile.ts';
+import { readHostFile, removeHostFile, type HostInfo } from './hostfile.ts';
 import { liveHost, pidAlive, sweepDeadHosts } from './journal.ts';
 import { killTree } from './kill.ts';
 import { createLog } from './log.ts';
@@ -380,9 +380,9 @@ function refuses(pipe: string): Promise<boolean> {
  * Settle a host that died hard: when `host.json` names a pid that is gone, or a pipe that refuses
  * connections, end its own sessions as a starting host would (`sweepDeadHosts`) and remove the file.
  * It runs under the start lock; while another launcher holds it, that launcher's host sweeps
- * instead. Returns whether it swept. It never starts anything.
+ * instead. Returns whether it swept. It never starts anything. With `failed` its sessions count as failed.
  */
-export async function sweepIfDead(configDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): Promise<boolean> {
+export async function sweepIfDead(configDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, failed?: true): Promise<boolean> {
   const dir = hostDir(configDir, env, platform);
   const file = hostFile(dir);
   const info = readHostFile(file);
@@ -394,17 +394,32 @@ export async function sweepIfDead(configDir: string, env: NodeJS.ProcessEnv, pla
   const l = takeOrClear(lock, Date.now, { done: false });
   if (!l.taken) return false;
   try {
-    // A new host may have written its file meanwhile.
-    if (readHostFile(file)?.pid !== info.pid) return false;
-    const log = createLog(logFile(dir));
-    log(`host ${info.pid} is gone; sweeping its sessions`);
-    // Only the dead host's own sessions: an entry of another host is not this one's to end.
-    await sweepDeadHosts({ dir, onlyHostId: info.id, log, env, platform });
-    removeHostFile(file, info.pid);
-    return true;
+    return await sweepLocked(dir, info, env, platform, failed);
   } finally {
     releaseLock(lock, l.body);
   }
+}
+
+/** Settle the dead host of `info`, with the start lock held. */
+async function sweepLocked(dir: string, info: HostInfo, env: NodeJS.ProcessEnv, platform: NodeJS.Platform, failed?: true): Promise<boolean> {
+  const file = hostFile(dir);
+  // A new host may have written its file meanwhile.
+  if (readHostFile(file)?.pid !== info.pid) return false;
+  const log = createLog(logFile(dir));
+  log(`host ${info.pid} is gone; sweeping its sessions`);
+  // Only the dead host's own sessions: an entry of another host is not this one's to end.
+  await sweepDeadHosts({ dir, onlyHostId: info.id, log, env, platform, failed });
+  removeHostFile(file, info.pid);
+  return true;
+}
+
+/**
+ * For a look of the running app: a host whose process is gone died under it, so its sessions failed (ADR 0059). One that is
+ * found dead at the start of the app went with the PC or the login, and `sweepIfDead` alone settles it.
+ */
+export async function failDeadHost(configDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): Promise<boolean> {
+  const info = readHostFile(hostFile(hostDir(configDir, env, platform)));
+  return info !== undefined && !pidAlive(info.pid) && (await sweepIfDead(configDir, env, platform, true));
 }
 
 /** How long `killHungHost` waits for the killed host to go. */
@@ -423,16 +438,26 @@ export async function killHungHost(
   platform: NodeJS.Platform = process.platform,
   deps: { kill?: (pid: number) => Promise<void>; waitMs?: number } = {},
 ): Promise<boolean> {
-  const info = readHostFile(hostFile(hostDir(configDir, env, platform)));
+  const dir = hostDir(configDir, env, platform);
+  const info = readHostFile(hostFile(dir));
   if (!info || info.pid === process.pid) return false;
   if (!(await liveHost(info.pid, platform))) {
     await sweepIfDead(configDir, env, platform);
     return false;
   }
-  await (deps.kill ?? ((pid) => killTree(pid, { platform })))(info.pid);
-  const end = Date.now() + (deps.waitMs ?? HUNG_KILL_WAIT_MS);
-  while (pidAlive(info.pid) && Date.now() < end) await sleep(POLL_MS);
-  if (pidAlive(info.pid)) return false;
-  await sweepIfDead(configDir, env, platform);
+  // Held from before the kill: a look of the app (`failDeadHost`) must not find it dead first and count its sessions as failed.
+  ensurePrivateDir(runDir(dir));
+  const lock = lockFile(dir);
+  const l = takeOrClear(lock, Date.now, { done: false });
+  try {
+    await (deps.kill ?? ((pid) => killTree(pid, { platform })))(info.pid);
+    const end = Date.now() + (deps.waitMs ?? HUNG_KILL_WAIT_MS);
+    while (pidAlive(info.pid) && Date.now() < end) await sleep(POLL_MS);
+    if (pidAlive(info.pid)) return false;
+    if (l.taken) await sweepLocked(dir, info, env, platform);
+  } finally {
+    if (l.taken) releaseLock(lock, l.body);
+  }
+  if (!l.taken) await sweepIfDead(configDir, env, platform);
   return true;
 }

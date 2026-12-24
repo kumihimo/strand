@@ -4,7 +4,7 @@ import path from 'node:path';
 import { retryRename, writeAtomic } from './binding.ts';
 import { LEGACY_STATE_DIR, STATE_DIR, stateDir, stateEntries } from './state.ts';
 
-export type PrefixItemKind = 'artefacts' | 'session' | 'binding' | 'handover' | 'began';
+export type PrefixItemKind = 'artefacts' | 'session' | 'binding' | 'handover' | 'began' | 'told' | 'news' | 'review';
 
 /** One id that changes in an item: a JSON field, `folder` for an artefacts folder's name, or `file` for a file's. */
 export type IdChange = { field: string; from: string; to: string };
@@ -12,7 +12,7 @@ export type IdChange = { field: string; from: string; to: string };
 /** One folder to rename or one file to rewrite. `path` is relative to the tracker. */
 export type PrefixItem = { kind: PrefixItemKind; path: string; ids: IdChange[] };
 
-/** An artefacts folder that cannot move because its new name is taken. Left alone. */
+/** An artefacts folder or a review that cannot move because its new name is taken. Left alone. */
 export type PrefixConflict = { path: string; target: string };
 
 export type PrefixPlan = { from: string; to: string; items: PrefixItem[]; conflicts: PrefixConflict[] };
@@ -94,11 +94,17 @@ export function planPrefixMigration(trackerDir: string, oldPrefix: string, newPr
   };
   state('sessions', () => 'session', ['beadId', 'scope']);
   state('bindings', (n) => (n.startsWith('handover-') ? 'handover' : 'binding'), ['bead', 'epic']);
-  // Empty files with the bead's id as their name (`markBegan`).
-  for (const sub of ['began-worktree', 'began-gitbutler']) {
+  // Files whose name starts with the bead's id (`markBegan`, notice-store.ts, news-store.ts, review-store.ts).
+  const files: [string, PrefixItemKind][] = [['began-worktree', 'began'], ['began-gitbutler', 'began'], ['notified', 'told'], ['news', 'news'], ['news-seen', 'news'], ['reviews', 'review']];
+  for (const [sub, kind] of files) {
     for (const { name, path: file } of stateEntries(trackerDir, sub)) {
       const next = renamed(name, from, to);
-      if (next !== undefined) plan.items.push({ kind: 'began', path: path.relative(trackerDir, file), ids: [{ field: 'file', from: name, to: next }] });
+      if (next === undefined) continue;
+      const rel = path.relative(trackerDir, file);
+      const target = path.join(path.dirname(rel), next);
+      // Of the others, one that Strand made anew meanwhile says no more than the old one.
+      if (kind === 'review' && existsSync(path.join(trackerDir, target))) plan.conflicts.push({ path: rel, target });
+      else plan.items.push({ kind, path: rel, ids: [{ field: 'file', from: name, to: next }, ...(kind === 'news' ? fieldChanges(file, ['parent'], from, to) : [])] });
     }
   }
   return plan;
@@ -132,8 +138,10 @@ export function applyPrefixMigration(trackerDir: string, plan: PrefixPlan): { ap
         const target = path.join(trackerDir, 'artefacts', item.ids[0].to);
         if (existsSync(target)) throw new Error(`${target} already exists`);
         retryRename(source, target);
-      } else if (item.kind === 'began') {
-        retryRename(source, path.join(path.dirname(source), item.ids[0].to));
+      } else if (item.ids[0].field === 'file') {
+        const [file, parent] = item.ids;
+        if (parent) writeAtomic(source, JSON.stringify({ ...readObject(source), [parent.field]: parent.to }) + '\n');
+        retryRename(source, path.join(path.dirname(source), file.to));
       } else {
         const obj = readObject(source);
         if (!obj) throw new Error(`${source} is no longer readable`);

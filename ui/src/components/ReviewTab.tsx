@@ -60,11 +60,12 @@ export function ReviewTab({ id, onFile, onChanged }: { id: string; onFile: (path
     setSaid(undefined);
     run()
       .then(() => done && setSaid({ kind: 'done', text: done, send: what === 'send' }), (e) => setSaid({ kind: 'error', text: messageOf(e), send: what === 'send' }))
-      .finally(() => {
-        setBusy(undefined);
-        reload();
+      .then(() => {
         if (what !== 'send') onChanged();
-      });
+        // Until that is read the button is still the old one: a second press would start it twice, and take the focus back.
+        return reload();
+      })
+      .finally(() => setBusy(undefined));
   };
   const choose = (tier: ReviewTier) => {
     setPicked(tier);

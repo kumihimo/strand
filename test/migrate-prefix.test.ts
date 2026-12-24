@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import path from 'node:path';
 import type { Beads, ListedBead } from '../src/core/bd.ts';
 import { applyPrefixMigration, normalisePrefix, planPrefixMigration } from '../src/core/migrate-prefix.ts';
+import { addNews, readNews, readSeen, writeSeen } from '../src/core/news-store.ts';
+import { claim, looked, sentBack, setLooked, writeSentBack } from '../src/core/notice-store.ts';
 import { began, markBegan } from '../src/core/presence.ts';
 import { main } from '../src/cli/commands/migrate-prefix.ts';
 import type { Ctx } from '../src/cli/ctx.ts';
@@ -71,6 +73,31 @@ test('the mark of how a bead began moves to its new id', () => {
   assert.deepEqual(plan.items.map((i) => i.kind), ['began', 'began']);
   assert.equal(applyPrefixMigration(t, plan).applied, 2);
   assert.deepEqual(['strand-a1', 'strand-b2', 'sdlc-a1'].map((id) => began(t, id)), ['gitbutler', 'worktree', undefined]);
+});
+
+test('what was told, the news and the reviews of a bead move to its new id, and one that is there already is not lost', () => {
+  const t = tmpDir('strand-prefix-');
+  const at = (sub: string, name: string) => path.join(t, '.strand', sub, name);
+  claim(t, { id: 'sdlc-a1.2', what: 'approval', key: 'first' });
+  writeSentBack(t, 'sdlc-a1.2', 'h1');
+  setLooked(t, 'notifyFailed', true);
+  const since = '2026-11-25T10:00:00.000Z';
+  addNews(t, 'sdlc-a1.2', { pull: 'ada/x#7', parent: 'sdlc-a1', checks: { sha: 's1', names: ['unit'], more: 0, since, done: true } });
+  writeSeen(t, 'sdlc-a1.2', { pull: 'ada/x#7', commits: ['s1'] });
+  for (const f of ['sdlc-a1.2.json', 'sdlc-a1.2.run.json', 'sdlc-b2.json', 'strand-b2.json', 'lock']) json(at('reviews', f), { of: f });
+
+  const plan = planPrefixMigration(t, 'sdlc', 'strand');
+  assert.deepEqual(plan.conflicts, [{ path: path.join('.strand', 'reviews', 'sdlc-b2.json'), target: path.join('.strand', 'reviews', 'strand-b2.json') }]);
+  assert.deepEqual(plan.items.map((i) => i.kind), ['told', 'told', 'news', 'news', 'review', 'review']);
+  assert.equal(applyPrefixMigration(t, plan).applied, 6);
+
+  assert.equal(claim(t, { id: 'strand-a1.2', what: 'approval', key: 'first' }), false, 'told already');
+  assert.equal(sentBack(t).get('strand-a1.2')?.spec, 'h1');
+  assert.ok(looked(t, 'notifyFailed'));
+  assert.equal(readNews(t, 'strand-a1.2')?.parent, 'strand-a1');
+  assert.deepEqual(readSeen(t, 'strand-a1.2')?.commits, ['s1']);
+  assert.deepEqual(readdirSync(path.join(t, '.strand', 'reviews')).sort(), ['lock', 'sdlc-b2.json', 'strand-a1.2.json', 'strand-a1.2.run.json', 'strand-b2.json']);
+  assert.deepEqual(planPrefixMigration(t, 'sdlc', 'strand').items, []);
 });
 
 const changesOf = (t: string) => planPrefixMigration(t, 'sdlc', 'strand');

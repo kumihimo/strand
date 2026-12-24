@@ -44,6 +44,8 @@ src/core/        adapters (bd, but, gitea, gitfacts, exec, config, secrets, tool
                  beside the session index: what waits to be told, what was news already, and which bead a session works),
                  review (the review of a bead by agents, ADR 0058: the tiers and what each runs, the strict reading of answers, merging and
                  its words; pure, also used by the UI and the TUI) + review-store (its files beside the session index),
+                 notices (what is told on the desktop, and in which words: the bead's id and title only; pure, ADR 0059) + notice-store
+                 (what was told before: its files in .strand/notified),
                  tracker (initBeads: bd init and custom types, shared by setup and cockpit start)
 src/cli/         strand CLI: strand.ts dispatches to commands/<name>.ts -> main(args, ctx)
 src/hooks/       Claude Code hooks: one entry file per event; parse.ts (shell parser), git-args.ts (branches, commits and pushes in git's arguments), gate.ts (PreToolUse),
@@ -69,6 +71,7 @@ src/cockpit/     Fastify server, auth, routes, actions (open), read model; share
                  diff-routes.ts (a bead's git diff);
                  forge-answers.ts (what the forges answered, shared, the oldest renewed first, and with back-off) + news-watch.ts (tells a session of failed CI and comments, ADR 0057);
                  review-routes.ts (a bead's review: tier, start, stop, send to its session, ADR 0058); idle-session.ts (which session of a bead can take a line now, for both);
+                 notice-watch.ts (tells the desktop when a spec waits, something fails or a bead is ready for review, ADR 0059);
                  epic-tree.ts (pure: the beads and links the tree of an epic shows, ADR 0051);
                  chat-routes.ts (manager chats: start, resume, state, release)
 src/tui/         the text UI `strand tui` (ADR 0044): state (keys and events -> next state and effects) + views (state -> lines),
@@ -78,6 +81,7 @@ electron/        the desktop app's main process: main.ts (runs the cockpit serve
                  src/cockpit/app-server.ts, sets the cookie, the window, the menu) + handoff.ts (pure, unit-tested:
                  cookie, env, profile folder, navigation rules)
                  + quit.ts (pure, unit-tested: the order of a quit and its limits)
+                 + tray.ts (unit-tested: closing the window may hide it only where a tray icon is seen, ADR 0059) + tray/ (its icons)
                  + menu.ts (pure, unit-tested: the macOS menu, command lists, unload prompts) + preload.cjs
                  (fixed-name bridge both ways, ADR 0030, and the region's locale, ADR 0048) + icon.png + licences.ts (pure, unit-tested: Help >
                  Licences page and its navigation rules, ADR 0031)
@@ -124,6 +128,7 @@ npm run test:worktree  # build the UI, then scripts/e2e/worktree.ts: someone new
 npm run test:views  # build the UI, then scripts/e2e/views.ts: the pages the desktop app has, and old addresses of removed ones (Linux, needs a display)
 npm run test:news   # build the UI, then scripts/e2e/news.ts: failed CI and comments reach a session, with a stand-in Gitea, in the desktop app (Linux, needs a display)
 npm run test:review # build the UI, then scripts/e2e/review.ts: the review of a bead by stand-in agents, from its tier to its findings, in the desktop app (Linux, needs a display)
+npm run test:notify  # build the UI, then scripts/e2e/notify.ts: notifications, the tray and their switches, on a stand-in desktop with a session bus of its own, in the desktop app (Linux, needs a display, dbus, and python3 with dbus and gi)
 npm run test:questions  # build the UI, then scripts/e2e/questions.ts: the page's questions, and that nothing typed is lost unasked, in the desktop app (Linux, needs a display)
 npm run test:chats  # build the UI, then scripts/e2e/chats.ts: manager chats in the desktop app (Linux, needs a display)
 node scripts/shadcn.ts  # compare ui/src/components/ui with fresh copies from the shadcn CLI (network); `add <name>` adds one
@@ -147,7 +152,7 @@ On a PC where `BEADS_DIR` is set globally, run tests as `env -u BEADS_DIR -u BEA
 1. **Cross-platform first.** The primary user is on Windows. No shell-specific logic in `src/`; paths via `node:path`; spawn with `shell: false` (`run()` in `src/core/exec.ts`, which uses `cross-spawn` for `.cmd` shims and kills the process tree on timeout). Anything touching paths, processes or file names needs a thought about Windows (drive letters, spaces, trailing dots, `:` streams, case-insensitivity).
 2. **Tests never touch real state.** Sandbox `APPDATA`, `HOME`, `USERPROFILE`, `XDG_CONFIG_HOME`, `STRAND_WORKSPACE` and keep `STRAND_CONFIG_DIR` unset or sandboxed: copy the environment only through `baseEnv()` in `test/fixtures/env.ts`, which drops it with `BEADS_DIR` and `BEADS_ACTOR`, and spawn with an env of your own only through `runWith()` there, since `run()` merges over `process.env` (`test/env-guard.test.ts` checks both; see helpers in `test/cli.test.ts`); inject runners for npm/claude/plugin commands; never write `~/.claude`, the real strand config or the keychain. Every bd call sets `BEADS_DIR` from the config. Make temp folders only with `tmpDir()` in `test/fixtures/tmp.ts`, which removes them when the file's process exits; `test/setup.ts` (loaded by `npm test`) points GitButler's data folder (`E2E_TEST_APP_DATA_DIR`) at one, so `but` never adds a test repo to the engineer's GitButler projects.
 3. **TDD.** Write the failing test, see it fail, implement, see it pass.
-4. **The cockpit stores nothing but the work queue, the pull request news and the reviews by agents** (ADR 0005, ADR 0023: `queue.json` beside the config; ADR 0057: `.strand/news*/` and ADR 0058: `.strand/reviews/` in the tracker). Every other view derives from Beads, git, the session index, the artefacts folder and Gitea. Writes go through the same core functions the CLI uses (`approveSpec`, `requestChanges`, `createBead`, ...); never duplicate a rule between CLI, hooks and cockpit.
+4. **The cockpit stores nothing but the work queue, the pull request news, the reviews by agents and what was told on the desktop** (ADR 0005, ADR 0023: `queue.json` beside the config; ADR 0057: `.strand/news*/` and ADR 0058: `.strand/reviews/` and ADR 0059: `.strand/notified/` in the tracker). Every other view derives from Beads, git, the session index, the artefacts folder and Gitea. Writes go through the same core functions the CLI uses (`approveSpec`, `requestChanges`, `createBead`, ...); never duplicate a rule between CLI, hooks and cockpit.
 5. **Performance rule for Beads:** never call `bd show` per bead in a loop (~80 ms per call). Use one `bd list --all --limit 0 --json` and derive in memory (`src/core/snapshot.ts`). There are no gate calls.
 6. **Security model is load-bearing** (cockpit): localhost only, per-launch key cookie, fail-closed Host/Origin allow-list, anti-framing headers, open-in-default-app via an allowlist only, served HTML/SVG with `CSP: sandbox`, the key kept in the app's memory and never in a file, command line or URL (ADR 0036). Don't weaken any of it without an ADR.
 7. **Hooks deny only by a rule in RFC 0003 or, in a manager chat, ADR 0041, for a bead in a git worktree, ADR 0043, or for `strand review` and its label, ADR 0058** (ADR 0014). On an error or a timeout a hook allows the action, writes to stderr and exits 0 (`runHook`). Hooks never call the forge. SessionEnd does no network or git work (1.5 s budget).

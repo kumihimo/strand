@@ -205,7 +205,7 @@ test('a fresh run seeds .demo and launches the app on it, writing nothing outsid
   assert.equal(env.XDG_CONFIG_HOME, process.env.XDG_CONFIG_HOME);
   // The demo config names the demo tracker and workspace; the seed filled them.
   const cfg = JSON.parse(readFileSync(join(p.config, 'config.json'), 'utf8')) as Record<string, unknown>;
-  assert.deepEqual(cfg, { workspaceRoot: p.workspace, trackerDir: p.tracker, branches: 'worktree' });
+  assert.deepEqual(cfg, { workspaceRoot: p.workspace, trackerDir: p.tracker, branches: 'worktree', tray: 'off' });
   assert.ok(existsSync(join(p.tracker, '.beads')));
   assert.ok(existsSync(join(p.workspace, 'orders-service', 'README.md')));
   const listed = await runWith('bd', ['list', '--all', '--json', '--limit', '0'], { cwd: p.tracker, env: { ...baseEnv(), BEADS_DIR: join(p.tracker, '.beads') } });

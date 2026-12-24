@@ -11,7 +11,7 @@ import { tmpDir } from './fixtures/tmp.ts';
 import { buildCtx } from '../src/cli/ctx.ts';
 import { newToken } from '../src/cockpit/auth.ts';
 import { addNews, readNews, takeNews } from '../src/core/news-store.ts';
-import { appServerPort, startAppServer } from '../src/cockpit/app-server.ts';
+import { appServerPort, startAppServer, type AppServerOptions } from '../src/cockpit/app-server.ts';
 import { REPO_ROOT } from '../src/cockpit/server.ts';
 
 function sandboxEnv(): NodeJS.ProcessEnv {
@@ -28,10 +28,10 @@ function sandboxEnv(): NodeJS.ProcessEnv {
 }
 
 /** A server started the way electron/main.ts starts it: a fresh key, port 0, the app's own ctx. */
-async function startAsMain(env = sandboxEnv()) {
+async function startAsMain(env = sandboxEnv(), more: Partial<AppServerOptions> = {}) {
   const key = newToken();
   const ctx = buildCtx(env, { out: () => {}, err: () => {} });
-  const server = await startAppServer({ ctx, token: key, port: 0 });
+  const server = await startAppServer({ ctx, token: key, port: 0, ...more });
   return { ...server, key, ctx };
 }
 
@@ -92,6 +92,40 @@ test('AT-7 the app looks for pull request news while it runs, and not once it is
     assert.equal(never(), false);
   } finally {
     await running.close();
+  }
+});
+
+test('AT-1 the app looks for what to tell on the desktop while it runs, and only for a desktop', async () => {
+  let looks = 0;
+  const desktop = { inView: async () => void looks++, show: () => {} };
+  const env = sandboxEnv();
+  const s = await startAsMain(env, { desktop });
+  const marks = (ctx: typeof s.ctx) => existsSync(join(ctx.config.trackerDir, '.strand', 'notified', 'looked-notifyReview'));
+  s.ctx.beads.listAll = async () => [];
+  const none = await startAsMain();
+  none.ctx.beads.listAll = async () => [];
+  try {
+    const end = Date.now() + 15_000;
+    while (!marks(s.ctx) && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(marks(s.ctx));
+    assert.equal(looks, 1);
+    await new Promise((r) => setTimeout(r, 1_000));
+    assert.equal(marks(none.ctx), false);
+  } finally {
+    await Promise.all([s.close(), none.close()]);
+  }
+});
+
+test('AT-5 main hears of saved settings once they are in force', async () => {
+  const seen: unknown[] = [];
+  const s: Awaited<ReturnType<typeof startAsMain>> = await startAsMain(undefined, { onSettings: () => seen.push(s.ctx.config.tray) });
+  try {
+    const put = (tray: string) => get(s.port, '/api/settings', { cookie: `strand_key=${s.key}`, origin: `http://127.0.0.1:${s.port}`, 'content-type': 'application/json' }, 'PUT', JSON.stringify({ tray }));
+    assert.equal((await put('off')).status, 200);
+    assert.equal((await put('maybe')).status, 400);
+    assert.deepEqual(seen, ['off']);
+  } finally {
+    await s.close();
   }
 });
 

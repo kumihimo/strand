@@ -3,6 +3,7 @@ import type { Bead, ListedBead } from './bd.ts';
 import { bindingsFor, patchBinding } from './binding.ts';
 import { criteriaHash } from './criteria-hash.ts';
 import { criteriaBaseline, isContainerType, parseCriteria, planApprovedAt, specProblems } from './facts.ts';
+import { specHash, writeSentBack } from './notice-store.ts';
 import { isWorkItem, loadSnapshot, localStage } from './snapshot.ts';
 import type { Stage } from './stage.ts';
 import { checkBuild, wipCounts } from './wip.ts';
@@ -98,8 +99,18 @@ export async function acceptCriteria(ctx: ApproveCtx, id: string): Promise<void>
   await writeBaseline(ctx, id, b.acceptance_criteria);
 }
 
-/** The engineer asked for changes to the spec. The stage does not move. */
+/**
+ * The engineer asked for changes to the spec. The stage does not move. Which spec it was about is kept, so that the desktop
+ * tells when another one waits (ADR 0059); without that the request goes through all the same.
+ */
 export async function requestChanges(ctx: ApproveCtx, id: string, note: string): Promise<void> {
   if (typeof note !== 'string' || note.length < 1 || note.length > 2000) throw new Error('note must be 1 to 2000 characters');
+  // Read before the request is written: whoever sees it may change the spec at once.
+  const spec = await loadOne(ctx, id).then(specHash, () => undefined);
   await ctx.beads.comment(id, `changes requested: ${note}`);
+  try {
+    if (spec !== undefined) writeSentBack(ctx.config.trackerDir, id, spec);
+  } catch {
+    // The Board still shows the bead when it waits again.
+  }
 }

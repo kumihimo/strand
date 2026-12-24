@@ -23,6 +23,7 @@ import { isWorkItem, localFacts, parentOf, snapshotOf } from '../core/snapshot.t
 import { wipCounts, type WipCounts } from '../core/wip.ts';
 import { originOf } from '../cli/commands/work.ts';
 import { ForgeAnswers, pullKey } from './forge-answers.ts';
+import type { NoticeSnapshot } from './notice-watch.ts';
 import type { WatchedPull, WatchedPulls } from './news-watch.ts';
 import { epicTree, type EpicTree } from './epic-tree.ts';
 import type { Ctx, Gitea } from '../cli/ctx.ts';
@@ -377,6 +378,12 @@ export class Model {
     const s = await this.snapshot();
     const { prefixes, ids } = snapshotOf([...s.beads.values()]);
     return { open: s.pulls, over: (id) => s.over.has(id), gone: (id) => (s.beads.get(id)?.status ?? 'closed') === 'closed', prefixes, ids };
+  }
+
+  /** What the desktop notifications look at (notice-watch.ts). */
+  async forNotices(): Promise<NoticeSnapshot> {
+    const { cards, pulls, asked, beads } = await this.snapshot();
+    return { cards: [...cards.values()], pulls, asked, beads };
   }
 
   /** The commit the forge says the bead's open pull request has, when it was asked and answered. */

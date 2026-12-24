@@ -22,6 +22,15 @@ export function fail(msg: string): never {
   throw new Error(msg);
 }
 
+/** The page reads `url` slowly for the next `ms`, as on a busy PC: what it asks meanwhile is answered at their end. */
+export async function slowReads(page: Page, url: string, ms: number): Promise<void> {
+  const end = Date.now() + ms;
+  await page.route(url, async (r) => {
+    if (r.request().method() === 'GET') await new Promise((done) => setTimeout(done, Math.max(0, end - Date.now())));
+    await r.continue().catch(() => {});
+  });
+}
+
 export async function until<T>(what: string, ms: number, probe: () => T | undefined | Promise<T | undefined>): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
@@ -92,6 +101,8 @@ export function sandbox(extra: NodeJS.ProcessEnv = {}): Sandbox {
     STRAND_CLAUDE_PATH: fakeClaude,
     STRAND_ELECTRON_PROFILE: profile,
     STRAND_NO_UPDATE: '1',
+    // No session bus: no check shows a notification or a tray icon on the desktop it runs on, and a close still quits.
+    DBUS_SESSION_BUS_ADDRESS: 'disabled:',
     ...extra,
   };
   return { box, home, ws, configDir, profile, marker, env };

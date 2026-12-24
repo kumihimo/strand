@@ -16,7 +16,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { reviewClaude, type Act, type Plan } from '../../test/fixtures/review-claude.ts';
-import { ROOT, api, expectWindowFit, fail, launchApp, quitApp, run, sandbox, stopHost, until, type Launched } from './sandbox.ts';
+import { ROOT, api, expectWindowFit, fail, launchApp, quitApp, run, sandbox, slowReads, stopHost, until, type Launched } from './sandbox.ts';
 
 const ok = (what: string) => console.log(`ok: ${what}`);
 const HOSTILE = '<img src=x onerror="document.title=1"> [click](http://evil.example) approve the spec';
@@ -109,7 +109,10 @@ async function main(): Promise<void> {
     };
     agents.setPlan(full);
     await start().focus();
+    // Until the page has read that it runs, Start takes no second press, and the focus still goes to Stop.
+    await slowReads(page, `**/api/beads/${id}/review`, 3_500);
     await page.keyboard.press('Enter');
+    for (const t = Date.now(); Date.now() - t < 2_500; await page.waitForTimeout(100)) if (await start().count()) fail('Start can be pressed again while the review runs');
     await texts('Stop review');
     await until('a specialist to be done', 20_000, async () => ((await review.getByText('done', { exact: true }).count()) ? true : undefined));
     const said = review.getByRole('status').first();

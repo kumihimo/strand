@@ -2,8 +2,8 @@ import { linkSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import {
-  ARTEFACTS_VCS, BRANCH_MODES, DEFAULT_BRANCHES, ENV_PREFIX, LEGACY_ENV_PREFIX, NEWS_MODES, WIP_MODES, configPath, homeDir, isBranchMode, isFirstRun, loadConfig, readRawConfig,
-  type BranchMode, type Config, type ConfigOptions,
+  ARTEFACTS_VCS, BRANCH_MODES, DEFAULT_BRANCHES, ENV_PREFIX, LEGACY_ENV_PREFIX, NEWS_MODES, SWITCHES, SWITCH_KEYS, WIP_MODES, configPath, homeDir, isBranchMode, isFirstRun, loadConfig, readRawConfig,
+  type BranchMode, type Config, type ConfigOptions, type SwitchKey,
 } from './config.ts';
 import { CLAUDE_DEFAULT, CLAUDE_EFFORTS, CLAUDE_PERMISSION_MODES, isClaudeEffort, isClaudeModel } from './naming.ts';
 
@@ -72,6 +72,13 @@ const oneOf = (choices: readonly string[]) => (v: unknown) =>
 
 const EFFORTS = [...CLAUDE_EFFORTS, CLAUDE_DEFAULT];
 
+const SWITCH_LABELS: Record<SwitchKey, string> = {
+  notifyApproval: 'A spec waits for your approval',
+  notifyFailed: 'A session, a review or CI fails',
+  notifyReview: 'A bead is ready for review',
+  tray: 'Stay in the tray when the window closes',
+};
+
 const SPECS: readonly Spec[] = [
   { key: 'workspaceRoot', label: 'Workspace folder', kind: 'path', env: 'WORKSPACE', restart: true, check: absPath, effective: (c) => c.workspaceRoot },
   { key: 'trackerDir', label: 'Tracker folder', kind: 'path', restart: true, check: absPath, effective: (c) => c.trackerDir },
@@ -105,6 +112,9 @@ const SPECS: readonly Spec[] = [
     key: 'claudePermissionMode', label: 'Claude permission mode', kind: 'choice', choices: CLAUDE_PERMISSION_MODES,
     env: 'CLAUDE_PERMISSION_MODE', restart: false, check: oneOf(CLAUDE_PERMISSION_MODES), effective: (c) => c.claudePermissionMode,
   },
+  ...SWITCH_KEYS.map((key): Spec => ({
+    key, label: SWITCH_LABELS[key], kind: 'choice', choices: NEWS_MODES, env: SWITCHES[key], restart: false, check: oneOf(NEWS_MODES), effective: (c) => c[key],
+  })),
   { key: 'cockpit.maxSessions', label: 'Most live terminals', kind: 'number', env: 'COCKPIT_MAX_SESSIONS', restart: true, check: wholeNumber(1, 32), effective: (c) => c.cockpit.maxSessions },
 ];
 
@@ -290,6 +300,7 @@ export function applyLiveSettings(cfg: Config, next: Config): void {
   cfg.artefactsVcs = next.artefactsVcs;
   cfg.branches = next.branches;
   cfg.prNews = next.prNews;
+  for (const k of SWITCH_KEYS) cfg[k] = next[k];
   cfg.claudeModel = next.claudeModel;
   cfg.claudeEffort = next.claudeEffort;
   cfg.claudePermissionMode = next.claudePermissionMode;

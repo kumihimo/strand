@@ -63,7 +63,7 @@ export function ChatPanel({ chat, list, onTerminalsChanged, onTerminalStarted, c
   useOnChanged(reload);
   const changed = useCallback(() => {
     onTerminalsChanged();
-    reload();
+    return reload();
   }, [onTerminalsChanged, reload]);
 
   const [busy, setBusy] = useState(false);

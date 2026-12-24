@@ -11,6 +11,8 @@ type EntryBase = {
   startedAt: string;
   endedAt?: string;
   transcriptPath?: string;
+  /** ISO time at which its terminal ended by a fault of its own, not by a stop of the engineer's (ADR 0059). Gone when it is resumed. */
+  failedAt?: string;
   archived?: boolean;
   /** Bytes of the transcript that were archived: one that is longer now has more to archive. */
   archivedSize?: number;
@@ -117,6 +119,7 @@ function readEntry(file: string): AnyEntry | undefined {
       if (e.replaces !== undefined) assertSafeSegment(e.replaces, 'session id');
       if (e.cwd !== undefined && typeof e.cwd !== 'string') delete e.cwd;
       if (typeof e.archivedSize !== 'number') delete e.archivedSize;
+      if (typeof e.failedAt !== 'string') delete e.failedAt;
       if (e.prompt !== undefined && !(typeof e.prompt?.at === 'string' && typeof e.prompt.empty === 'boolean' && (e.prompt.sent === undefined || (Array.isArray(e.prompt.sent) && e.prompt.sent.every((t: unknown) => typeof t === 'string'))))) delete e.prompt;
       if (e.dialogs !== undefined && !(Array.isArray(e.dialogs) && e.dialogs.every((d: Record<string, unknown> | null) => typeof d?.at === 'string' && opt(d.over) && opt(d.agent) && opt(d.call)))) delete e.dialogs;
       // A malformed host is dropped, not the entry: the session stays visible.
@@ -202,7 +205,7 @@ export function recordEnd(
 export function recordResume(trackerDir: string, sessionId: string, host?: string): AnyEntry | undefined {
   const cur = readEntry(entryPath(trackerDir, sessionId));
   if (!cur) return undefined;
-  const { endedAt: _ended, archived: _archived, archivedSize: _size, needsYou: _waiting, dialog: _dialog, prompt: _prompt, dialogs: _dialogs, host: _oldHost, ...rest } = cur;
+  const { endedAt: _ended, failedAt: _failed, archived: _archived, archivedSize: _size, needsYou: _waiting, dialog: _dialog, prompt: _prompt, dialogs: _dialogs, host: _oldHost, ...rest } = cur;
   const next: AnyEntry = host && HOST_ID.test(host) ? { ...rest, host } : rest;
   writeEntry(trackerDir, next);
   return next;
@@ -296,11 +299,13 @@ export function markPrompt(trackerDir: string, sessionId: string, now: Date = ne
  * through `replaces` links (a /clear in the terminal starts a new session), every branch of them. A successor counts only if it started at or after
  * the terminal: an older one ran elsewhere (a desktop /clear before the terminal resumed its session).
  * Nothing else is ended; an entry that already has an end keeps it. `transcriptOf` gives each ended entry its
- * transcript path. Returns the entries ended.
+ * transcript path. With `failed` the last session of the chain, the one that ran, says so, whoever recorded its end:
+ * not one that ended before the terminal started, whose resume was refused.
+ * Returns the entries ended.
  */
 export function endTerminalSession(
   trackerDir: string,
-  t: { beadId: string; chat?: string; sessionId: string; startedAt: string },
+  t: { beadId: string; chat?: string; sessionId: string; startedAt: string; failed?: true },
   transcriptOf: (sessionId: string) => string | undefined = () => undefined,
 ): AnyEntry[] {
   const all: AnyEntry[] = t.chat === undefined ? sessionsFor(trackerDir, t.beadId) : managerSessions(trackerDir, t.chat);
@@ -321,7 +326,17 @@ export function endTerminalSession(
     const ended = recordEnd(trackerDir, { sessionId: e.sessionId, transcriptPath: transcriptOf(e.sessionId) });
     if (ended) out.push(ended);
   }
+  const last = t.failed && chain.length > 0 ? entryFor(trackerDir, chain.sort(oldestFirst).at(-1)!.sessionId) : undefined;
+  if (last?.endedAt && last.endedAt >= t.startedAt) writeEntry(trackerDir, { ...last, failedAt: new Date().toISOString() });
   return out;
+}
+
+/** The bead sessions that failed, but for those of a bead where another session has started since. */
+export function failedSessions(trackerDir: string): { sessionId: string; beadId: string; failedAt: string }[] {
+  const all = allEntries(trackerDir);
+  return all.flatMap(({ sessionId, beadId, failedAt }) =>
+    failedAt === undefined || all.some((e) => e.beadId === beadId && e.startedAt > failedAt) ? [] : [{ sessionId, beadId, failedAt }],
+  );
 }
 
 /** The session's entry, whatever it works on. */

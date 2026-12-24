@@ -14,7 +14,7 @@ import { sessionsOn, wayTo, type Way } from './idle-session.ts';
 
 export const WATCH_MS = 30_000;
 /** The first look, soon after the app started: something may have happened while it was closed. */
-const FIRST_MS = 5_000;
+export const FIRST_MS = 5_000;
 /** Between two messages with nothing but comments to one bead. */
 const GAP_MS = 5 * 60_000;
 /**

@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SettingField } from '../src/core/settings.ts';
-import { SETTING_GROUPS, draftOf, hintsOf, patchOf, placeholderOf, redraft } from '../ui/src/lib/settings.ts';
+import { SETTING_GROUPS, SWITCH_GROUP, draftOf, hintsOf, patchOf, placeholderOf, redraft } from '../ui/src/lib/settings.ts';
 import { BRANCHES_NOTE, BRANCH_CHOICES, branchStep } from '../ui/src/lib/branches.ts';
-import { BRANCH_MODES, DEFAULT_BRANCHES } from '../src/core/config.ts';
+import { BRANCH_MODES, DEFAULT_BRANCHES, SWITCH_KEYS } from '../src/core/config.ts';
 import { SETTING_KEYS } from '../src/core/settings.ts';
 import { errorFromResponse } from '../ui/src/lib/errors.ts';
 import { parseRoute } from '../ui/src/lib/route.ts';
@@ -92,4 +92,10 @@ test('redraft: a field nobody touched follows the file, and typed text stays', (
   const now = FIELDS.map((x) => (x.key === 'branchPrefix' ? { ...x, file: 'new' } : x));
   assert.equal(redraft(FIELDS, now, draftOf(FIELDS)).branchPrefix, 'new');
   assert.equal(redraft(FIELDS, now, { ...draftOf(FIELDS), branchPrefix: 'typed' }).branchPrefix, 'typed');
+});
+
+test('AT-5 the notifications have a group of their own with four switches, and the tray says when it cannot help', () => {
+  const keys = SETTING_GROUPS.find(([g]) => g === SWITCH_GROUP)![1];
+  assert.deepEqual([...keys], [...SWITCH_KEYS]);
+  assert.match(hintsOf(f({ key: 'tray', kind: 'choice' })).join(' '), /no tray icons, closing the window quits/);
 });

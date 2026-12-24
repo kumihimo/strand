@@ -205,7 +205,13 @@ type Entry = {
 };
 
 /** What `onEnded` is told about a terminal that ended. */
-export type EndedTerminal = { beadId: string; chat?: string; startedAt: string; sessionId: string };
+export type EndedTerminal = { beadId: string; chat?: string; startedAt: string; sessionId: string; /** By a fault of its own, not by a stop. */ failed?: true };
+
+/**
+ * Exit codes of a session that somebody ended: it quit, or a hang-up, a Ctrl+C or a plain kill ended it. The last three are
+ * of Windows: a Ctrl+C, and the end of the login. Any other code of a session that nobody asked to stop is a failure (ADR 0059).
+ */
+const STOPPED_CODES: readonly number[] = [0, 129, 130, 143, 0xc000013a, 0xc000013a | 0, 0x40010004];
 
 /** What `start` returns: the terminal and the Claude session it runs. */
 export type StartedTerminal = TerminalInfo & { sessionId: string };
@@ -240,6 +246,8 @@ export class Terminals {
     onPidKnown?: () => void;
   };
   readonly #entries = new Map<string, Entry>();
+  /** The host ends: every exit from here on was asked for. */
+  #quitting = false;
   #maxSessions: number;
 
   constructor(o: {
@@ -280,7 +288,8 @@ export class Terminals {
   }
 
   #ended(e: Entry): EndedTerminal {
-    return { ...ownerOf(e.info), startedAt: e.info.startedAt, sessionId: e.sessionId };
+    const failed = e.info.exited !== undefined && !e.killing && !this.#quitting && !STOPPED_CODES.includes(e.info.exited.code);
+    return { ...ownerOf(e.info), startedAt: e.info.startedAt, sessionId: e.sessionId, ...(failed ? { failed: true as const } : {}) };
   }
 
   /** Tell `onEnded` about the terminal, once. A throw is reported and does not stop the caller. */
@@ -531,6 +540,7 @@ export class Terminals {
    * terminal's kill ends its processes at once. Returns how many terminals were asked.
    */
   async typeQuit(stepMs = QUIT_STEP_MS): Promise<number> {
+    this.#quitting = true;
     const live = this.#liveEntries();
     await Promise.all(live.map((e) => this.#quitOne(e, stepMs)));
     return live.length;

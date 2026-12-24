@@ -186,3 +186,21 @@ test('a server that fails or does not close holds the app no longer than its lim
   await hangs.pass(1);
   assert.deepEqual(hangs.log, ['window', 'server', 'quit']);
 });
+
+test('AT-2 only a close by the user stays in the tray: never one of a quit, during a question or without a server', async () => {
+  const a = app('asks');
+  assert.equal(a.q.stays(() => true), true);
+  assert.equal(a.q.stays(() => false), false);
+  a.quit();
+  assert.equal(a.q.stays(() => assert.fail('not asked in a quit')), false);
+  a.q.asking();
+  a.q.answered({ yes: false, closing: true });
+  assert.equal(a.q.stays(() => true), false, 'just after a No');
+  await a.pass(SETTLE_MS);
+  assert.equal(a.q.stays(() => true), true, 'the quit was called off');
+  assert.equal(app('closes', { server: 'none' }).q.stays(() => true), false);
+  const b = app('closes', { stays: true });
+  b.quit();
+  await b.pass(0);
+  assert.equal(b.q.stays(() => true), false, 'the server is closed');
+});

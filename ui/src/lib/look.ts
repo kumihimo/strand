@@ -33,3 +33,6 @@ export const CHOICE = 'h-6 px-2 text-xs data-[state=on]:bg-secondary data-[state
  * around it. Everything else scrolls by itself, with the same bar (index.css, ADR 0055).
  */
 export const SCROLL_LIST = 'flex min-w-0 flex-col';
+
+/** On shadcn's `switch`. Windows' contrast themes drop the fill of its track and its thumb, which say on or off. */
+export const SWITCH = 'forced-colors:border-[ButtonText] forced-colors:data-checked:bg-[Highlight] forced-colors:[&_[data-slot=switch-thumb]]:bg-[ButtonText] forced-colors:data-checked:[&_[data-slot=switch-thumb]]:bg-[HighlightText]';

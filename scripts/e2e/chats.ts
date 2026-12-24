@@ -14,7 +14,7 @@ import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { readHostFile } from '../../src/host/hostfile.ts';
 import { hostDir, hostFile } from '../../src/host/paths.ts';
-import { ROOT, answerQuestions, api, expectWindowFit, fail, launchApp, quitApp, run, sandbox, stopHost, until, type Launched, type Sandbox } from './sandbox.ts';
+import { ROOT, answerQuestions, api, expectWindowFit, fail, launchApp, quitApp, run, sandbox, slowReads, stopHost, until, type Launched, type Sandbox } from './sandbox.ts';
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 640, height: 800 };
@@ -158,7 +158,10 @@ async function main(): Promise<void> {
     mkdirSync(projects, { recursive: true });
     writeFileSync(path.join(projects, `${sid}.jsonl`), '{"type":"user"}\n');
     await stop(resumed);
+    await slowReads(page, '**/api/chats/*', 4_000);
     await inPanel('Release').click();
+    await inPanel('Releasing…').waitFor({ timeout: 2_000 });
+    await inPanel('Release').waitFor({ state: 'visible', timeout: 2_500 }).then(() => fail('Release can be pressed again before the panel has read that it is done'), () => {});
     await panel.getByText('Released.').waitFor({ timeout: 20_000 });
     await panel.getByLabel('Resume', { exact: true }).waitFor({ state: 'detached', timeout: 10_000 });
     if (await inPanel('Resume').count()) fail('Resume still shows after Release');

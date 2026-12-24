@@ -6,6 +6,7 @@ import type { ListedBead } from '../src/core/bd.ts';
 import { acceptCriteria, approveSpec, criteriaChanged, recordBaseline, requestChanges } from '../src/core/approve.ts';
 import { criteriaHash } from '../src/core/criteria-hash.ts';
 import { criteriaBaseline, planApprovedAt } from '../src/core/facts.ts';
+import { sentBack, specHash } from '../src/core/notice-store.ts';
 import { readBinding, writeBinding } from '../src/core/binding.ts';
 import { tmpDir } from './fixtures/tmp.ts';
 
@@ -234,6 +235,26 @@ test('requestChanges comments and checks the note length', async () => {
     await assert.rejects(requestChanges(x.c, 't-1', 'x'.repeat(2001)), /1 to 2000/);
     await requestChanges(x.c, 't-1', 'x'.repeat(2000));
     assert.equal(f.comments.length, 2);
+  } finally {
+    x.done();
+  }
+});
+
+test('AT-4 a request for changes keeps which spec it was about, and still goes through when that cannot be kept', async () => {
+  const spec = bead('t-1');
+  const f = fake([spec]);
+  const x = ctx(f);
+  try {
+    await requestChanges(x.c, 't-1', 'more');
+    const was = sentBack(x.trackerDir).get('t-1');
+    assert.equal(was?.spec, specHash(spec));
+    await requestChanges(x.c, 't-1', 'the same again');
+    assert.notEqual(sentBack(x.trackerDir).get('t-1')?.request, was?.request);
+    f.beads.listAll = async () => {
+      throw new Error('no answer');
+    };
+    await requestChanges(x.c, 't-1', 'again');
+    assert.equal(f.comments.length, 3);
   } finally {
     x.done();
   }

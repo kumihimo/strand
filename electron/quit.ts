@@ -34,6 +34,8 @@ export const SETTLE_MS = 500;
 export type Quit = {
   /** For `before-quit`. True: the quit goes on now. False: it is held, and comes again by itself. */
   goesOn(): boolean;
+  /** For the window's `close`, first: it is the user's, no quit is under way, and `tray` can keep the app. Then the window only hides. */
+  stays(tray: () => boolean): boolean;
   /** For the window's `close`: its page may still ask, or hang. False: it asks now, so this close does not go on. */
   closing(): boolean;
   /** The page asks, and the user takes as long as they like. Another quit or close does nothing until just after the answer. */
@@ -93,6 +95,7 @@ export function quitOf(d: QuitDeps): Quit {
         });
       return false;
     },
+    stays: (tray) => !quitting && !asked && server === 'open' && d.closeServer() !== undefined && tray(),
     closing() {
       if (!asked) waitForPage();
       return !asked;

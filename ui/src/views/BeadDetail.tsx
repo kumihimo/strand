@@ -722,12 +722,13 @@ function SessionPane({
     // A 409 means the bead is no longer in Specify: say so, and refresh to show where it is now.
     releaseBead(d.id)
       .then(
+        // Busy until the bead is read in its new stage, where Release is gone: enabled before that, it would take the focus back.
         (r) => setReleaseWarn(r.warning),
-        (e) => setReleaseError(messageOf(e)),
+        (e) => (setReleaseError(messageOf(e)), setReleasing(false)),
       )
-      .then(onChanged)
-      .finally(() => setReleasing(false));
+      .then(onChanged);
   };
+  useEffect(() => setReleasing(false), [d.stage]);
 
   const begin = (body: SessionBody) => {
     onExpand();

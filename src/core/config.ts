@@ -26,6 +26,16 @@ export const isBranchMode = (v: unknown): v is BranchMode => typeof v === 'strin
 export type NewsMode = 'on' | 'off';
 export const NEWS_MODES: readonly NewsMode[] = ['on', 'off'];
 
+/** The switches of the desktop notifications and the tray (ADR 0059), with the env variable of each. All are on by default. */
+export const SWITCHES = {
+  notifyApproval: 'NOTIFY_APPROVAL',
+  notifyFailed: 'NOTIFY_FAILED',
+  notifyReview: 'NOTIFY_REVIEW',
+  tray: 'TRAY',
+} as const;
+export type SwitchKey = keyof typeof SWITCHES;
+export const SWITCH_KEYS = Object.keys(SWITCHES) as SwitchKey[];
+
 /**
  * The cockpit's settings. `cockpit.window` went with strand cockpit (ADR 0036) and `cockpit.browserPath` with the
  * Chromium window (ADR 0022): a file that still has either loads, and they are ignored.
@@ -44,6 +54,12 @@ export type Config = {
   branches?: BranchMode;
   /** loadConfig always sets it. */
   prNews?: NewsMode;
+  /** Whether a desktop notification is shown for each kind of event (ADR 0059). loadConfig always sets them. */
+  notifyApproval?: NewsMode;
+  notifyFailed?: NewsMode;
+  notifyReview?: NewsMode;
+  /** Whether closing the window leaves the app in the tray. loadConfig always sets it. */
+  tray?: NewsMode;
   claudePath?: string;
   /** The GitButler `but` program, when it is not on PATH (first-run setup saves it, ADR 0029). */
   butPath?: string;
@@ -328,9 +344,9 @@ export function loadConfig(opts: ConfigOptions = {}): Config {
 
   const branches = branchModeOf(env, raw, file, () => isFirstRun(opts));
 
-  const prNews = lenientSetting(
-    'prNews', 'STRAND_PR_NEWS', env, raw, file, (v) => (NEWS_MODES as readonly unknown[]).includes(v), `is not one of ${NEWS_MODES.join(', ')}`, 'on',
-  ) as NewsMode;
+  const onOff = (key: string, envName: string) =>
+    lenientSetting(key, envName, env, raw, file, (v) => (NEWS_MODES as readonly unknown[]).includes(v), `is not one of ${NEWS_MODES.join(', ')}`, 'on') as NewsMode;
+  const prNews = onOff('prNews', 'STRAND_PR_NEWS');
 
   const permissionRaw = env.STRAND_CLAUDE_PERMISSION_MODE || raw.claudePermissionMode;
   const claudePermissionMode = permissionRaw === undefined
@@ -350,6 +366,7 @@ export function loadConfig(opts: ConfigOptions = {}): Config {
     artefactsVcs,
     branches,
     prNews,
+    ...(Object.fromEntries(SWITCH_KEYS.map((k) => [k, onOff(k, ENV_PREFIX + SWITCHES[k])])) as Record<SwitchKey, NewsMode>),
     claudeModel,
     claudeEffort,
     claudePermissionMode,
